@@ -1,0 +1,62 @@
+@props([
+    'label' => null,
+    'name' => null,
+    'id' => null,
+    'options' => [],
+    'placeholder' => null,
+    'icon' => null,
+    'error' => null,
+])
+
+@php
+    $selectId = $id ?? $name ?? 'select-'.uniqid();
+    $resolvedError = $error ?? ($name && $errors->has($name) ? $errors->first($name) : null);
+@endphp
+
+<div class="space-y-1.5">
+    @if ($label)
+        <label for="{{ $selectId }}" class="block font-label-md text-on-surface font-semibold">
+            {{ $label }}
+        </label>
+    @endif
+
+    <div class="relative">
+        @if ($icon)
+            <span class="material-symbols-outlined text-[18px] text-outline absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                {{ $icon }}
+            </span>
+        @endif
+
+        <select
+            id="{{ $selectId }}"
+            @if ($name) name="{{ $name }}" @endif
+            {{ $attributes->merge([
+                'class' => implode(' ', [
+                    'w-full appearance-none rounded-lg border bg-surface-container-lowest py-2 pr-9 text-body-md text-on-surface transition-colors focus:outline-none focus:ring-3 cursor-pointer',
+                    $icon ? 'pl-9' : 'pl-3.5',
+                    $resolvedError
+                        ? 'border-error focus:border-error focus:ring-error/15'
+                        : 'border-[#dde5df] focus:border-secondary focus:ring-secondary/15',
+                ]),
+            ]) }}
+        >
+            @if ($placeholder)
+                <option value="">{{ $placeholder }}</option>
+            @endif
+
+            @foreach ($options as $optionValue => $optionLabel)
+                <option value="{{ $optionValue }}">{{ $optionLabel }}</option>
+            @endforeach
+
+            {{ $slot }}
+        </select>
+
+        <span class="material-symbols-outlined text-[18px] text-outline absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+            expand_more
+        </span>
+    </div>
+
+    @if ($resolvedError)
+        <p class="text-body-sm text-error">{{ $resolvedError }}</p>
+    @endif
+</div>

@@ -2,8 +2,177 @@
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
+@source '../views/**/*.blade.php';
+@source '../js/**/*.js';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: 'Hanken Grotesk', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-display: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+
+    /* Agro-Enterprise Operations Color Tokens (Stitch Spec) */
+    --color-surface: #eefdf4;
+    --color-surface-dim: #cfded5;
+    --color-surface-bright: #eefdf4;
+    --color-surface-container-lowest: #ffffff;
+    --color-surface-container-low: #e8f7ee;
+    --color-surface-container: #e2f1e8;
+    --color-surface-container-high: #ddece3;
+    --color-surface-container-highest: #d7e6dd;
+    --color-surface-variant: #d7e6dd;
+    --color-surface-tint: #426656;
+
+    --color-background: #eefdf4;
+    --color-on-background: #111e19;
+    --color-on-surface: #111e19;
+    --color-on-surface-variant: #414844;
+    --color-inverse-surface: #26332d;
+    --color-inverse-on-surface: #e5f4eb;
+
+    --color-outline: #717974;
+    --color-outline-variant: #c1c8c2;
+    --color-border-subtle: #dde5df;
+
+    --color-primary: #002519;
+    --color-on-primary: #ffffff;
+    --color-primary-container: #173b2d;
+    --color-on-primary-container: #80a593;
+    --color-inverse-primary: #a8cfbb;
+    --color-primary-fixed: #c4ebd7;
+    --color-primary-fixed-dim: #a8cfbb;
+    --color-on-primary-fixed: #002115;
+    --color-on-primary-fixed-variant: #2a4e3f;
+
+    --color-secondary: #176b4a;
+    --color-on-secondary: #ffffff;
+    --color-secondary-container: #a1f0c6;
+    --color-on-secondary-container: #1e704e;
+    --color-secondary-fixed: #a4f3c9;
+    --color-secondary-fixed-dim: #88d7ae;
+    --color-on-secondary-fixed: #002113;
+    --color-on-secondary-fixed-variant: #005236;
+
+    --color-tertiary: #291e00;
+    --color-on-tertiary: #ffffff;
+    --color-tertiary-container: #433200;
+    --color-on-tertiary-container: #be9830;
+    --color-tertiary-fixed: #ffdf97;
+    --color-tertiary-fixed-dim: #ecc156;
+    --color-on-tertiary-fixed: #251a00;
+    --color-on-tertiary-fixed-variant: #5a4400;
+    --color-accent: #f4c95d;
+
+    --color-error: #ba1a1a;
+    --color-on-error: #ffffff;
+    --color-error-container: #ffdad6;
+    --color-on-error-container: #93000a;
+}
+
+@layer base {
+    html,
+    body {
+        margin: 0;
+        padding: 0;
+    }
+
+    body {
+        background-color: var(--color-surface);
+        color: var(--color-on-surface);
+        font-family: var(--font-sans);
+        overscroll-behavior: none;
+    }
+}
+
+@layer utilities {
+    .font-display-lg {
+        font-family: var(--font-display);
+        font-size: 2.25rem;
+        line-height: 2.75rem;
+        letter-spacing: -0.02em;
+        font-weight: 700;
+    }
+
+    .font-headline-lg {
+        font-family: var(--font-display);
+        font-size: 1.5rem;
+        line-height: 2rem;
+        letter-spacing: -0.015em;
+        font-weight: 600;
+    }
+
+    .font-headline-md {
+        font-family: var(--font-display);
+        font-size: 1.25rem;
+        line-height: 1.75rem;
+        letter-spacing: -0.01em;
+        font-weight: 600;
+    }
+
+    .font-title-sm {
+        font-family: var(--font-display);
+        font-size: 1rem;
+        line-height: 1.375rem;
+        letter-spacing: -0.005em;
+        font-weight: 600;
+    }
+
+    .font-body-lg {
+        font-family: var(--font-sans);
+        font-size: 1rem;
+        line-height: 1.5rem;
+    }
+
+    .font-body-md {
+        font-family: var(--font-sans);
+        font-size: 0.875rem;
+        line-height: 1.25rem;
+    }
+
+    .font-body-sm {
+        font-family: var(--font-sans);
+        font-size: 0.75rem;
+        line-height: 1rem;
+    }
+
+    .font-label-md {
+        font-family: var(--font-sans);
+        font-size: 0.8125rem;
+        line-height: 1.125rem;
+        font-weight: 500;
+    }
+
+    .font-label-sm {
+        font-family: var(--font-sans);
+        font-size: 0.6875rem;
+        line-height: 0.875rem;
+        letter-spacing: 0.04em;
+        font-weight: 600;
+    }
+
+    .font-data-mono {
+        font-family: var(--font-sans);
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.01em;
+    }
+
+    .shadow-botanical {
+        box-shadow: 0 1px 3px rgba(23, 59, 45, 0.04), 0 1px 2px rgba(23, 59, 45, 0.02);
+    }
+
+    .shadow-botanical-md {
+        box-shadow: 0 4px 12px rgba(23, 59, 45, 0.08);
+    }
+
+    .shadow-botanical-lg {
+        box-shadow: 0 12px 32px rgba(23, 59, 45, 0.16);
+    }
+
+    .scrollbar-thin::-webkit-scrollbar {
+        width: 5px;
+        height: 5px;
+    }
+
+    .scrollbar-thin::-webkit-scrollbar-thumb {
+        background-color: var(--color-surface-container-highest);
+        border-radius: 9999px;
+    }
 }

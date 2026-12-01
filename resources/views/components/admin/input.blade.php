@@ -1,0 +1,51 @@
+@props([
+    'label' => null,
+    'name' => null,
+    'id' => null,
+    'type' => 'text',
+    'icon' => null,
+    'hint' => null,
+    'error' => null,
+])
+
+@php
+    $inputId = $id ?? $name ?? 'input-'.uniqid();
+    $resolvedError = $error ?? ($name && $errors->has($name) ? $errors->first($name) : null);
+@endphp
+
+<div class="space-y-1.5">
+    @if ($label)
+        <label for="{{ $inputId }}" class="block font-label-md text-on-surface font-semibold">
+            {{ $label }}
+        </label>
+    @endif
+
+    <div class="relative">
+        @if ($icon)
+            <span class="material-symbols-outlined text-[18px] text-outline absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                {{ $icon }}
+            </span>
+        @endif
+
+        <input
+            id="{{ $inputId }}"
+            @if ($name) name="{{ $name }}" @endif
+            type="{{ $type }}"
+            {{ $attributes->merge([
+                'class' => implode(' ', [
+                    'w-full rounded-lg border bg-surface-container-lowest py-2 text-body-md text-on-surface placeholder:text-outline transition-colors focus:outline-none focus:ring-3',
+                    $icon ? 'pl-9 pr-3.5' : 'px-3.5',
+                    $resolvedError
+                        ? 'border-error focus:border-error focus:ring-error/15'
+                        : 'border-[#dde5df] focus:border-secondary focus:ring-secondary/15',
+                ]),
+            ]) }}
+        />
+    </div>
+
+    @if ($resolvedError)
+        <p class="text-body-sm text-error">{{ $resolvedError }}</p>
+    @elseif ($hint)
+        <p class="text-body-sm text-outline">{{ $hint }}</p>
+    @endif
+</div>

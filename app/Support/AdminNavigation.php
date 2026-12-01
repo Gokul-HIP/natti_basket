@@ -1,0 +1,332 @@
+<?php
+
+namespace App\Support;
+
+use App\Enums\AdminRole;
+
+class AdminNavigation
+{
+    /**
+     * Build the permission-ready navigation groups for the Naatibasket admin sidebar.
+     *
+     * Each item can specify:
+     * - label: Display label
+     * - icon: Material Symbols Outlined icon name
+     * - route: Named route when implemented (null for Phase 2+ placeholders)
+     * - active_patterns: Route name patterns used to detect active state
+     * - permission: Future Spatie permission name (null = accessible to authenticated admin users)
+     * - roles: Optional allowed role names for coarse-grained role checks
+     * - badge: Optional static/status badge label
+     *
+     * @return list<array{
+     *     group: string,
+     *     key: string,
+     *     items: list<array{
+     *         label: string,
+     *         icon: string,
+     *         route: ?string,
+     *         active_patterns: list<string>,
+     *         permission: ?string,
+     *         roles: list<string>,
+     *         badge: ?string
+     *     }>
+     * }>
+     */
+    public static function groups(): array
+    {
+        return [
+            [
+                'group' => 'Overview',
+                'key' => 'overview',
+                'items' => [
+                    [
+                        'label' => 'Dashboard',
+                        'icon' => 'dashboard',
+                        'route' => 'admin.dashboard',
+                        'active_patterns' => ['admin.dashboard'],
+                        'permission' => null,
+                        'roles' => [],
+                        'badge' => null,
+                    ],
+                ],
+            ],
+            [
+                'group' => 'Sales Management',
+                'key' => 'sales-management',
+                'items' => [
+                    [
+                        'label' => 'Orders',
+                        'icon' => 'receipt_long',
+                        'route' => null,
+                        'active_patterns' => ['admin.orders.*'],
+                        'permission' => 'orders.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::OrderManager->value, AdminRole::PackingStaff->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Create Manual Order',
+                        'icon' => 'add_shopping_cart',
+                        'route' => null,
+                        'active_patterns' => ['admin.orders.create'],
+                        'permission' => 'orders.create',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::OrderManager->value, AdminRole::LocalStoreManager->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Customers',
+                        'icon' => 'group',
+                        'route' => null,
+                        'active_patterns' => ['admin.customers.*'],
+                        'permission' => 'customers.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::OrderManager->value, AdminRole::SupportStaff->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Customer Addresses',
+                        'icon' => 'pin_drop',
+                        'route' => null,
+                        'active_patterns' => ['admin.customer-addresses.*'],
+                        'permission' => 'customer-addresses.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::OrderManager->value, AdminRole::DeliveryManager->value],
+                        'badge' => 'Soon',
+                    ],
+                ],
+            ],
+            [
+                'group' => 'Catalogue',
+                'key' => 'catalogue',
+                'items' => [
+                    [
+                        'label' => 'Products',
+                        'icon' => 'spa',
+                        'route' => null,
+                        'active_patterns' => ['admin.products.*'],
+                        'permission' => 'products.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::LocalStoreManager->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Categories',
+                        'icon' => 'category',
+                        'route' => null,
+                        'active_patterns' => ['admin.categories.*'],
+                        'permission' => 'categories.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Inventory',
+                        'icon' => 'inventory_2',
+                        'route' => null,
+                        'active_patterns' => ['admin.inventory.*'],
+                        'permission' => 'inventory.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::PackingStaff->value, AdminRole::LocalStoreManager->value],
+                        'badge' => 'Soon',
+                    ],
+                ],
+            ],
+            [
+                'group' => 'Delivery Operations',
+                'key' => 'delivery-operations',
+                'items' => [
+                    [
+                        'label' => 'Delivery Management',
+                        'icon' => 'local_shipping',
+                        'route' => null,
+                        'active_patterns' => ['admin.deliveries.*'],
+                        'permission' => 'deliveries.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::DeliveryManager->value, AdminRole::DeliveryPartner->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Local Stores',
+                        'icon' => 'storefront',
+                        'route' => null,
+                        'active_patterns' => ['admin.local-stores.*'],
+                        'permission' => 'local-stores.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::LocalStoreManager->value, AdminRole::DeliveryManager->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Delivery Partners',
+                        'icon' => 'handshake',
+                        'route' => null,
+                        'active_patterns' => ['admin.delivery-partners.*'],
+                        'permission' => 'delivery-partners.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::DeliveryManager->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Service Areas',
+                        'icon' => 'near_me',
+                        'route' => null,
+                        'active_patterns' => ['admin.service-areas.*'],
+                        'permission' => 'service-areas.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::DeliveryManager->value],
+                        'badge' => 'Soon',
+                    ],
+                ],
+            ],
+            [
+                'group' => 'Finance',
+                'key' => 'finance',
+                'items' => [
+                    [
+                        'label' => 'Payments',
+                        'icon' => 'payments',
+                        'route' => null,
+                        'active_patterns' => ['admin.payments.*'],
+                        'permission' => 'payments.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::AccountsStaff->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Refunds',
+                        'icon' => 'currency_exchange',
+                        'route' => null,
+                        'active_patterns' => ['admin.refunds.*'],
+                        'permission' => 'refunds.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::AccountsStaff->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Reports & Analytics',
+                        'icon' => 'query_stats',
+                        'route' => null,
+                        'active_patterns' => ['admin.reports.*'],
+                        'permission' => 'reports.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::AccountsStaff->value],
+                        'badge' => 'Soon',
+                    ],
+                ],
+            ],
+            [
+                'group' => 'Customer Service',
+                'key' => 'customer-service',
+                'items' => [
+                    [
+                        'label' => 'Support Tickets',
+                        'icon' => 'support_agent',
+                        'route' => null,
+                        'active_patterns' => ['admin.support-tickets.*'],
+                        'permission' => 'support-tickets.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::SupportStaff->value],
+                        'badge' => 'Soon',
+                    ],
+                ],
+            ],
+            [
+                'group' => 'Administration',
+                'key' => 'administration',
+                'items' => [
+                    [
+                        'label' => 'Staff & Roles',
+                        'icon' => 'admin_panel_settings',
+                        'route' => null,
+                        'active_patterns' => ['admin.staff.*'],
+                        'permission' => 'staff.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Notifications',
+                        'icon' => 'notifications',
+                        'route' => null,
+                        'active_patterns' => ['admin.notifications.*'],
+                        'permission' => 'notifications.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Settings',
+                        'icon' => 'settings',
+                        'route' => null,
+                        'active_patterns' => ['admin.settings.*'],
+                        'permission' => 'settings.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => 'Soon',
+                    ],
+                    [
+                        'label' => 'Activity Logs',
+                        'icon' => 'history',
+                        'route' => null,
+                        'active_patterns' => ['admin.activity-logs.*'],
+                        'permission' => 'activity-logs.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => 'Soon',
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Determine if a navigation item should be visible to the given user.
+     *
+     * In Phase 1 (before the full permission matrix is seeded), items remain visible
+     * when the user has no roles yet or is Super Admin / Admin, while honoring future
+     * permission and role assignments when present.
+     *
+     * @param  array{permission: ?string, roles: list<string>}  $item
+     */
+    public static function isVisibleTo(mixed $user, array $item): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        if ($item['permission'] === null && $item['roles'] === []) {
+            return true;
+        }
+
+        try {
+            if (! method_exists($user, 'hasRole')) {
+                return true;
+            }
+
+            if ($user->hasRole(AdminRole::SuperAdmin->value)) {
+                return true;
+            }
+
+            // If roles have not been assigned yet in Phase 1, show the full operations shell
+            if ($user->roles()->count() === 0) {
+                return true;
+            }
+
+            if ($item['permission'] !== null && method_exists($user, 'hasPermissionTo')) {
+                try {
+                    if ($user->hasPermissionTo($item['permission'])) {
+                        return true;
+                    }
+                } catch (\Throwable) {
+                    // Permission matrix is intentionally deferred to later phases.
+                }
+            }
+
+            if ($item['roles'] !== []) {
+                return $user->hasAnyRole($item['roles']);
+            }
+        } catch (\Throwable) {
+            // Gracefully degrade if Spatie permission tables are not migrated yet.
+            return true;
+        }
+
+        return true;
+    }
+
+    /**
+     * Determine whether a navigation item matches the active route.
+     *
+     * @param  list<string>  $patterns
+     */
+    public static function isActive(array $patterns): bool
+    {
+        foreach ($patterns as $pattern) {
+            if (request()->routeIs($pattern)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
