@@ -127,14 +127,14 @@
                     <span class="material-symbols-outlined text-[18px] text-secondary">dashboard</span>
                     <span>Operations Dashboard</span>
                 </a>
-                <button
-                    type="button"
-                    @click="$dispatch('naati-toast', { type: 'info', title: 'Profile & Security', message: 'Staff profile management will be connected in the Staff & Roles phase.' })"
-                    class="w-full flex items-center gap-2.5 px-4 py-2 text-body-md text-on-surface-variant hover:bg-surface-container-low transition-colors text-left cursor-pointer"
+                <a
+                    href="{{ route('admin.profile') }}"
+                    wire:navigate
+                    class="flex items-center gap-2.5 px-4 py-2 text-body-md text-on-surface hover:bg-surface-container-low transition-colors"
                 >
-                    <span class="material-symbols-outlined text-[18px] text-outline">manage_accounts</span>
-                    <span>Profile Preferences (Soon)</span>
-                </button>
+                    <span class="material-symbols-outlined text-[18px] text-secondary">manage_accounts</span>
+                    <span>My Profile &amp; Security</span>
+                </a>
             </div>
 
             <div class="border-t border-[#dde5df] pt-1">

@@ -25,6 +25,14 @@ enum AdminRole: string
     }
 
     /**
+     * Whether this role is protected from deletion or ordinary admin modification.
+     */
+    public function isProtected(): bool
+    {
+        return $this === self::SuperAdmin;
+    }
+
+    /**
      * Get a concise operational description for the role.
      */
     public function description(): string

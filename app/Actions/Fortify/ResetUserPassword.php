@@ -2,8 +2,10 @@
 
 namespace App\Actions\Fortify;
 
+use App\Enums\AccountStatus;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
@@ -13,7 +15,7 @@ class ResetUserPassword implements ResetsUserPasswords
     use PasswordValidationRules;
 
     /**
-     * Validate and reset the user's forgotten password.
+     * Validate and reset the user's forgotten or pending-activation password.
      *
      * @param  array<string, string>  $input
      *
@@ -25,8 +27,19 @@ class ResetUserPassword implements ResetsUserPasswords
             'password' => $this->passwordRules(),
         ])->validate();
 
-        $user->forceFill([
+        $attributes = [
             'password' => Hash::make($input['password']),
-        ])->save();
+            'email_verified_at' => $user->email_verified_at ?? now(),
+        ];
+
+        if (Schema::hasColumn('users', 'password_changed_at')) {
+            $attributes['password_changed_at'] = now();
+        }
+
+        if (Schema::hasColumn('users', 'account_status') && $user->resolvedStatus() === AccountStatus::PendingActivation) {
+            $attributes['account_status'] = AccountStatus::Active;
+        }
+
+        $user->forceFill($attributes)->save();
     }
 }

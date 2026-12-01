@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Enums\AdminRole;
+use Spatie\Permission\Models\Permission;
 
 class AdminNavigation
 {
@@ -220,13 +221,40 @@ class AdminNavigation
                 'key' => 'administration',
                 'items' => [
                     [
-                        'label' => 'Staff & Roles',
+                        'label' => 'Staff Management',
                         'icon' => 'admin_panel_settings',
-                        'route' => null,
+                        'route' => 'admin.staff.index',
                         'active_patterns' => ['admin.staff.*'],
                         'permission' => 'staff.view',
                         'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
-                        'badge' => 'Soon',
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Roles & Permissions',
+                        'icon' => 'verified_user',
+                        'route' => 'admin.roles.index',
+                        'active_patterns' => ['admin.roles.*'],
+                        'permission' => 'roles.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Activity Logs',
+                        'icon' => 'history',
+                        'route' => 'admin.audit-logs.index',
+                        'active_patterns' => ['admin.audit-logs.*'],
+                        'permission' => 'audit-logs.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'My Profile',
+                        'icon' => 'manage_accounts',
+                        'route' => 'admin.profile',
+                        'active_patterns' => ['admin.profile'],
+                        'permission' => null,
+                        'roles' => [],
+                        'badge' => null,
                     ],
                     [
                         'label' => 'Notifications',
@@ -243,15 +271,6 @@ class AdminNavigation
                         'route' => null,
                         'active_patterns' => ['admin.settings.*'],
                         'permission' => 'settings.view',
-                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
-                        'badge' => 'Soon',
-                    ],
-                    [
-                        'label' => 'Activity Logs',
-                        'icon' => 'history',
-                        'route' => null,
-                        'active_patterns' => ['admin.activity-logs.*'],
-                        'permission' => 'activity-logs.view',
                         'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
                         'badge' => 'Soon',
                     ],
@@ -295,11 +314,11 @@ class AdminNavigation
 
             if ($item['permission'] !== null && method_exists($user, 'hasPermissionTo')) {
                 try {
-                    if ($user->hasPermissionTo($item['permission'])) {
-                        return true;
+                    if (Permission::where('name', $item['permission'])->exists()) {
+                        return $user->hasPermissionTo($item['permission']);
                     }
                 } catch (\Throwable) {
-                    // Permission matrix is intentionally deferred to later phases.
+                    // Fall back to coarse role check if permissions table is not yet seeded.
                 }
             }
 

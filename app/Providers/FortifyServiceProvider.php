@@ -6,11 +6,18 @@ use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
 use App\Actions\Fortify\UpdateUserProfileInformation;
+use App\Enums\AccountStatus;
+use App\Models\User;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Fortify;
 
@@ -35,6 +42,52 @@ class FortifyServiceProvider extends ServiceProvider
                 'request' => $request,
             ])
         );
+
+        // Enforce password + account status verification without leaking account existence
+        Fortify::authenticateUsing(function (Request $request): ?User {
+            $email = Str::lower((string) $request->input(Fortify::username()));
+            $user = User::where('email', $email)->first();
+
+            if (! $user || ! Hash::check((string) $request->input('password'), $user->password)) {
+                return null;
+            }
+
+            if (! $user->canAuthenticate()) {
+                $status = $user->resolvedStatus();
+                $message = match ($status) {
+                    AccountStatus::Suspended => 'Your account has been suspended. Please contact an administrator.',
+                    AccountStatus::Inactive => 'Your account is currently inactive. Please contact an administrator.',
+                    AccountStatus::PendingActivation => 'Your account is pending activation. Please complete password setup using your invitation link.',
+                    default => __('auth.failed'),
+                };
+
+                throw ValidationException::withMessages([
+                    Fortify::username() => [$message],
+                ]);
+            }
+
+            return $user;
+        });
+
+        // Track last login timestamp and IP safely
+        Event::listen(Login::class, function (Login $event): void {
+            $user = $event->user;
+
+            if (! $user instanceof User) {
+                return;
+            }
+
+            try {
+                if (Schema::hasColumn('users', 'last_login_at')) {
+                    $user->forceFill([
+                        'last_login_at' => now(),
+                        'last_login_ip' => request()?->ip(),
+                    ])->saveQuietly();
+                }
+            } catch (\Throwable) {
+                // Ignore gracefully if users migration has not yet run on a database connection.
+            }
+        });
 
         // Existing Fortify actions
         Fortify::createUsersUsing(CreateNewUser::class);

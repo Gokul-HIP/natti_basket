@@ -2,18 +2,37 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\AccountStatus;
 use App\Enums\AdminRole;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Spatie\Permission\Traits\HasRoles;
 
-#[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'remember_token'])]
+#[Fillable([
+    'name',
+    'email',
+    'mobile_number',
+    'password',
+    'account_status',
+    'email_verified_at',
+    'mobile_verified_at',
+    'last_login_at',
+    'last_login_ip',
+    'password_changed_at',
+])]
+#[Hidden([
+    'password',
+    'remember_token',
+    'two_factor_secret',
+    'two_factor_recovery_codes',
+])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -28,8 +47,63 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'mobile_verified_at' => 'datetime',
+            'last_login_at' => 'datetime',
+            'password_changed_at' => 'datetime',
             'password' => 'hashed',
+            'account_status' => AccountStatus::class,
         ];
+    }
+
+    /**
+     * Associated staff operational profile.
+     */
+    public function staffProfile(): HasOne
+    {
+        return $this->hasOne(StaffProfile::class);
+    }
+
+    /**
+     * Audit log entries authored by this user.
+     */
+    public function authoredAuditLogs(): HasMany
+    {
+        return $this->hasMany(AdminAuditLog::class, 'actor_id');
+    }
+
+    /**
+     * Scope users who belong to operational staff (have a staff profile or any admin role).
+     */
+    public function scopeOperationalStaff(Builder $query): Builder
+    {
+        return $query->where(function (Builder $sub): void {
+            $sub->whereHas('staffProfile')
+                ->orWhereHas('roles');
+        });
+    }
+
+    /**
+     * Whether this user account is allowed to authenticate.
+     */
+    public function canAuthenticate(): bool
+    {
+        $status = $this->account_status;
+
+        if (! $status instanceof AccountStatus) {
+            return true;
+        }
+
+        return $status->canAuthenticate();
+    }
+
+    /**
+     * Normalized account status enum instance.
+     */
+    public function resolvedStatus(): AccountStatus
+    {
+        return $this->account_status instanceof AccountStatus
+            ? $this->account_status
+            : AccountStatus::Active;
     }
 
     /**

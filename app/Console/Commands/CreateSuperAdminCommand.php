@@ -2,12 +2,14 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\AccountStatus;
 use App\Enums\AdminRole;
 use App\Models\User;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
-use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 class CreateSuperAdminCommand extends Command
@@ -60,16 +62,20 @@ class CreateSuperAdminCommand extends Command
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        foreach (AdminRole::cases() as $role) {
-            Role::findOrCreate($role->value, 'web');
-        }
+        app(RoleSeeder::class)->run();
 
-        $user = User::create([
+        $attributes = [
             'name' => $validated['name'],
             'email' => $validated['email'],
             'password' => $validated['password'],
             'email_verified_at' => now(),
-        ]);
+        ];
+
+        if (Schema::hasColumn('users', 'account_status')) {
+            $attributes['account_status'] = AccountStatus::Active;
+        }
+
+        $user = User::create($attributes);
 
         $user->assignRole(AdminRole::SuperAdmin->value);
 
