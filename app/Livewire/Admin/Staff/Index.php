@@ -135,6 +135,7 @@ class Index extends Component
     public function render(): View
     {
         $query = User::query()
+            ->operationalStaff()
             ->with(['staffProfile', 'roles'])
             ->when($this->search !== '', function ($q): void {
                 $term = '%'.trim($this->search).'%';
@@ -170,10 +171,10 @@ class Index extends Component
             ->pluck('department', 'department')
             ->all();
 
-        $totalStaff = User::count();
-        $activeCount = User::where('account_status', AccountStatus::Active->value)->count();
-        $pendingCount = User::where('account_status', AccountStatus::PendingActivation->value)->count();
-        $restrictedCount = User::whereIn('account_status', [
+        $totalStaff = User::operationalStaff()->count();
+        $activeCount = User::operationalStaff()->where('account_status', AccountStatus::Active->value)->count();
+        $pendingCount = User::operationalStaff()->where('account_status', AccountStatus::PendingActivation->value)->count();
+        $restrictedCount = User::operationalStaff()->whereIn('account_status', [
             AccountStatus::Inactive->value,
             AccountStatus::Suspended->value,
         ])->count();

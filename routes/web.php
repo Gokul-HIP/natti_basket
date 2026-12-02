@@ -2,6 +2,10 @@
 
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Livewire\Admin\AuditLogs\Index as AuditLogsIndex;
+use App\Livewire\Admin\Customers\AddressesIndex as CustomerAddressesIndex;
+use App\Livewire\Admin\Customers\Form as CustomerForm;
+use App\Livewire\Admin\Customers\Index as CustomersIndex;
+use App\Livewire\Admin\Customers\Show as CustomerShow;
 use App\Livewire\Admin\Dashboard;
 use App\Livewire\Admin\Profile;
 use App\Livewire\Admin\Roles\Index as RolesIndex;
@@ -16,7 +20,7 @@ Route::get('/', function () {
     return view('welcome');
 });
 
-Route::middleware(['auth', EnsureAccountIsActive::class])
+Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.view'])
     ->prefix('admin')
     ->name('admin.')
     ->group(function (): void {
@@ -24,6 +28,19 @@ Route::middleware(['auth', EnsureAccountIsActive::class])
 
         Route::livewire('/dashboard', Dashboard::class)->name('dashboard');
         Route::livewire('/profile', Profile::class)->name('profile');
+
+        Route::middleware('permission:customers.view')->group(function (): void {
+            Route::livewire('/customers', CustomersIndex::class)->name('customers.index');
+            Route::livewire('/customers/create', CustomerForm::class)
+                ->middleware('permission:customers.create')
+                ->name('customers.create');
+            Route::livewire('/customers/{customer}', CustomerShow::class)->name('customers.show');
+            Route::livewire('/customers/{customer}/edit', CustomerForm::class)
+                ->middleware('permission:customers.update')
+                ->name('customers.edit');
+
+            Route::livewire('/customer-addresses', CustomerAddressesIndex::class)->name('customer-addresses.index');
+        });
 
         Route::middleware('permission:staff.view')->group(function (): void {
             Route::livewire('/staff', StaffIndex::class)->name('staff.index');

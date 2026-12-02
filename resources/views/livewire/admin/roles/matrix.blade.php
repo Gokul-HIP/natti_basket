@@ -54,8 +54,10 @@
                         @foreach ($roles as $role)
                             @php
                                 $isSuperAdmin = $role->name === $superAdminName;
-                                $hasPermission = $isSuperAdmin || $role->permissions->contains('name', $perm['name']);
+                                $isCustomerRole = $role->name === \App\Enums\CustomerRole::Customer->value;
+                                $hasPermission = $isSuperAdmin || (! $isCustomerRole && $role->permissions->contains('name', $perm['name']));
                                 $canToggle = ! $isSuperAdmin
+                                    && ! $isCustomerRole
                                     && auth()->user()->can('roles.assign-permissions')
                                     && auth()->user()->can($perm['name']);
                             @endphp

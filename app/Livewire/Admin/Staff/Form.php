@@ -4,6 +4,7 @@ namespace App\Livewire\Admin\Staff;
 
 use App\Enums\AccountStatus;
 use App\Enums\AdminRole;
+use App\Enums\CustomerRole;
 use App\Models\StaffProfile;
 use App\Models\User;
 use App\Services\StaffManagementService;
@@ -142,6 +143,7 @@ class Form extends Component
         $actor = auth()->user();
 
         $availableRoles = Role::query()
+            ->where('name', '!=', CustomerRole::Customer->value)
             ->when(! $actor->isSuperAdmin(), fn ($q) => $q->where('name', '!=', AdminRole::SuperAdmin->value))
             ->orderBy('name')
             ->pluck('name', 'name')

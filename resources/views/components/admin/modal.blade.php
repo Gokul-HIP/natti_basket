@@ -17,8 +17,8 @@
 
 <div
     x-data="{ show: false }"
-    x-on:open-modal.window="if ($event.detail === '{{ $name }}' || $event.detail?.name === '{{ $name }}') show = true"
-    x-on:close-modal.window="if (! $event.detail || $event.detail === '{{ $name }}' || $event.detail?.name === '{{ $name }}') show = false"
+    x-on:open-modal.window="if ($event.detail === '{{ $name }}' || $event.detail?.name === '{{ $name }}' || (Array.isArray($event.detail) && $event.detail[0] === '{{ $name }}')) show = true"
+    x-on:close-modal.window="if (! $event.detail || $event.detail === '{{ $name }}' || $event.detail?.name === '{{ $name }}' || (Array.isArray($event.detail) && ($event.detail.length === 0 || $event.detail[0] === '{{ $name }}'))) show = false"
     x-on:keydown.escape.window="show = false"
     x-show="show"
     x-cloak
@@ -46,10 +46,10 @@
         x-transition:leave="transition ease-in duration-100"
         x-transition:leave-start="opacity-100 translate-y-0 scale-100"
         x-transition:leave-end="opacity-0 translate-y-2 scale-95"
-        class="relative w-full {{ $maxWidthClass }} rounded-2xl bg-surface-container-lowest border border-[#dde5df] shadow-botanical-lg overflow-hidden"
+        class="relative w-full {{ $maxWidthClass }} max-h-[90vh] flex flex-col rounded-2xl bg-surface-container-lowest border border-[#dde5df] shadow-botanical-lg overflow-hidden"
     >
         @if ($title || isset($header))
-            <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-[#dde5df]">
+            <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-[#dde5df] shrink-0">
                 @isset($header)
                     {{ $header }}
                 @else
@@ -67,12 +67,12 @@
             </div>
         @endif
 
-        <div class="px-6 py-5">
+        <div class="px-6 py-5 overflow-y-auto">
             {{ $slot }}
         </div>
 
         @isset($footer)
-            <div class="px-6 py-3.5 bg-[#f5f7f5] border-t border-[#dde5df] flex items-center justify-end gap-2.5">
+            <div class="px-6 py-3.5 bg-[#f5f7f5] border-t border-[#dde5df] flex items-center justify-end gap-2.5 shrink-0">
                 {{ $footer }}
             </div>
         @endisset

@@ -3,7 +3,11 @@
 namespace App\Providers;
 
 use App\Enums\AdminRole;
+use App\Models\CustomerAddress;
+use App\Models\CustomerProfile;
 use App\Models\User;
+use App\Policies\CustomerAddressPolicy;
+use App\Policies\CustomerPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\StaffPolicy;
 use Illuminate\Support\Facades\Gate;
@@ -27,6 +31,8 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::policy(User::class, StaffPolicy::class);
         Gate::policy(Role::class, RolePolicy::class);
+        Gate::policy(CustomerProfile::class, CustomerPolicy::class);
+        Gate::policy(CustomerAddress::class, CustomerAddressPolicy::class);
 
         Gate::before(function ($user, string $ability): ?bool {
             if (! method_exists($user, 'hasRole')) {

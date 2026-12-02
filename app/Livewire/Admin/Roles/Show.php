@@ -3,6 +3,7 @@
 namespace App\Livewire\Admin\Roles;
 
 use App\Enums\AdminRole;
+use App\Enums\CustomerRole;
 use App\Services\RoleManagementService;
 use App\Support\PermissionRegistry;
 use Illuminate\Contracts\View\View;
@@ -41,10 +42,12 @@ class Show extends Component
     {
         $actor = auth()->user();
         $isSuperAdminRole = $this->role->name === AdminRole::SuperAdmin->value;
+        $isCustomerRole = $this->role->name === CustomerRole::Customer->value;
         $canAssignPermissions = Gate::forUser($actor)->allows('assignPermissions', $this->role);
 
         return view('livewire.admin.roles.show', [
             'isSuperAdminRole' => $isSuperAdminRole,
+            'isCustomerRole' => $isCustomerRole,
             'canAssignPermissions' => $canAssignPermissions,
             'modules' => PermissionRegistry::modules(),
             'assignedUsers' => $this->role->users,

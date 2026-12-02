@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\AdminRole;
+use App\Enums\CustomerRole;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -52,8 +53,8 @@ class RoleManagementService
     {
         Gate::forUser($actor)->authorize('update', $role);
 
-        if ($role->name === AdminRole::SuperAdmin->value) {
-            throw new AuthorizationException('The Super Admin role cannot be modified.');
+        if (in_array($role->name, [AdminRole::SuperAdmin->value, CustomerRole::Customer->value], true)) {
+            throw new AuthorizationException('This system role cannot be modified.');
         }
 
         if (in_array($role->name, AdminRole::values(), true) && trim($name) !== $role->name) {
@@ -91,6 +92,10 @@ class RoleManagementService
 
         if ($role->name === AdminRole::SuperAdmin->value) {
             throw new AuthorizationException('Super Admin permissions cannot be modified.');
+        }
+
+        if ($role->name === CustomerRole::Customer->value) {
+            throw new AuthorizationException('Customer role cannot receive administrative permissions.');
         }
 
         if (! $actor->isSuperAdmin()) {
@@ -131,7 +136,7 @@ class RoleManagementService
     {
         Gate::forUser($actor)->authorize('delete', $role);
 
-        if (in_array($role->name, AdminRole::values(), true)) {
+        if (in_array($role->name, [...AdminRole::values(), CustomerRole::Customer->value], true)) {
             throw new AuthorizationException('Canonical system roles cannot be deleted.');
         }
 

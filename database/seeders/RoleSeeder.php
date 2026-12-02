@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Enums\AdminRole;
+use App\Enums\CustomerRole;
 use App\Support\PermissionRegistry;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Permission;
@@ -12,7 +13,7 @@ use Spatie\Permission\PermissionRegistrar;
 class RoleSeeder extends Seeder
 {
     /**
-     * Seed the canonical Naatibasket operational roles, permissions, and baseline mappings idempotently.
+     * Seed the canonical staff roles, Customer role, permissions, and additive default grants idempotently.
      */
     public function run(): void
     {
@@ -22,8 +23,20 @@ class RoleSeeder extends Seeder
             Role::findOrCreate($role->value, 'web');
         }
 
+        // Dedicated Customer role with zero administrative permissions
+        $customerRole = Role::findOrCreate(CustomerRole::Customer->value, 'web');
+        if ($customerRole->permissions()->count() > 0) {
+            $customerRole->syncPermissions([]);
+        }
+
+        $newlyCreatedPermissions = [];
+
         foreach (PermissionRegistry::allNames() as $permissionName) {
-            Permission::findOrCreate($permissionName, 'web');
+            $permission = Permission::findOrCreate($permissionName, 'web');
+
+            if ($permission->wasRecentlyCreated) {
+                $newlyCreatedPermissions[] = $permissionName;
+            }
         }
 
         foreach (PermissionRegistry::defaultRolePermissions() as $roleName => $permissionNames) {
@@ -31,6 +44,15 @@ class RoleSeeder extends Seeder
 
             if ($role->permissions()->count() === 0) {
                 $role->syncPermissions($permissionNames);
+
+                continue;
+            }
+
+            if ($newlyCreatedPermissions !== []) {
+                $newDefaults = array_values(array_intersect($permissionNames, $newlyCreatedPermissions));
+                if ($newDefaults !== []) {
+                    $role->givePermissionTo($newDefaults);
+                }
             }
         }
     }

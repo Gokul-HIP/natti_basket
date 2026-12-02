@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\AdminRole;
+use App\Enums\CustomerRole;
 use App\Livewire\Admin\Dashboard;
 use App\Models\User;
 use App\Support\AdminNavigation;
@@ -122,7 +123,12 @@ class AdminAuthAndLayoutTest extends TestCase
             ]);
         }
 
-        $this->assertDatabaseCount('roles', 9);
+        $this->assertDatabaseHas('roles', [
+            'name' => CustomerRole::Customer->value,
+            'guard_name' => 'web',
+        ]);
+
+        $this->assertDatabaseCount('roles', 10);
     }
 
     public function test_create_super_admin_artisan_command_creates_super_admin_and_rejects_duplicate_email(): void

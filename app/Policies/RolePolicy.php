@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Enums\AdminRole;
+use App\Enums\CustomerRole;
 use App\Models\User;
 use Spatie\Permission\Models\Role;
 
@@ -29,7 +30,7 @@ class RolePolicy
             return false;
         }
 
-        return $role->name !== AdminRole::SuperAdmin->value;
+        return ! in_array($role->name, [AdminRole::SuperAdmin->value, CustomerRole::Customer->value], true);
     }
 
     public function delete(User $actor, Role $role): bool
@@ -38,7 +39,7 @@ class RolePolicy
             return false;
         }
 
-        return ! in_array($role->name, AdminRole::values(), true);
+        return ! in_array($role->name, [...AdminRole::values(), CustomerRole::Customer->value], true);
     }
 
     public function assignPermissions(User $actor, Role $role): bool
@@ -47,6 +48,6 @@ class RolePolicy
             return false;
         }
 
-        return $role->name !== AdminRole::SuperAdmin->value;
+        return ! in_array($role->name, [AdminRole::SuperAdmin->value, CustomerRole::Customer->value], true);
     }
 }

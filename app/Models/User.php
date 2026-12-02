@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\AccountStatus;
 use App\Enums\AdminRole;
+use App\Enums\CustomerRole;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -64,6 +65,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Associated customer profile (at most one per user).
+     */
+    public function customerProfile(): HasOne
+    {
+        return $this->hasOne(CustomerProfile::class);
+    }
+
+    /**
      * Audit log entries authored by this user.
      */
     public function authoredAuditLogs(): HasMany
@@ -72,14 +81,22 @@ class User extends Authenticatable
     }
 
     /**
-     * Scope users who belong to operational staff (have a staff profile or any admin role).
+     * Scope users who belong to operational staff (have a staff profile or any staff role).
      */
     public function scopeOperationalStaff(Builder $query): Builder
     {
         return $query->where(function (Builder $sub): void {
             $sub->whereHas('staffProfile')
-                ->orWhereHas('roles');
+                ->orWhereHas('roles', fn (Builder $roleQuery) => $roleQuery->whereIn('name', AdminRole::values()));
         });
+    }
+
+    /**
+     * Scope users who belong to the customer directory.
+     */
+    public function scopeCustomers(Builder $query): Builder
+    {
+        return $query->whereHas('customerProfile');
     }
 
     /**
@@ -144,6 +161,18 @@ class User extends Authenticatable
     {
         try {
             return $this->hasRole(AdminRole::SuperAdmin->value);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Determine whether the user is classified as a customer identity (non-staff).
+     */
+    public function isCustomer(): bool
+    {
+        try {
+            return $this->hasRole(CustomerRole::Customer->value) && ! $this->hasAnyRole(AdminRole::values());
         } catch (\Throwable) {
             return false;
         }

@@ -1,0 +1,543 @@
+<div class="space-y-6">
+    <!-- Top Header & Lifecycle Actions -->
+    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-5 sm:p-6 shadow-botanical space-y-5">
+        <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+            <div class="flex items-start sm:items-center gap-4">
+                <div class="w-16 h-16 rounded-2xl bg-primary-container text-on-primary flex items-center justify-center font-headline-lg font-bold shrink-0">
+                    {{ $user->initials() }}
+                </div>
+                <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h1 class="font-headline-lg text-primary font-bold tracking-tight">{{ $user->name }}</h1>
+                        <x-admin.badge :variant="$status->badgeVariant()" :dot="true">{{ $status->label() }}</x-admin.badge>
+                        <x-admin.badge variant="assigned">{{ $customer->customer_type?->label() ?? 'Retail' }}</x-admin.badge>
+                    </div>
+                    <p class="font-body-sm text-on-surface-variant flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span class="font-data-mono font-bold text-primary">{{ $customer->customer_code }}</span>
+                        <span>•</span>
+                        <span>{{ $user->email }}</span>
+                        <span>•</span>
+                        <span class="font-data-mono">{{ $user->mobile_number ?? 'No mobile' }}</span>
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <x-admin.button variant="outline" size="sm" icon="arrow_back" :href="route('admin.customers.index')" wire:navigate>
+                    Directory
+                </x-admin.button>
+
+                @can('update', $customer)
+                    <x-admin.button variant="secondary" size="sm" icon="edit" :href="route('admin.customers.edit', $customer)" wire:navigate>
+                        Edit Profile
+                    </x-admin.button>
+
+                    <x-admin.button variant="outline" size="sm" icon="lock_reset" wire:click="sendPasswordReset">
+                        Reset Link
+                    </x-admin.button>
+                @endcan
+
+                @if ($status !== \App\Enums\AccountStatus::Active)
+                    @can('changeStatus', [$customer, \App\Enums\AccountStatus::Active])
+                        <x-admin.button variant="primary" size="sm" icon="check_circle" wire:click="changeStatus('active')">
+                            Activate
+                        </x-admin.button>
+                    @endcan
+                @else
+                    @can('changeStatus', [$customer, \App\Enums\AccountStatus::Inactive])
+                        <x-admin.button variant="outline" size="sm" wire:click="changeStatus('inactive')">
+                            Deactivate
+                        </x-admin.button>
+                    @endcan
+                    @can('changeStatus', [$customer, \App\Enums\AccountStatus::Suspended])
+                        <x-admin.button variant="danger" size="sm" icon="block" wire:click="changeStatus('suspended')">
+                            Suspend
+                        </x-admin.button>
+                    @endcan
+                @endif
+            </div>
+        </div>
+
+        @if ($devSetupLink)
+            <x-admin.alert type="warning" title="Development Mode (Mail Driver: log) — One-Time Reset Link">
+                <p class="font-data-mono text-xs break-all bg-surface-container-lowest p-2 rounded border border-[#dde5df]">
+                    {{ $devSetupLink }}
+                </p>
+            </x-admin.alert>
+        @endif
+
+        <!-- Underlined Tab Bar -->
+        <div class="flex items-center gap-1 border-t border-[#dde5df] pt-3 overflow-x-auto">
+            @php
+                $tabs = [
+                    ['key' => 'overview', 'label' => 'Overview', 'icon' => 'badge'],
+                    ['key' => 'addresses', 'label' => 'Addresses ('.$addresses->count().')', 'icon' => 'pin_drop'],
+                    ['key' => 'preferences', 'label' => 'Preferences & Consent', 'icon' => 'tune'],
+                ];
+                if (auth()->user()->can('viewNotes', $customer)) {
+                    $tabs[] = ['key' => 'notes', 'label' => 'Internal Notes ('.$notes->count().')', 'icon' => 'sticky_note_2'];
+                }
+                $tabs[] = ['key' => 'activity', 'label' => 'Activity & Linked Modules', 'icon' => 'history'];
+            @endphp
+
+            @foreach ($tabs as $tabItem)
+                <button
+                    type="button"
+                    wire:click="setTab('{{ $tabItem['key'] }}')"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-body-sm font-semibold whitespace-nowrap transition-colors cursor-pointer {{ $tab === $tabItem['key'] ? 'bg-primary-container text-on-primary' : 'text-on-surface-variant hover:bg-surface-container-low hover:text-primary' }}"
+                >
+                    <span class="material-symbols-outlined text-[16px]">{{ $tabItem['icon'] }}</span>
+                    <span>{{ $tabItem['label'] }}</span>
+                </button>
+            @endforeach
+        </div>
+    </div>
+
+    <!-- Tab 1: Overview -->
+    @if ($tab === 'overview')
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-5 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
+                <h2 class="font-headline-md text-primary font-bold border-b border-[#dde5df] pb-3">Identity &amp; Account Summary</h2>
+
+                <dl class="space-y-3 text-body-sm">
+                    <div class="flex justify-between gap-4">
+                        <dt class="text-outline">Customer Code</dt>
+                        <dd class="font-data-mono font-bold text-primary">{{ $customer->customer_code }}</dd>
+                    </div>
+                    <div class="flex justify-between gap-4">
+                        <dt class="text-outline">Registration Source</dt>
+                        <dd class="font-semibold text-secondary">{{ $customer->registration_source?->label() }}</dd>
+                    </div>
+                    <div class="flex justify-between gap-4">
+                        <dt class="text-outline">Preferred Contact</dt>
+                        <dd class="font-semibold text-on-surface">{{ $customer->preferred_contact_method?->label() }}</dd>
+                    </div>
+                    <div class="flex justify-between gap-4">
+                        <dt class="text-outline">Alternate Mobile</dt>
+                        <dd class="font-data-mono text-on-surface">{{ $customer->alternate_mobile_number ?? '—' }}</dd>
+                    </div>
+                    <div class="flex justify-between gap-4">
+                        <dt class="text-outline">Date of Birth</dt>
+                        <dd class="font-data-mono text-on-surface">{{ $customer->date_of_birth?->format('d M Y') ?? '—' }}</dd>
+                    </div>
+                    <div class="flex justify-between gap-4">
+                        <dt class="text-outline">Registered On</dt>
+                        <dd class="font-data-mono text-on-surface">{{ $customer->created_at?->format('d M Y, H:i') }}</dd>
+                    </div>
+                    <div class="flex justify-between gap-4">
+                        <dt class="text-outline">Last Login</dt>
+                        <dd class="font-data-mono text-on-surface">{{ $user->last_login_at?->format('d M Y, H:i') ?? 'Never' }}</dd>
+                    </div>
+                </dl>
+            </div>
+
+            <div class="lg:col-span-7 space-y-6">
+                <!-- Default Address Card -->
+                <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#dde5df] pb-3">
+                        <h2 class="font-headline-md text-primary font-bold">Default Delivery Address</h2>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <x-admin.button variant="ghost" size="xs" icon="pin_drop" wire:click="setTab('addresses')">
+                                All Addresses ({{ $addresses->count() }})
+                            </x-admin.button>
+                            @if ($customer->defaultAddress)
+                                @can('update', $customer->defaultAddress)
+                                    <x-admin.button variant="secondary" size="xs" icon="edit" wire:click="openEditAddressModal({{ $customer->defaultAddress->id }})">
+                                        Edit Default
+                                    </x-admin.button>
+                                @endcan
+                            @endif
+                            @can('manageAddresses', $customer)
+                                <x-admin.button variant="outline" size="xs" icon="add_location_alt" wire:click="openAddAddressModal">
+                                    Add Address
+                                </x-admin.button>
+                            @endcan
+                        </div>
+                    </div>
+
+                    @if ($customer->defaultAddress)
+                        <div class="p-4 rounded-xl bg-surface-container-low/60 border border-[#dde5df] space-y-2">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="font-title-sm text-primary font-bold">{{ $customer->defaultAddress->displayLabel() }}</span>
+                                    @if ($customer->defaultAddress->address_type)
+                                        <x-admin.badge variant="neutral">{{ $customer->defaultAddress->address_type->label() }}</x-admin.badge>
+                                    @endif
+                                </div>
+                                <x-admin.badge variant="ready">Default</x-admin.badge>
+                            </div>
+                            <p class="font-body-sm text-on-surface font-semibold">
+                                {{ $customer->defaultAddress->recipient_name }} • <span class="font-data-mono">{{ $customer->defaultAddress->recipient_mobile }}</span>
+                                @if ($customer->defaultAddress->alternate_mobile)
+                                    <span class="text-outline font-normal">• Alt: <span class="font-data-mono">{{ $customer->defaultAddress->alternate_mobile }}</span></span>
+                                @endif
+                            </p>
+                            <p class="font-body-sm text-on-surface-variant">{{ $customer->defaultAddress->formattedAddress() }}</p>
+                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-outline">
+                                <span>City: <strong class="text-on-surface">{{ $customer->defaultAddress->city }}</strong></span>
+                                @if ($customer->defaultAddress->area)
+                                    <span>Area: <strong class="text-on-surface">{{ $customer->defaultAddress->area }}</strong></span>
+                                @endif
+                                <span>Pincode: <strong class="font-data-mono text-on-surface">{{ $customer->defaultAddress->pincode }}</strong></span>
+                                @if ($customer->defaultAddress->landmark)
+                                    <span>Landmark: <strong class="text-on-surface">{{ $customer->defaultAddress->landmark }}</strong></span>
+                                @endif
+                            </div>
+                        </div>
+                    @else
+                        <x-admin.empty-state
+                            icon="location_off"
+                            title="No Default Address Saved"
+                            description="Add a verified delivery address to prepare this customer for manual or online orders."
+                        />
+                    @endif
+                </div>
+
+                <!-- Future Integration Readiness -->
+                <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-3">
+                    <h2 class="font-headline-md text-primary font-bold">Linked Operations Modules</h2>
+                    <p class="font-body-sm text-outline">
+                        Phase 3 connects cleanly to future Orders, Payments, Wallet, and Support modules without duplicating customer identities.
+                    </p>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                        @foreach ([
+                            ['label' => 'Orders', 'icon' => 'receipt_long'],
+                            ['label' => 'Payments & Refunds', 'icon' => 'payments'],
+                            ['label' => 'Wallet & Referrals', 'icon' => 'account_balance_wallet'],
+                            ['label' => 'Support & Wishlist', 'icon' => 'support_agent'],
+                        ] as $futureModule)
+                            <div class="p-3 rounded-xl bg-surface-container-low/40 border border-dashed border-[#c1c8c2] text-center space-y-1">
+                                <span class="material-symbols-outlined text-[20px] text-outline">{{ $futureModule['icon'] }}</span>
+                                <p class="font-label-sm text-primary font-semibold">{{ $futureModule['label'] }}</p>
+                                <p class="text-[11px] text-outline">Awaiting Module</p>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    <!-- Tab 2: Addresses -->
+    @if ($tab === 'addresses')
+        <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#dde5df] pb-3">
+                <div>
+                    <h2 class="font-headline-md text-primary font-bold">Saved Delivery Addresses</h2>
+                    <p class="font-body-sm text-outline">Only one active default address is permitted per customer. Historical orders will store snapshots.</p>
+                </div>
+
+                @can('manageAddresses', $customer)
+                    <x-admin.button variant="primary" size="sm" icon="add_location_alt" wire:click="openAddAddressModal">
+                        Add Address
+                    </x-admin.button>
+                @endcan
+            </div>
+
+            @if ($addresses->count() > 0)
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    @foreach ($addresses as $address)
+                        <div wire:key="cust-addr-{{ $address->id }}" class="rounded-xl border p-4 space-y-3 {{ $address->is_default ? 'border-secondary bg-surface-container-low/50' : 'border-[#dde5df] bg-surface-container-lowest' }}">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="material-symbols-outlined text-[18px] text-secondary">{{ $address->address_type?->icon() ?? 'location_on' }}</span>
+                                    <span class="font-title-sm text-primary font-bold">{{ $address->displayLabel() }}</span>
+                                    @if ($address->address_type && strcasecmp($address->displayLabel(), $address->address_type->label()) !== 0)
+                                        <x-admin.badge variant="neutral">{{ $address->address_type->label() }}</x-admin.badge>
+                                    @elseif ($address->address_type && ! $address->address_label)
+                                        <span class="text-xs text-outline">({{ $address->address_type->label() }})</span>
+                                    @endif
+                                    @if ($address->is_default)
+                                        <x-admin.badge variant="ready">Default</x-admin.badge>
+                                    @endif
+                                    <x-admin.badge :variant="$address->is_active ? 'new' : 'neutral'">
+                                        {{ $address->is_active ? 'Active' : 'Inactive' }}
+                                    </x-admin.badge>
+                                </div>
+
+                                @can('update', $address)
+                                    <div class="flex items-center gap-1 shrink-0">
+                                        <x-admin.button variant="ghost" size="xs" icon="edit" wire:click="openEditAddressModal({{ $address->id }})" title="Edit address">
+                                            Edit
+                                        </x-admin.button>
+                                        <x-admin.button variant="ghost" size="xs" icon="delete" wire:click="deleteAddress({{ $address->id }})" title="Delete address">
+                                            Delete
+                                        </x-admin.button>
+                                    </div>
+                                @endcan
+                            </div>
+
+                            <div class="text-body-sm space-y-1.5">
+                                <p class="font-semibold text-on-surface">
+                                    {{ $address->recipient_name }} • <span class="font-data-mono">{{ $address->recipient_mobile }}</span>
+                                    @if ($address->alternate_mobile)
+                                        <span class="text-outline font-normal">• Alt: <span class="font-data-mono">{{ $address->alternate_mobile }}</span></span>
+                                    @endif
+                                </p>
+                                <p class="text-on-surface-variant">{{ $address->formattedAddress() }}</p>
+                                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-outline">
+                                    <span>City: <strong class="text-on-surface">{{ $address->city }}</strong></span>
+                                    @if ($address->area)
+                                        <span>Area: <strong class="text-on-surface">{{ $address->area }}</strong></span>
+                                    @endif
+                                    <span>Pincode: <strong class="font-data-mono text-on-surface">{{ $address->pincode }}</strong></span>
+                                    @if ($address->landmark)
+                                        <span>Landmark: <strong class="text-on-surface">{{ $address->landmark }}</strong></span>
+                                    @endif
+                                </div>
+                                @if ($address->delivery_instructions)
+                                    <p class="text-xs text-outline italic">Instructions: {{ $address->delivery_instructions }}</p>
+                                @endif
+                            </div>
+
+                            @can('update', $address)
+                                <div class="flex items-center gap-2 pt-2 border-t border-[#dde5df]/70">
+                                    @if (! $address->is_default && $address->is_active)
+                                        <x-admin.button variant="secondary" size="xs" wire:click="setDefaultAddress({{ $address->id }})">
+                                            Set as Default
+                                        </x-admin.button>
+                                    @endif
+                                    <x-admin.button variant="outline" size="xs" wire:click="toggleAddressActive({{ $address->id }})">
+                                        {{ $address->is_active ? 'Mark Inactive' : 'Mark Active' }}
+                                    </x-admin.button>
+                                </div>
+                            @endcan
+                        </div>
+                    @endforeach
+                </div>
+            @else
+                <x-admin.empty-state
+                    icon="pin_drop"
+                    title="No Saved Addresses Yet"
+                    description="Add this customer's Home, Work, or custom delivery locations."
+                />
+            @endif
+        </div>
+    @endif
+
+    <!-- Tab 3: Preferences & Consent -->
+    @if ($tab === 'preferences')
+        <form wire:submit="savePreferences" class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#dde5df] pb-3">
+                <div>
+                    <h2 class="font-headline-md text-primary font-bold">Communication Preferences &amp; Consent</h2>
+                    <p class="font-body-sm text-outline">Operational order notifications are managed separately from opt-in marketing consents.</p>
+                </div>
+                @if ($preference?->marketing_consent_updated_at)
+                    <span class="font-data-mono text-xs text-outline">
+                        Consent updated {{ $preference->marketing_consent_updated_at->format('d M Y, H:i') }}
+                    </span>
+                @endif
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="space-y-4">
+                    <x-admin.select label="Preferred Channel" name="pref_channel" wire:model="pref_channel" :options="$channelOptions" icon="chat" />
+
+                    <div class="p-4 rounded-xl bg-surface-container-low/50 border border-[#dde5df] space-y-2.5">
+                        <p class="font-title-sm text-body-md text-primary font-bold">Operational Order Notifications</p>
+                        <label class="flex items-center gap-2.5 text-body-sm">
+                            <input type="checkbox" wire:model="pref_order_whatsapp" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <span>Order &amp; delivery updates via WhatsApp</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 text-body-sm">
+                            <input type="checkbox" wire:model="pref_order_sms" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <span>Order &amp; delivery updates via SMS</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 text-body-sm">
+                            <input type="checkbox" wire:model="pref_order_email" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <span>Invoices &amp; order receipts via Email</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="space-y-4">
+                    <div class="p-4 rounded-xl bg-surface-container-low/50 border border-[#dde5df] space-y-2.5">
+                        <p class="font-title-sm text-body-md text-primary font-bold">Explicit Marketing Consent</p>
+                        <label class="flex items-center gap-2.5 text-body-sm">
+                            <input type="checkbox" wire:model="pref_marketing_whatsapp" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <span>Promotional harvest alerts via WhatsApp</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 text-body-sm">
+                            <input type="checkbox" wire:model="pref_marketing_sms" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <span>Promotional offers via SMS</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 text-body-sm">
+                            <input type="checkbox" wire:model="pref_marketing_email" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <span>Weekly farm newsletter via Email</span>
+                        </label>
+                    </div>
+
+                    <x-admin.input
+                        label="Default Delivery Instructions"
+                        name="pref_delivery_instructions"
+                        wire:model="pref_delivery_instructions"
+                        placeholder="e.g. Ring bell once, leave crate at security..."
+                    />
+                </div>
+            </div>
+
+            @can('managePreferences', $customer)
+                <div class="flex justify-end">
+                    <x-admin.button type="submit" variant="primary" size="sm" icon="save">
+                        Save Preferences
+                    </x-admin.button>
+                </div>
+            @endcan
+        </form>
+    @endif
+
+    <!-- Tab 4: Internal Notes (Staff-Only) -->
+    @if ($tab === 'notes' && auth()->user()->can('viewNotes', $customer))
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            @can('createNotes', $customer)
+                <form wire:submit="addNote" class="lg:col-span-5 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
+                    <div class="border-b border-[#dde5df] pb-3">
+                        <h2 class="font-headline-md text-primary font-bold">Add Internal Note</h2>
+                        <p class="font-body-sm text-outline">Strictly internal — never visible to customers.</p>
+                    </div>
+
+                    <x-admin.select label="Category" name="note_category" wire:model="note_category" :options="$noteCategoryOptions" icon="category" />
+
+                    <div class="space-y-1.5">
+                        <label for="note_body" class="block font-label-md text-on-surface font-semibold">Internal Note</label>
+                        <textarea
+                            id="note_body"
+                            wire:model="note_body"
+                            rows="4"
+                            placeholder="Record address verification details, call context, or special service instructions..."
+                            class="w-full rounded-lg border border-[#dde5df] bg-surface-container-lowest px-3.5 py-2 text-body-md text-on-surface focus:border-secondary focus:outline-none focus:ring-3 focus:ring-secondary/15"
+                        ></textarea>
+                        @error('note_body')
+                            <p class="text-body-sm text-error">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <x-admin.button type="submit" variant="primary" size="sm" icon="note_add">
+                        Save Internal Note
+                    </x-admin.button>
+                </form>
+            @endcan
+
+            <div class="{{ auth()->user()->can('createNotes', $customer) ? 'lg:col-span-7' : 'lg:col-span-12' }} bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
+                <div class="flex items-center justify-between border-b border-[#dde5df] pb-3">
+                    <h2 class="font-headline-md text-primary font-bold">Internal Notes History</h2>
+                    <x-admin.badge variant="warning">Staff Only</x-admin.badge>
+                </div>
+
+                @if ($notes->count() > 0)
+                    <div class="space-y-3">
+                        @foreach ($notes as $note)
+                            <div wire:key="cust-note-{{ $note->id }}" class="p-4 rounded-xl bg-surface-container-low/50 border border-[#dde5df] space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2">
+                                        <x-admin.badge variant="assigned">{{ $note->category?->label() }}</x-admin.badge>
+                                        <span class="font-semibold text-body-sm text-primary">{{ $note->author?->name ?? 'Staff' }}</span>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-data-mono text-xs text-outline">{{ $note->created_at?->format('d M Y, H:i') }}</span>
+                                        @can('createNotes', $customer)
+                                            <button type="button" wire:click="deleteNote({{ $note->id }})" class="text-outline hover:text-error cursor-pointer" title="Archive note">
+                                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                            </button>
+                                        @endcan
+                                    </div>
+                                </div>
+                                <p class="font-body-sm text-on-surface whitespace-pre-line">{{ $note->note }}</p>
+                            </div>
+                        @endforeach
+                    </div>
+                @else
+                    <x-admin.empty-state
+                        icon="sticky_note_2"
+                        title="No Internal Notes Yet"
+                        description="Operational and support notes recorded by staff will appear here."
+                    />
+                @endif
+            </div>
+        </div>
+    @endif
+
+    <!-- Tab 5: Activity & Linked Modules -->
+    @if ($tab === 'activity')
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div class="lg:col-span-7 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
+                <h2 class="font-headline-md text-primary font-bold border-b border-[#dde5df] pb-3">Customer Account Activity</h2>
+
+                @if ($auditLogs->count() > 0)
+                    <div class="space-y-3">
+                        @foreach ($auditLogs as $entry)
+                            <div wire:key="cust-audit-{{ $entry->id }}" class="p-3 rounded-lg bg-surface-container-low/50 border border-[#dde5df] text-body-sm space-y-1">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-data-mono font-semibold text-primary">{{ $entry->action }}</span>
+                                    <span class="font-data-mono text-xs text-outline">{{ $entry->created_at?->format('d M Y, H:i') }}</span>
+                                </div>
+                                <p class="text-on-surface-variant">
+                                    Actor: <span class="font-semibold">{{ $entry->actor?->name ?? 'System' }}</span>
+                                    @if ($entry->reason)
+                                        — "{{ $entry->reason }}"
+                                    @endif
+                                </p>
+                            </div>
+                        @endforeach
+                    </div>
+                @else
+                    <x-admin.empty-state icon="history" title="No Audit Activity Yet" description="Profile updates, address changes, and status events will be listed here." />
+                @endif
+            </div>
+
+            <div class="lg:col-span-5 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
+                <h2 class="font-headline-md text-primary font-bold border-b border-[#dde5df] pb-3">Future Operations History</h2>
+                <p class="font-body-sm text-outline">Empty until Orders, Finance, Wallet, and Support phases are implemented:</p>
+                <div class="space-y-2.5">
+                    @foreach (['Orders & Delivery Snapshots', 'Payments, Invoices & Refunds', 'Wallet, Cashback & Referrals', 'Wishlist & Support Tickets'] as $futureItem)
+                        <div class="p-3 rounded-lg bg-surface-container-low/40 border border-dashed border-[#c1c8c2] flex items-center justify-between text-body-sm">
+                            <span class="font-semibold text-primary">{{ $futureItem }}</span>
+                            <x-admin.badge variant="neutral">Phase 4+</x-admin.badge>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+    @endif
+
+    <!-- Add / Edit Address Modal -->
+    <x-admin.modal name="customer-address-modal" :title="$editingAddressId ? 'Edit Delivery Address' : 'Add Delivery Address'" maxWidth="2xl">
+        <form wire:submit="saveAddress" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <x-admin.select label="Address Type" name="addr_type" wire:model="addr_type" :options="$addressTypeOptions" icon="home" />
+                <x-admin.input label="Custom Label" name="addr_label" wire:model="addr_label" placeholder="e.g. Home, Parents' Villa" />
+                <x-admin.input label="Recipient Name" name="addr_recipient_name" wire:model="addr_recipient_name" required />
+                <x-admin.input label="Recipient Mobile" name="addr_recipient_mobile" wire:model="addr_recipient_mobile" required />
+                <x-admin.input label="City" name="addr_city" wire:model="addr_city" required />
+                <x-admin.input label="Area / Locality" name="addr_area" wire:model="addr_area" />
+                <x-admin.input label="Pincode (6 digits)" name="addr_pincode" wire:model="addr_pincode" required />
+                <x-admin.input label="Alternate Mobile" name="addr_alternate_mobile" wire:model="addr_alternate_mobile" />
+                <div class="sm:col-span-2">
+                    <x-admin.input label="Address Line 1" name="addr_line_1" wire:model="addr_line_1" required />
+                </div>
+                <x-admin.input label="Address Line 2" name="addr_line_2" wire:model="addr_line_2" />
+                <x-admin.input label="Landmark" name="addr_landmark" wire:model="addr_landmark" />
+                <div class="sm:col-span-2">
+                    <x-admin.input label="Delivery Instructions" name="addr_delivery_instructions" wire:model="addr_delivery_instructions" />
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-6 pt-1">
+                <label class="inline-flex items-center gap-2 text-body-sm">
+                    <input type="checkbox" wire:model="addr_is_default" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                    <span class="font-semibold text-primary">Set as default delivery address</span>
+                </label>
+                <label class="inline-flex items-center gap-2 text-body-sm">
+                    <input type="checkbox" wire:model="addr_is_active" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                    <span>Address is active</span>
+                </label>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-[#dde5df]">
+                <x-admin.button variant="outline" size="sm" @click="$dispatch('close-modal', 'customer-address-modal')">Cancel</x-admin.button>
+                <x-admin.button type="submit" variant="primary" size="sm" icon="save">Save Address</x-admin.button>
+            </div>
+        </form>
+    </x-admin.modal>
+</div>

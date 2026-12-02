@@ -20,6 +20,10 @@
         <x-admin.alert type="info" title="Super Admin Protected Role">
             Super Admin holds complete system access through Laravel's <code>Gate::before</code> security rule and cannot be restricted, renamed, or deleted.
         </x-admin.alert>
+    @elseif ($isCustomerRole)
+        <x-admin.alert type="warning" title="Protected Customer Role — Zero Admin Permissions">
+            The Customer role identifies storefront and assisted customer accounts on the shared <code>users</code> table. It intentionally holds zero administrative permissions and cannot access <code>/admin/*</code>.
+        </x-admin.alert>
     @elseif (! $canAssignPermissions)
         <x-admin.alert type="warning" title="Read-Only Permission View">
             You do not hold <code>roles.assign-permissions</code> authorization to modify permissions on this role.

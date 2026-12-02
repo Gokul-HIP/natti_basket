@@ -3,6 +3,7 @@
 namespace App\Livewire\Admin\Roles;
 
 use App\Enums\AdminRole;
+use App\Enums\CustomerRole;
 use App\Services\RoleManagementService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
@@ -118,7 +119,7 @@ class Index extends Component
 
     public function render(): View
     {
-        $canonicalNames = AdminRole::values();
+        $canonicalNames = [...AdminRole::values(), CustomerRole::Customer->value];
 
         $roles = Role::query()
             ->withCount(['users', 'permissions'])
