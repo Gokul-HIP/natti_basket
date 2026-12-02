@@ -32,8 +32,8 @@
 
     <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <!-- Permission Checklist -->
-        <div class="xl:col-span-8 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-5">
-            <div class="flex items-center justify-between gap-3 border-b border-[#dde5df] pb-3">
+        <div class="xl:col-span-8 bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
+            <div class="flex items-center justify-between gap-3 border-b border-border-subtle pb-3">
                 <div>
                     <h2 class="font-headline-md text-primary font-bold">Permission Assignment</h2>
                     <p class="font-body-sm text-outline">
@@ -49,7 +49,7 @@
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 @foreach ($modules as $module)
-                    <div class="rounded-xl border border-[#dde5df] bg-surface-container-low/30 p-4 space-y-3">
+                    <div class="rounded-xl border border-border-subtle bg-surface-container-low/30 p-4 space-y-3">
                         <h3 class="font-title-sm text-primary font-bold">{{ $module['module'] }}</h3>
 
                         <div class="space-y-2.5">
@@ -64,7 +64,7 @@
                                         wire:model="selectedPermissions"
                                         @disabled($isSuperAdminRole || ! $actorCanGrant)
                                         @checked($isSuperAdminRole || in_array($perm['name'], $selectedPermissions, true))
-                                        class="mt-1 h-4 w-4 rounded border-[#c1c8c2] text-secondary focus:ring-secondary/30"
+                                        class="mt-1 h-4 w-4 rounded border-outline-variant text-secondary focus:ring-secondary/30"
                                     />
                                     <div class="min-w-0">
                                         <div class="flex items-center gap-1.5 flex-wrap">
@@ -84,8 +84,8 @@
         </div>
 
         <!-- Assigned Users List -->
-        <div class="xl:col-span-4 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-            <div class="flex items-center justify-between border-b border-[#dde5df] pb-3">
+        <div class="xl:col-span-4 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+            <div class="flex items-center justify-between border-b border-border-subtle pb-3">
                 <h2 class="font-headline-md text-primary font-bold">Assigned Users</h2>
                 <x-admin.badge variant="assigned">{{ $assignedUsers->count() }}</x-admin.badge>
             </div>
@@ -97,7 +97,7 @@
                             wire:key="role-user-{{ $assignedUser->id }}"
                             href="{{ route('admin.staff.show', $assignedUser) }}"
                             wire:navigate
-                            class="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-low/50 hover:bg-surface-container-low border border-[#dde5df]/70 transition-colors"
+                            class="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-low/50 hover:bg-surface-container-low border border-border-subtle/70 transition-colors"
                         >
                             <div class="min-w-0">
                                 <p class="font-semibold text-body-sm text-primary truncate">{{ $assignedUser->name }}</p>

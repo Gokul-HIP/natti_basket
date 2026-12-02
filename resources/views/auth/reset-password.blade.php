@@ -10,7 +10,7 @@
         </div>
 
         @if ($errors->any())
-            <div class="rounded-lg border border-[#f6c5bf] bg-[#fdf0ed] px-4 py-3 text-body-sm text-[#99281c] flex items-start gap-2" role="alert">
+            <div class="rounded-control border border-danger-border bg-danger-bg px-4 py-3 text-body-sm text-danger-text flex items-start gap-2" role="alert">
                 <span class="material-symbols-outlined text-[18px] shrink-0">error</span>
                 <div>
                     <p class="font-semibold">Unable to reset password</p>
@@ -38,7 +38,7 @@
                         required
                         autofocus
                         autocomplete="username"
-                        class="w-full rounded-lg border border-[#dde5df] bg-surface-container-lowest pl-10 pr-3.5 py-2.5 text-body-md text-on-surface placeholder:text-outline focus:border-secondary focus:outline-none focus:ring-3 focus:ring-secondary/15"
+                        class="w-full rounded-control border border-input-border bg-input-bg pl-10 pr-3.5 py-2.5 text-body-md text-input-text placeholder:text-input-placeholder focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15"
                     />
                 </div>
                 @error('email')
@@ -59,7 +59,7 @@
                         required
                         autocomplete="new-password"
                         placeholder="Minimum 8 characters"
-                        class="w-full rounded-lg border border-[#dde5df] bg-surface-container-lowest pl-10 pr-10 py-2.5 text-body-md text-on-surface placeholder:text-outline focus:border-secondary focus:outline-none focus:ring-3 focus:ring-secondary/15"
+                        class="w-full rounded-control border border-input-border bg-input-bg pl-10 pr-10 py-2.5 text-body-md text-input-text placeholder:text-input-placeholder focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15"
                     />
                     <button
                         type="button"
@@ -88,7 +88,7 @@
                         required
                         autocomplete="new-password"
                         placeholder="Re-enter your new password"
-                        class="w-full rounded-lg border border-[#dde5df] bg-surface-container-lowest pl-10 pr-10 py-2.5 text-body-md text-on-surface placeholder:text-outline focus:border-secondary focus:outline-none focus:ring-3 focus:ring-secondary/15"
+                        class="w-full rounded-control border border-input-border bg-input-bg pl-10 pr-10 py-2.5 text-body-md text-input-text placeholder:text-input-placeholder focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15"
                     />
                     <button
                         type="button"
@@ -103,7 +103,7 @@
 
             <button
                 type="submit"
-                class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-primary-container hover:bg-secondary text-on-primary font-title-sm py-2.5 px-4 shadow-botanical transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 cursor-pointer"
+                class="w-full inline-flex items-center justify-center gap-2 rounded-control bg-btn-primary hover:bg-btn-primary-hover text-btn-primary-text font-title-sm py-2.5 px-4 shadow-card transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 cursor-pointer"
             >
                 <span class="material-symbols-outlined text-[18px]">check_circle</span>
                 <span>Reset Password</span>

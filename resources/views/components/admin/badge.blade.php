@@ -5,31 +5,31 @@
 
 @php
     $variants = [
-        'new' => 'bg-[#eaf4ef] text-[#173b2d] border-[#c6dfd4]',
-        'preparing' => 'bg-[#fff7e6] text-[#946300] border-[#ffe6b0]',
-        'ready' => 'bg-[#e6f7ec] text-[#0f6b38] border-[#b5e3c7]',
-        'assigned' => 'bg-[#ebf3fc] text-[#1a5694] border-[#c4dcf6]',
-        'out_for_delivery' => 'bg-[#f2edfb] text-[#592e9e] border-[#d9cbf4]',
-        'delivered' => 'bg-[#eaf4ef] text-[#176b4a] border-[#a7d4c0]',
-        'cancelled' => 'bg-[#fdf0ed] text-[#99281c] border-[#f6c5bf]',
-        'warning' => 'bg-[#fff7e6] text-[#946300] border-[#ffe6b0]',
-        'danger' => 'bg-[#fdf0ed] text-[#99281c] border-[#f6c5bf]',
-        'success' => 'bg-[#e6f7ec] text-[#0f6b38] border-[#b5e3c7]',
-        'neutral' => 'bg-surface-container text-on-surface-variant border-[#dde5df]',
+        'new' => 'bg-info-bg text-info-text border-info-border',
+        'preparing' => 'bg-warning-bg text-warning-text border-warning-border',
+        'ready' => 'bg-success-bg text-success-text border-success-border',
+        'assigned' => 'bg-assigned-bg text-assigned-text border-assigned-border',
+        'out_for_delivery' => 'bg-transit-bg text-transit-text border-transit-border',
+        'delivered' => 'bg-delivered-bg text-delivered-text border-delivered-border',
+        'cancelled' => 'bg-danger-bg text-danger-text border-danger-border',
+        'warning' => 'bg-warning-bg text-warning-text border-warning-border',
+        'danger' => 'bg-danger-bg text-danger-text border-danger-border',
+        'success' => 'bg-success-bg text-success-text border-success-border',
+        'neutral' => 'bg-card-muted text-text-secondary border-border-subtle',
     ];
 
     $dotColors = [
-        'new' => 'bg-[#173b2d]',
-        'preparing' => 'bg-[#946300]',
-        'ready' => 'bg-[#0f6b38]',
-        'assigned' => 'bg-[#1a5694]',
-        'out_for_delivery' => 'bg-[#592e9e]',
-        'delivered' => 'bg-[#176b4a]',
-        'cancelled' => 'bg-[#99281c]',
-        'warning' => 'bg-[#946300]',
-        'danger' => 'bg-[#99281c]',
-        'success' => 'bg-[#0f6b38]',
-        'neutral' => 'bg-outline',
+        'new' => 'bg-info-text',
+        'preparing' => 'bg-warning-text',
+        'ready' => 'bg-success-text',
+        'assigned' => 'bg-assigned-text',
+        'out_for_delivery' => 'bg-transit-text',
+        'delivered' => 'bg-delivered-text',
+        'cancelled' => 'bg-danger-text',
+        'warning' => 'bg-warning-text',
+        'danger' => 'bg-danger-text',
+        'success' => 'bg-success-text',
+        'neutral' => 'bg-text-muted',
     ];
 
     $badgeClasses = $variants[$variant] ?? $variants['neutral'];

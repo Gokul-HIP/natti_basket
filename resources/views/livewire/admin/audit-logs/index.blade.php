@@ -5,7 +5,7 @@
         :breadcrumbs="[['label' => 'Administration'], ['label' => 'Activity Logs']]"
     />
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-4 shadow-botanical">
+    <div class="bg-card rounded-card border border-card-border p-4 shadow-card">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
             <x-admin.input
                 wire:model.live.debounce.300ms="search"
@@ -23,7 +23,7 @@
         </div>
     </div>
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] shadow-botanical overflow-hidden">
+    <div class="bg-card rounded-card border border-card-border shadow-card overflow-hidden">
         @if ($logs->count() > 0)
             <x-admin.table :headers="['Timestamp', 'Actor', 'Action', 'Target', 'Details / Reason', 'IP']">
                 @foreach ($logs as $entry)

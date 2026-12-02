@@ -8,8 +8,8 @@
     <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <!-- Left: Editable Profile & Password Forms -->
         <div class="xl:col-span-7 space-y-6">
-            <form wire:submit="updateProfile" class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-5">
-                <div class="border-b border-[#dde5df] pb-3">
+            <form wire:submit="updateProfile" class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
+                <div class="border-b border-border-subtle pb-3">
                     <h2 class="font-headline-md text-primary font-bold">Personal Information</h2>
                     <p class="font-body-sm text-outline">Update your display name, email, and contact information.</p>
                 </div>
@@ -30,7 +30,7 @@
                             id="profile_address"
                             wire:model="address"
                             rows="2"
-                            class="w-full rounded-lg border border-[#dde5df] bg-surface-container-lowest px-3.5 py-2 text-body-md text-on-surface focus:border-secondary focus:outline-none focus:ring-3 focus:ring-secondary/15"
+                            class="w-full rounded-control border border-input-border bg-input-bg px-3.5 py-2 text-body-md text-input-text focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15"
                         ></textarea>
                     </div>
                 </div>
@@ -42,8 +42,8 @@
                 </div>
             </form>
 
-            <form wire:submit="updatePassword" class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-5">
-                <div class="border-b border-[#dde5df] pb-3">
+            <form wire:submit="updatePassword" class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
+                <div class="border-b border-border-subtle pb-3">
                     <h2 class="font-headline-md text-primary font-bold">Change Password</h2>
                     <p class="font-body-sm text-outline">Use a strong password you do not reuse on other services.</p>
                 </div>
@@ -88,8 +88,8 @@
 
         <!-- Right: Read-Only Authorization & Security Metadata -->
         <div class="xl:col-span-5 space-y-6">
-            <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-                <div class="flex items-center justify-between border-b border-[#dde5df] pb-3">
+            <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                <div class="flex items-center justify-between border-b border-border-subtle pb-3">
                     <h2 class="font-headline-md text-primary font-bold">Role &amp; Account Security</h2>
                     <x-admin.badge :variant="$status->badgeVariant()" :dot="true">{{ $status->label() }}</x-admin.badge>
                 </div>
@@ -126,7 +126,7 @@
                 </dl>
             </div>
 
-            <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-3">
+            <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-3">
                 <div class="flex items-center justify-between">
                     <h3 class="font-headline-md text-primary font-bold">Effective Permissions</h3>
                     <x-admin.badge variant="neutral">{{ count($effectivePermissions) }}</x-admin.badge>
@@ -134,7 +134,7 @@
 
                 <div class="flex flex-wrap gap-1.5">
                     @forelse ($effectivePermissions as $permission)
-                        <span class="px-2 py-0.5 rounded-md bg-surface-container-low border border-[#dde5df] font-data-mono text-xs text-primary">
+                        <span class="px-2 py-0.5 rounded-md bg-surface-container-low border border-border-subtle font-data-mono text-xs text-primary">
                             {{ $permission }}
                         </span>
                     @empty

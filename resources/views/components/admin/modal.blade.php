@@ -34,7 +34,7 @@
         x-transition:leave="transition ease-in duration-100"
         x-transition:leave-start="opacity-100"
         x-transition:leave-end="opacity-0"
-        class="fixed inset-0 bg-primary-container/35 backdrop-blur-[1px]"
+        class="fixed inset-0 nb-modal-backdrop"
         @click="show = false"
     ></div>
 
@@ -46,10 +46,10 @@
         x-transition:leave="transition ease-in duration-100"
         x-transition:leave-start="opacity-100 translate-y-0 scale-100"
         x-transition:leave-end="opacity-0 translate-y-2 scale-95"
-        class="relative w-full {{ $maxWidthClass }} max-h-[90vh] flex flex-col rounded-2xl bg-surface-container-lowest border border-[#dde5df] shadow-botanical-lg overflow-hidden"
+        class="relative w-full {{ $maxWidthClass }} max-h-[90vh] flex flex-col rounded-modal bg-card border border-card-border shadow-modal overflow-hidden"
     >
         @if ($title || isset($header))
-            <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-[#dde5df] shrink-0">
+            <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-card-border shrink-0">
                 @isset($header)
                     {{ $header }}
                 @else
@@ -72,7 +72,7 @@
         </div>
 
         @isset($footer)
-            <div class="px-6 py-3.5 bg-[#f5f7f5] border-t border-[#dde5df] flex items-center justify-end gap-2.5 shrink-0">
+            <div class="px-6 py-3.5 bg-surface-subtle border-t border-card-border flex items-center justify-end gap-2.5 shrink-0">
                 {{ $footer }}
             </div>
         @endisset

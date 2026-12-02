@@ -17,7 +17,7 @@
                 Password setup email for <strong>{{ session('staff_setup_email') }}</strong> was written to the application log.
                 You can also share this one-time activation link directly in local development:
             </p>
-            <p class="mt-2 font-data-mono text-xs break-all bg-surface-container-lowest p-2 rounded border border-[#dde5df]">
+            <p class="mt-2 font-data-mono text-xs break-all bg-surface-container-lowest p-2 rounded border border-border-subtle">
                 {{ session('staff_setup_url') }}
             </p>
         </x-admin.alert>
@@ -26,7 +26,7 @@
     @if ($devSetupLink)
         <x-admin.alert type="warning" title="Development Mode (Mail Driver: log) — Password Reset Link">
             <p>One-time reset link for <strong>{{ $devSetupRecipient }}</strong>:</p>
-            <p class="mt-2 font-data-mono text-xs break-all bg-surface-container-lowest p-2 rounded border border-[#dde5df]">
+            <p class="mt-2 font-data-mono text-xs break-all bg-surface-container-lowest p-2 rounded border border-border-subtle">
                 {{ $devSetupLink }}
             </p>
         </x-admin.alert>
@@ -41,7 +41,7 @@
     </div>
 
     <!-- Filters Bar -->
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-4 shadow-botanical space-y-3">
+    <div class="bg-card rounded-card border border-card-border p-4 shadow-card space-y-3">
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             <x-admin.input
                 wire:model.live.debounce.300ms="search"
@@ -77,7 +77,7 @@
     </div>
 
     <!-- Staff Directory Table -->
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] shadow-botanical overflow-hidden">
+    <div class="bg-card rounded-card border border-card-border shadow-card overflow-hidden">
         @if ($staffMembers->count() > 0)
             <x-admin.table>
                 <x-slot:head>

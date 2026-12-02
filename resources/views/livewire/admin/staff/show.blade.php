@@ -42,7 +42,7 @@
 
     @if ($devSetupLink)
         <x-admin.alert type="warning" title="Development Mode (Mail Driver: log) — One-Time Reset Link">
-            <p class="font-data-mono text-xs break-all bg-surface-container-lowest p-2 rounded border border-[#dde5df]">
+            <p class="font-data-mono text-xs break-all bg-surface-container-lowest p-2 rounded border border-border-subtle">
                 {{ $devSetupLink }}
             </p>
         </x-admin.alert>
@@ -51,8 +51,8 @@
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <!-- Left: Personal & Employee Details -->
         <div class="lg:col-span-5 space-y-6">
-            <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-                <div class="flex items-center gap-3.5 pb-4 border-b border-[#dde5df]">
+            <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                <div class="flex items-center gap-3.5 pb-4 border-b border-border-subtle">
                     <div class="w-12 h-12 rounded-2xl bg-primary-container text-on-primary flex items-center justify-center font-headline-md font-bold">
                         {{ $staffUser->initials() }}
                     </div>
@@ -106,7 +106,7 @@
                 </dl>
 
                 @if ($profile?->address)
-                    <div class="pt-3 border-t border-[#dde5df]">
+                    <div class="pt-3 border-t border-border-subtle">
                         <p class="font-label-sm uppercase text-outline mb-1">Address</p>
                         <p class="font-body-sm text-on-surface-variant">{{ $profile->address }}</p>
                     </div>
@@ -114,13 +114,13 @@
             </div>
 
             <!-- Activity History -->
-            <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
+            <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
                 <h3 class="font-headline-md text-primary font-bold">Recent Audit History</h3>
 
                 @if ($auditLogs->count() > 0)
                     <div class="space-y-3">
                         @foreach ($auditLogs as $entry)
-                            <div wire:key="staff-audit-{{ $entry->id }}" class="p-3 rounded-lg bg-surface-container-low/60 border border-[#dde5df] text-body-sm space-y-1">
+                            <div wire:key="staff-audit-{{ $entry->id }}" class="p-3 rounded-lg bg-surface-container-low/60 border border-border-subtle text-body-sm space-y-1">
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="font-data-mono font-semibold text-primary">{{ $entry->action }}</span>
                                     <span class="font-data-mono text-outline text-xs">{{ $entry->created_at?->diffForHumans() }}</span>
@@ -145,8 +145,8 @@
         </div>
 
         <!-- Right: Effective Permissions Breakdown -->
-        <div class="lg:col-span-7 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-            <div class="flex items-center justify-between gap-3 border-b border-[#dde5df] pb-3">
+        <div class="lg:col-span-7 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+            <div class="flex items-center justify-between gap-3 border-b border-border-subtle pb-3">
                 <div>
                     <h2 class="font-headline-md text-primary font-bold">Effective Permissions</h2>
                     <p class="font-body-sm text-outline">
@@ -165,7 +165,7 @@
                         );
                     @endphp
                     @if ($modulePerms !== [])
-                        <div class="rounded-xl border border-[#dde5df] bg-surface-container-low/40 p-4 space-y-2">
+                        <div class="rounded-xl border border-border-subtle bg-surface-container-low/40 p-4 space-y-2">
                             <h3 class="font-title-sm text-body-md text-primary font-bold">{{ $module['module'] }}</h3>
                             <ul class="space-y-1.5">
                                 @foreach ($modulePerms as $perm)

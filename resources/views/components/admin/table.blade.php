@@ -6,7 +6,7 @@
     <table class="w-full text-left border-collapse">
         @if ($headers !== [] || isset($head))
             <thead>
-                <tr class="bg-surface-container text-outline font-label-sm uppercase tracking-wider border-b border-[#dde5df]">
+                <tr class="bg-table-head text-table-head-text font-label-sm uppercase tracking-wider border-b border-border-subtle">
                     @isset($head)
                         {{ $head }}
                     @else

@@ -12,7 +12,7 @@
         x-cloak
         x-transition.opacity.duration.150ms
         @click="mobileMenuOpen = false"
-        class="fixed inset-0 z-40 bg-primary-container/35 backdrop-blur-[1px] lg:hidden"
+        class="fixed inset-0 z-40 nb-modal-backdrop lg:hidden"
         aria-hidden="true"
     ></div>
 
@@ -22,11 +22,11 @@
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
             sidebarCollapsed ? 'lg:w-20' : 'lg:w-72'
         ]"
-        class="fixed left-0 top-0 z-50 h-screen w-72 bg-surface-container-lowest border-r border-[#dde5df] flex flex-col transition-all duration-200 shadow-[0_1px_8px_rgba(23,59,45,0.06)]"
+        class="fixed left-0 top-0 z-50 h-screen w-72 bg-sidebar border-r border-sidebar-border flex flex-col transition-all duration-200 shadow-sidebar"
         aria-label="Admin navigation"
     >
         <!-- Brand Header -->
-        <div class="h-16 px-4 flex items-center justify-between border-b border-[#dde5df]/70 shrink-0">
+        <div class="h-16 px-4 flex items-center justify-between border-b border-sidebar-border/70 shrink-0">
             <a href="{{ route('admin.dashboard') }}" class="flex items-center gap-2.5 min-w-0">
                 <x-admin.brand-logo size="md" />
                 <div class="flex flex-col min-w-0" x-show="!sidebarCollapsed" x-transition.opacity.duration.150ms>
@@ -84,7 +84,7 @@
                             </span>
                         </button>
 
-                        <div x-show="sidebarCollapsed" class="border-t border-[#dde5df]/70 my-1.5"></div>
+                        <div x-show="sidebarCollapsed" class="border-t border-sidebar-border/70 my-1.5"></div>
 
                         <nav x-show="groupOpen || sidebarCollapsed" class="space-y-0.5">
                             @foreach ($visibleItems as $item)
@@ -103,9 +103,9 @@
         </div>
 
         <!-- Foundation Status Footer -->
-        <div class="p-3 border-t border-[#dde5df]/70 shrink-0">
+        <div class="p-3 border-t border-sidebar-border/70 shrink-0">
             <div
-                class="px-3 py-2.5 bg-surface-container-low rounded-xl flex items-center justify-between gap-2"
+                class="px-3 py-2.5 bg-card-muted rounded-card flex items-center justify-between gap-2"
                 :class="sidebarCollapsed ? 'justify-center px-2' : ''"
             >
                 <div class="flex items-center gap-2 min-w-0">

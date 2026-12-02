@@ -25,7 +25,7 @@
         x-transition:leave="transition ease-in duration-100"
         x-transition:leave-start="opacity-100 scale-100"
         x-transition:leave-end="opacity-0 scale-95"
-        class="absolute z-40 mt-2 {{ $width }} {{ $alignmentClasses }} rounded-xl border border-[#dde5df] bg-surface-container-lowest shadow-botanical-md py-1.5"
+        class="absolute z-40 mt-2 {{ $width }} {{ $alignmentClasses }} rounded-card border border-card-border bg-card shadow-card-hover py-1.5"
         @click="open = false"
     >
         {{ $slot }}

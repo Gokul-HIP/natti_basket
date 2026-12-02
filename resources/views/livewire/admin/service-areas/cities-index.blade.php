@@ -17,7 +17,7 @@
 
     @include('livewire.admin.service-areas.partials.nav-tabs')
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-4 shadow-botanical">
+    <div class="bg-card rounded-card border border-card-border p-4 shadow-card">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
             <x-admin.input
                 wire:model.live.debounce.250ms="search"
@@ -36,7 +36,7 @@
         </div>
     </div>
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] shadow-botanical overflow-hidden">
+    <div class="bg-card rounded-card border border-card-border shadow-card overflow-hidden">
         @if ($cities->count() > 0)
             <x-admin.table :headers="['City Name', 'Areas', 'Service Area Pincodes', 'Status', 'Actions']">
                 @foreach ($cities as $city)
@@ -95,12 +95,12 @@
 
             @if (! $editingCityId)
                 <label class="inline-flex items-center gap-2 text-body-sm">
-                    <input type="checkbox" wire:model="is_active" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                    <input type="checkbox" wire:model="is_active" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                     <span class="font-semibold text-primary">City is active</span>
                 </label>
             @endif
 
-            <div class="flex justify-end gap-2 pt-3 border-t border-[#dde5df]">
+            <div class="flex justify-end gap-2 pt-3 border-t border-border-subtle">
                 <x-admin.button variant="outline" size="sm" @click="$dispatch('close-modal', 'city-form-modal')">Cancel</x-admin.button>
                 <x-admin.button type="submit" variant="primary" size="sm" icon="save">Save City</x-admin.button>
             </div>
@@ -118,15 +118,15 @@
             </x-admin.alert>
 
             <div class="grid grid-cols-3 gap-2.5 text-center">
-                <div class="p-3 rounded-lg bg-surface-container-low border border-[#dde5df]">
+                <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle">
                     <p class="text-xs text-outline">Areas</p>
                     <p class="font-data-mono text-lg font-bold text-primary">{{ $affectedAreasCount }}</p>
                 </div>
-                <div class="p-3 rounded-lg bg-surface-container-low border border-[#dde5df]">
+                <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle">
                     <p class="text-xs text-outline">Service Areas</p>
                     <p class="font-data-mono text-lg font-bold text-primary">{{ $affectedServiceAreasCount }}</p>
                 </div>
-                <div class="p-3 rounded-lg bg-surface-container-low border border-[#dde5df]">
+                <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle">
                     <p class="text-xs text-outline">Linked Addresses</p>
                     <p class="font-data-mono text-lg font-bold text-error">{{ $affectedAddressesCount }}</p>
                 </div>
@@ -139,7 +139,7 @@
                 placeholder="e.g. Hub temporarily paused for maintenance"
             />
 
-            <div class="flex justify-end gap-2 pt-3 border-t border-[#dde5df]">
+            <div class="flex justify-end gap-2 pt-3 border-t border-border-subtle">
                 <x-admin.button variant="outline" size="sm" @click="$dispatch('close-modal', 'confirm-city-deactivation')">Cancel</x-admin.button>
                 <x-admin.button variant="danger" size="sm" icon="block" wire:click="confirmDeactivate">
                     Confirm Deactivation

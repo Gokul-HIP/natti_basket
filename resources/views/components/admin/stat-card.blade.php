@@ -8,7 +8,7 @@
     'unit' => null,
 ])
 
-<div {{ $attributes->merge(['class' => 'bg-surface-container-lowest rounded-xl border border-[#dde5df] p-5 shadow-botanical hover:shadow-botanical-md transition-shadow flex flex-col justify-between overflow-hidden']) }}>
+<div {{ $attributes->merge(['class' => 'bg-card rounded-card border border-card-border p-5 shadow-card hover:shadow-card-hover transition-shadow flex flex-col justify-between overflow-hidden']) }}>
     <div>
         <div class="flex items-center justify-between gap-2">
             <span class="font-label-sm uppercase text-outline tracking-wider">{{ $label }}</span>
@@ -35,7 +35,7 @@
     </div>
 
     @if ($slot->isNotEmpty())
-        <div class="mt-4 pt-3 bg-surface-container-low/60 -mx-5 -mb-5 px-5 py-3 border-t border-[#dde5df]/70 space-y-1.5">
+        <div class="mt-4 pt-3 bg-card-muted/60 -mx-5 -mb-5 px-5 py-3 border-t border-card-border/70 space-y-1.5">
             {{ $slot }}
         </div>
     @endif

@@ -17,7 +17,7 @@
 
     @include('livewire.admin.service-areas.partials.nav-tabs')
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-4 shadow-botanical">
+    <div class="bg-card rounded-card border border-card-border p-4 shadow-card">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <x-admin.input
                 wire:model.live.debounce.250ms="search"
@@ -44,7 +44,7 @@
         </div>
     </div>
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] shadow-botanical overflow-hidden">
+    <div class="bg-card rounded-card border border-card-border shadow-card overflow-hidden">
         @if ($areas->count() > 0)
             <x-admin.table :headers="['Area Name', 'City', 'Service Areas', 'Record Status', 'Effective State', 'Actions']">
                 @foreach ($areas as $area)
@@ -120,12 +120,12 @@
 
             @if (! $editingAreaId)
                 <label class="inline-flex items-center gap-2 text-body-sm">
-                    <input type="checkbox" wire:model="is_active" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                    <input type="checkbox" wire:model="is_active" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                     <span class="font-semibold text-primary">Area is active</span>
                 </label>
             @endif
 
-            <div class="flex justify-end gap-2 pt-3 border-t border-[#dde5df]">
+            <div class="flex justify-end gap-2 pt-3 border-t border-border-subtle">
                 <x-admin.button variant="outline" size="sm" @click="$dispatch('close-modal', 'area-form-modal')">Cancel</x-admin.button>
                 <x-admin.button type="submit" variant="primary" size="sm" icon="save">Save Area</x-admin.button>
             </div>
@@ -142,11 +142,11 @@
             </x-admin.alert>
 
             <div class="grid grid-cols-2 gap-2.5 text-center">
-                <div class="p-3 rounded-lg bg-surface-container-low border border-[#dde5df]">
+                <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle">
                     <p class="text-xs text-outline">Service Areas</p>
                     <p class="font-data-mono text-lg font-bold text-primary">{{ $affectedServiceAreasCount }}</p>
                 </div>
-                <div class="p-3 rounded-lg bg-surface-container-low border border-[#dde5df]">
+                <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle">
                     <p class="text-xs text-outline">Linked Addresses</p>
                     <p class="font-data-mono text-lg font-bold text-error">{{ $affectedAddressesCount }}</p>
                 </div>
@@ -159,7 +159,7 @@
                 placeholder="e.g. Temporary coverage hold"
             />
 
-            <div class="flex justify-end gap-2 pt-3 border-t border-[#dde5df]">
+            <div class="flex justify-end gap-2 pt-3 border-t border-border-subtle">
                 <x-admin.button variant="outline" size="sm" @click="$dispatch('close-modal', 'confirm-area-deactivation')">Cancel</x-admin.button>
                 <x-admin.button variant="danger" size="sm" icon="block" wire:click="confirmDeactivate">
                     Confirm Deactivation

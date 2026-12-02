@@ -15,7 +15,7 @@
         <x-admin.stat-card label="Default Addresses" :value="(string) $defaultAddresses" badge="Primary" badge-variant="new" />
     </div>
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-4 shadow-botanical">
+    <div class="bg-card rounded-card border border-card-border p-4 shadow-card">
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             <x-admin.input
                 wire:model.live.debounce.300ms="search"
@@ -34,7 +34,7 @@
         </div>
     </div>
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] shadow-botanical overflow-hidden">
+    <div class="bg-card rounded-card border border-card-border shadow-card overflow-hidden">
         @if ($addresses->count() > 0)
             <x-admin.table :headers="['Customer', 'Label / Type', 'Recipient', 'Address & Landmark', 'City / Pincode', 'Status', ['label' => 'Action', 'class' => 'text-right']]">
                 @foreach ($addresses as $address)

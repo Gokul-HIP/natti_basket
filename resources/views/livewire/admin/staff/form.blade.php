@@ -22,8 +22,8 @@
     <form wire:submit="save" class="space-y-6">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <!-- Identity & Contact -->
-            <div class="lg:col-span-7 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-5">
-                <div class="border-b border-[#dde5df] pb-3">
+            <div class="lg:col-span-7 bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
+                <div class="border-b border-border-subtle pb-3">
                     <h2 class="font-headline-md text-primary font-bold">Account &amp; Personal Details</h2>
                     <p class="font-body-sm text-outline">Shared authentication identity and primary contact information.</p>
                 </div>
@@ -82,7 +82,7 @@
                             wire:model="address"
                             rows="3"
                             placeholder="Operational hub or staff address..."
-                            class="w-full rounded-lg border border-[#dde5df] bg-surface-container-lowest px-3.5 py-2 text-body-md text-on-surface placeholder:text-outline focus:border-secondary focus:outline-none focus:ring-3 focus:ring-secondary/15"
+                            class="w-full rounded-control border border-input-border bg-input-bg px-3.5 py-2 text-body-md text-input-text placeholder:text-input-placeholder focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15"
                         ></textarea>
                         @error('address')
                             <p class="text-body-sm text-error">{{ $message }}</p>
@@ -93,8 +93,8 @@
 
             <!-- Employee Profile & Access Control -->
             <div class="lg:col-span-5 space-y-6">
-                <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-                    <div class="border-b border-[#dde5df] pb-3">
+                <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                    <div class="border-b border-border-subtle pb-3">
                         <h2 class="font-headline-md text-primary font-bold">Employee Profile</h2>
                         <p class="font-body-sm text-outline">Unique employee tracking and organizational assignment.</p>
                     </div>
@@ -135,8 +135,8 @@
                     />
                 </div>
 
-                <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-                    <div class="border-b border-[#dde5df] pb-3">
+                <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                    <div class="border-b border-border-subtle pb-3">
                         <h2 class="font-headline-md text-primary font-bold">Role &amp; Account Lifecycle</h2>
                         <p class="font-body-sm text-outline">Authorization scope and authentication eligibility.</p>
                     </div>

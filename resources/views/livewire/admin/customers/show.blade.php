@@ -1,6 +1,6 @@
 <div class="space-y-6">
     <!-- Top Header & Lifecycle Actions -->
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-5 sm:p-6 shadow-botanical space-y-5">
+    <div class="bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card space-y-5">
         <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
             <div class="flex items-start sm:items-center gap-4">
                 <div class="w-16 h-16 rounded-2xl bg-primary-container text-on-primary flex items-center justify-center font-headline-lg font-bold shrink-0">
@@ -60,14 +60,14 @@
 
         @if ($devSetupLink)
             <x-admin.alert type="warning" title="Development Mode (Mail Driver: log) — One-Time Reset Link">
-                <p class="font-data-mono text-xs break-all bg-surface-container-lowest p-2 rounded border border-[#dde5df]">
+                <p class="font-data-mono text-xs break-all bg-surface-container-lowest p-2 rounded border border-border-subtle">
                     {{ $devSetupLink }}
                 </p>
             </x-admin.alert>
         @endif
 
         <!-- Underlined Tab Bar -->
-        <div class="flex items-center gap-1 border-t border-[#dde5df] pt-3 overflow-x-auto">
+        <div class="flex items-center gap-1 border-t border-border-subtle pt-3 overflow-x-auto">
             @php
                 $tabs = [
                     ['key' => 'overview', 'label' => 'Overview', 'icon' => 'badge'],
@@ -96,8 +96,8 @@
     <!-- Tab 1: Overview -->
     @if ($tab === 'overview')
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div class="lg:col-span-5 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-                <h2 class="font-headline-md text-primary font-bold border-b border-[#dde5df] pb-3">Identity &amp; Account Summary</h2>
+            <div class="lg:col-span-5 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                <h2 class="font-headline-md text-primary font-bold border-b border-border-subtle pb-3">Identity &amp; Account Summary</h2>
 
                 <dl class="space-y-3 text-body-sm">
                     <div class="flex justify-between gap-4">
@@ -133,8 +133,8 @@
 
             <div class="lg:col-span-7 space-y-6">
                 <!-- Default Address Card -->
-                <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-3">
-                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#dde5df] pb-3">
+                <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
                         <h2 class="font-headline-md text-primary font-bold">Default Delivery Address</h2>
                         <div class="flex flex-wrap items-center gap-2">
                             <x-admin.button variant="ghost" size="xs" icon="pin_drop" wire:click="setTab('addresses')">
@@ -160,7 +160,7 @@
                             $defaultServiceable = $customer->defaultAddress->isServiceable();
                             $defaultUnlinked = $customer->defaultAddress->requiresServiceAreaReview();
                         @endphp
-                        <div class="p-4 rounded-xl bg-surface-container-low/60 border border-[#dde5df] space-y-2">
+                        <div class="p-4 rounded-xl bg-surface-container-low/60 border border-border-subtle space-y-2">
                             <div class="flex items-center justify-between gap-2 flex-wrap">
                                 <div class="flex items-center gap-2 flex-wrap">
                                     <span class="font-title-sm text-primary font-bold">{{ $customer->defaultAddress->displayLabel() }}</span>
@@ -207,7 +207,7 @@
                 </div>
 
                 <!-- Future Integration Readiness -->
-                <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-3">
+                <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-3">
                     <h2 class="font-headline-md text-primary font-bold">Linked Operations Modules</h2>
                     <p class="font-body-sm text-outline">
                         Phase 3 connects cleanly to future Orders, Payments, Wallet, and Support modules without duplicating customer identities.
@@ -219,7 +219,7 @@
                             ['label' => 'Wallet & Referrals', 'icon' => 'account_balance_wallet'],
                             ['label' => 'Support & Wishlist', 'icon' => 'support_agent'],
                         ] as $futureModule)
-                            <div class="p-3 rounded-xl bg-surface-container-low/40 border border-dashed border-[#c1c8c2] text-center space-y-1">
+                            <div class="p-3 rounded-xl bg-surface-container-low/40 border border-dashed border-outline-variant text-center space-y-1">
                                 <span class="material-symbols-outlined text-[20px] text-outline">{{ $futureModule['icon'] }}</span>
                                 <p class="font-label-sm text-primary font-semibold">{{ $futureModule['label'] }}</p>
                                 <p class="text-[11px] text-outline">Awaiting Module</p>
@@ -233,8 +233,8 @@
 
     <!-- Tab 2: Addresses -->
     @if ($tab === 'addresses')
-        <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-5">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#dde5df] pb-3">
+        <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-subtle pb-3">
                 <div>
                     <h2 class="font-headline-md text-primary font-bold">Saved Delivery Addresses</h2>
                     <p class="font-body-sm text-outline">Only one active default address is permitted per customer. Historical orders will store snapshots.</p>
@@ -254,7 +254,7 @@
                             $addrServiceable = $address->isServiceable();
                             $addrUnlinked = $address->requiresServiceAreaReview();
                         @endphp
-                        <div wire:key="cust-addr-{{ $address->id }}" class="rounded-xl border p-4 space-y-3 {{ $address->is_default ? 'border-secondary bg-surface-container-low/50' : 'border-[#dde5df] bg-surface-container-lowest' }}">
+                        <div wire:key="cust-addr-{{ $address->id }}" class="rounded-xl border p-4 space-y-3 {{ $address->is_default ? 'border-secondary bg-surface-container-low/50' : 'border-border-subtle bg-surface-container-lowest' }}">
                             <div class="flex items-start justify-between gap-2">
                                 <div class="flex items-center gap-2 flex-wrap">
                                     <span class="material-symbols-outlined text-[18px] text-secondary">{{ $address->address_type?->icon() ?? 'location_on' }}</span>
@@ -315,7 +315,7 @@
                             </div>
 
                             @can('update', $address)
-                                <div class="flex items-center gap-2 pt-2 border-t border-[#dde5df]/70">
+                                <div class="flex items-center gap-2 pt-2 border-t border-border-subtle/70">
                                     @if (! $address->is_default && $address->is_active)
                                         <x-admin.button variant="secondary" size="xs" wire:click="setDefaultAddress({{ $address->id }})">
                                             Set as Default
@@ -341,8 +341,8 @@
 
     <!-- Tab 3: Preferences & Consent -->
     @if ($tab === 'preferences')
-        <form wire:submit="savePreferences" class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-6">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#dde5df] pb-3">
+        <form wire:submit="savePreferences" class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-subtle pb-3">
                 <div>
                     <h2 class="font-headline-md text-primary font-bold">Communication Preferences &amp; Consent</h2>
                     <p class="font-body-sm text-outline">Operational order notifications are managed separately from opt-in marketing consents.</p>
@@ -358,36 +358,36 @@
                 <div class="space-y-4">
                     <x-admin.select label="Preferred Channel" name="pref_channel" wire:model="pref_channel" :options="$channelOptions" icon="chat" />
 
-                    <div class="p-4 rounded-xl bg-surface-container-low/50 border border-[#dde5df] space-y-2.5">
+                    <div class="p-4 rounded-xl bg-surface-container-low/50 border border-border-subtle space-y-2.5">
                         <p class="font-title-sm text-body-md text-primary font-bold">Operational Order Notifications</p>
                         <label class="flex items-center gap-2.5 text-body-sm">
-                            <input type="checkbox" wire:model="pref_order_whatsapp" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <input type="checkbox" wire:model="pref_order_whatsapp" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                             <span>Order &amp; delivery updates via WhatsApp</span>
                         </label>
                         <label class="flex items-center gap-2.5 text-body-sm">
-                            <input type="checkbox" wire:model="pref_order_sms" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <input type="checkbox" wire:model="pref_order_sms" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                             <span>Order &amp; delivery updates via SMS</span>
                         </label>
                         <label class="flex items-center gap-2.5 text-body-sm">
-                            <input type="checkbox" wire:model="pref_order_email" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <input type="checkbox" wire:model="pref_order_email" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                             <span>Invoices &amp; order receipts via Email</span>
                         </label>
                     </div>
                 </div>
 
                 <div class="space-y-4">
-                    <div class="p-4 rounded-xl bg-surface-container-low/50 border border-[#dde5df] space-y-2.5">
+                    <div class="p-4 rounded-xl bg-surface-container-low/50 border border-border-subtle space-y-2.5">
                         <p class="font-title-sm text-body-md text-primary font-bold">Explicit Marketing Consent</p>
                         <label class="flex items-center gap-2.5 text-body-sm">
-                            <input type="checkbox" wire:model="pref_marketing_whatsapp" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <input type="checkbox" wire:model="pref_marketing_whatsapp" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                             <span>Promotional harvest alerts via WhatsApp</span>
                         </label>
                         <label class="flex items-center gap-2.5 text-body-sm">
-                            <input type="checkbox" wire:model="pref_marketing_sms" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <input type="checkbox" wire:model="pref_marketing_sms" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                             <span>Promotional offers via SMS</span>
                         </label>
                         <label class="flex items-center gap-2.5 text-body-sm">
-                            <input type="checkbox" wire:model="pref_marketing_email" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                            <input type="checkbox" wire:model="pref_marketing_email" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                             <span>Weekly farm newsletter via Email</span>
                         </label>
                     </div>
@@ -415,8 +415,8 @@
     @if ($tab === 'notes' && auth()->user()->can('viewNotes', $customer))
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             @can('createNotes', $customer)
-                <form wire:submit="addNote" class="lg:col-span-5 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-                    <div class="border-b border-[#dde5df] pb-3">
+                <form wire:submit="addNote" class="lg:col-span-5 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                    <div class="border-b border-border-subtle pb-3">
                         <h2 class="font-headline-md text-primary font-bold">Add Internal Note</h2>
                         <p class="font-body-sm text-outline">Strictly internal — never visible to customers.</p>
                     </div>
@@ -430,7 +430,7 @@
                             wire:model="note_body"
                             rows="4"
                             placeholder="Record address verification details, call context, or special service instructions..."
-                            class="w-full rounded-lg border border-[#dde5df] bg-surface-container-lowest px-3.5 py-2 text-body-md text-on-surface focus:border-secondary focus:outline-none focus:ring-3 focus:ring-secondary/15"
+                            class="w-full rounded-control border border-input-border bg-input-bg px-3.5 py-2 text-body-md text-input-text focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15"
                         ></textarea>
                         @error('note_body')
                             <p class="text-body-sm text-error">{{ $message }}</p>
@@ -443,8 +443,8 @@
                 </form>
             @endcan
 
-            <div class="{{ auth()->user()->can('createNotes', $customer) ? 'lg:col-span-7' : 'lg:col-span-12' }} bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-                <div class="flex items-center justify-between border-b border-[#dde5df] pb-3">
+            <div class="{{ auth()->user()->can('createNotes', $customer) ? 'lg:col-span-7' : 'lg:col-span-12' }} bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                <div class="flex items-center justify-between border-b border-border-subtle pb-3">
                     <h2 class="font-headline-md text-primary font-bold">Internal Notes History</h2>
                     <x-admin.badge variant="warning">Staff Only</x-admin.badge>
                 </div>
@@ -452,7 +452,7 @@
                 @if ($notes->count() > 0)
                     <div class="space-y-3">
                         @foreach ($notes as $note)
-                            <div wire:key="cust-note-{{ $note->id }}" class="p-4 rounded-xl bg-surface-container-low/50 border border-[#dde5df] space-y-2">
+                            <div wire:key="cust-note-{{ $note->id }}" class="p-4 rounded-xl bg-surface-container-low/50 border border-border-subtle space-y-2">
                                 <div class="flex items-center justify-between gap-2">
                                     <div class="flex items-center gap-2">
                                         <x-admin.badge variant="assigned">{{ $note->category?->label() }}</x-admin.badge>
@@ -485,13 +485,13 @@
     <!-- Tab 5: Activity & Linked Modules -->
     @if ($tab === 'activity')
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div class="lg:col-span-7 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-                <h2 class="font-headline-md text-primary font-bold border-b border-[#dde5df] pb-3">Customer Account Activity</h2>
+            <div class="lg:col-span-7 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                <h2 class="font-headline-md text-primary font-bold border-b border-border-subtle pb-3">Customer Account Activity</h2>
 
                 @if ($auditLogs->count() > 0)
                     <div class="space-y-3">
                         @foreach ($auditLogs as $entry)
-                            <div wire:key="cust-audit-{{ $entry->id }}" class="p-3 rounded-lg bg-surface-container-low/50 border border-[#dde5df] text-body-sm space-y-1">
+                            <div wire:key="cust-audit-{{ $entry->id }}" class="p-3 rounded-lg bg-surface-container-low/50 border border-border-subtle text-body-sm space-y-1">
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="font-data-mono font-semibold text-primary">{{ $entry->action }}</span>
                                     <span class="font-data-mono text-xs text-outline">{{ $entry->created_at?->format('d M Y, H:i') }}</span>
@@ -510,12 +510,12 @@
                 @endif
             </div>
 
-            <div class="lg:col-span-5 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-                <h2 class="font-headline-md text-primary font-bold border-b border-[#dde5df] pb-3">Future Operations History</h2>
+            <div class="lg:col-span-5 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                <h2 class="font-headline-md text-primary font-bold border-b border-border-subtle pb-3">Future Operations History</h2>
                 <p class="font-body-sm text-outline">Empty until Orders, Finance, Wallet, and Support phases are implemented:</p>
                 <div class="space-y-2.5">
                     @foreach (['Orders & Delivery Snapshots', 'Payments, Invoices & Refunds', 'Wallet, Cashback & Referrals', 'Wishlist & Support Tickets'] as $futureItem)
-                        <div class="p-3 rounded-lg bg-surface-container-low/40 border border-dashed border-[#c1c8c2] flex items-center justify-between text-body-sm">
+                        <div class="p-3 rounded-lg bg-surface-container-low/40 border border-dashed border-outline-variant flex items-center justify-between text-body-sm">
                             <span class="font-semibold text-primary">{{ $futureItem }}</span>
                             <x-admin.badge variant="neutral">Phase 4+</x-admin.badge>
                         </div>
@@ -597,16 +597,16 @@
 
             <div class="flex flex-wrap items-center gap-6 pt-1">
                 <label class="inline-flex items-center gap-2 text-body-sm">
-                    <input type="checkbox" wire:model="addr_is_default" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                    <input type="checkbox" wire:model="addr_is_default" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                     <span class="font-semibold text-primary">Set as default delivery address</span>
                 </label>
                 <label class="inline-flex items-center gap-2 text-body-sm">
-                    <input type="checkbox" wire:model="addr_is_active" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                    <input type="checkbox" wire:model="addr_is_active" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                     <span>Address is active</span>
                 </label>
             </div>
 
-            <div class="flex justify-end gap-2 pt-3 border-t border-[#dde5df]">
+            <div class="flex justify-end gap-2 pt-3 border-t border-border-subtle">
                 <x-admin.button variant="outline" size="sm" @click="$dispatch('close-modal', 'customer-address-modal')">Cancel</x-admin.button>
                 <x-admin.button type="submit" variant="primary" size="sm" icon="save">Save Address</x-admin.button>
             </div>

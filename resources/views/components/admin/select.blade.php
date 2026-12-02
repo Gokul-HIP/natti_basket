@@ -32,11 +32,11 @@
             @if ($name) name="{{ $name }}" @endif
             {{ $attributes->merge([
                 'class' => implode(' ', [
-                    'w-full appearance-none rounded-lg border bg-surface-container-lowest py-2 pr-9 text-body-md text-on-surface transition-colors focus:outline-none focus:ring-3 cursor-pointer',
+                    'nb-select w-full appearance-none rounded-control border bg-input-bg py-2 pr-9 text-body-md text-input-text transition-colors focus:outline-none focus:ring-3 cursor-pointer',
                     $icon ? 'pl-9' : 'pl-3.5',
                     $resolvedError
-                        ? 'border-error focus:border-error focus:ring-error/15'
-                        : 'border-[#dde5df] focus:border-secondary focus:ring-secondary/15',
+                        ? 'border-danger focus:border-danger focus:ring-danger/15'
+                        : 'border-input-border focus:border-input-focus focus:ring-input-focus/15',
                 ]),
             ]) }}
         >

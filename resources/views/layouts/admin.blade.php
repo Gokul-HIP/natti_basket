@@ -21,11 +21,6 @@
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
         @livewireStyles
-        <style>
-            [x-cloak] {
-                display: none !important;
-            }
-        </style>
     </head>
     <body
         x-data="{
@@ -36,7 +31,7 @@
                 localStorage.setItem('naati_sidebar_collapsed', this.sidebarCollapsed ? '1' : '0');
             }
         }"
-        class="bg-surface font-body-md text-on-surface antialiased min-h-screen"
+        class="bg-dashboard font-body-md text-text-primary antialiased min-h-screen"
     >
         <x-admin.sidebar />
 
@@ -46,7 +41,7 @@
         >
             <x-admin.topbar :page-title="$title ?? 'Dashboard'" :breadcrumbs="$breadcrumbs ?? []" />
 
-            <main class="flex-1 pt-16 bg-surface">
+            <main class="flex-1 pt-16 bg-dashboard">
                 <div class="max-w-[1720px] mx-auto w-full p-4 sm:p-6 lg:p-8">
                     @isset($slot)
                         {{ $slot }}

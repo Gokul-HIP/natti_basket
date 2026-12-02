@@ -16,7 +16,7 @@
         wire:navigate
         @if ($active) aria-current="page" @endif
         :title="sidebarCollapsed ? '{{ $label }}' : ''"
-        class="group flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg text-body-md transition-colors {{ $active ? 'bg-secondary text-on-secondary font-semibold shadow-botanical' : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface' }}"
+        class="group flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-control text-body-md transition-colors {{ $active ? 'bg-sidebar-active-bg text-sidebar-active-text font-semibold shadow-card' : 'text-sidebar-text hover:bg-surface-subtle hover:text-text-primary' }}"
     >
         <span class="flex items-center gap-2.5 min-w-0">
             <span class="material-symbols-outlined text-[20px] shrink-0">{{ $icon }}</span>
@@ -26,7 +26,7 @@
         @if ($badge)
             <span
                 x-show="!sidebarCollapsed"
-                class="rounded-full px-2 py-0.5 text-[10px] font-label-sm uppercase tracking-wider {{ $active ? 'bg-white/20 text-white' : 'bg-surface-container text-secondary' }}"
+                class="rounded-full px-2 py-0.5 text-[10px] font-label-sm uppercase tracking-wider {{ $active ? 'bg-sidebar-active-text/20 text-sidebar-active-text' : 'bg-surface-container text-brand-secondary' }}"
             >
                 {{ $badge }}
             </span>

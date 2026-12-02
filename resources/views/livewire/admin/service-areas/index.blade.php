@@ -28,7 +28,7 @@
     </div>
 
     <!-- Filters -->
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-4 shadow-botanical space-y-3">
+    <div class="bg-card rounded-card border border-card-border p-4 shadow-card space-y-3">
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
             <x-admin.input
                 wire:model.live.debounce.250ms="search"
@@ -80,7 +80,7 @@
     </div>
 
     <!-- Service Areas Table -->
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] shadow-botanical overflow-hidden">
+    <div class="bg-card rounded-card border border-card-border shadow-card overflow-hidden">
         @if ($serviceAreas->count() > 0)
             <x-admin.table :headers="['Pincode', 'Area & City', 'Delivery Charge', 'Daily Capacity', 'Record Status', 'Serviceability', 'Actions']">
                 @foreach ($serviceAreas as $sa)
@@ -225,12 +225,12 @@
 
             @if (! $editingServiceAreaId)
                 <label class="inline-flex items-center gap-2 text-body-sm">
-                    <input type="checkbox" wire:model="is_active" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary" />
+                    <input type="checkbox" wire:model="is_active" class="h-4 w-4 rounded border-outline-variant text-secondary" />
                     <span class="font-semibold text-primary">Service area is active</span>
                 </label>
             @endif
 
-            <div class="flex justify-end gap-2 pt-3 border-t border-[#dde5df]">
+            <div class="flex justify-end gap-2 pt-3 border-t border-border-subtle">
                 <x-admin.button variant="outline" size="sm" @click="$dispatch('close-modal', 'service-area-form-modal')">Cancel</x-admin.button>
                 <x-admin.button type="submit" variant="primary" size="sm" icon="save">Save Service Area</x-admin.button>
             </div>
@@ -247,7 +247,7 @@
                 </p>
             </x-admin.alert>
 
-            <div class="p-3 rounded-lg bg-surface-container-low border border-[#dde5df] text-center">
+            <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle text-center">
                 <p class="text-xs text-outline">Affected Customer Addresses</p>
                 <p class="font-data-mono text-xl font-bold text-error">{{ $affectedAddressesCount }}</p>
             </div>
@@ -259,7 +259,7 @@
                 placeholder="e.g. Delivery corridor paused"
             />
 
-            <div class="flex justify-end gap-2 pt-3 border-t border-[#dde5df]">
+            <div class="flex justify-end gap-2 pt-3 border-t border-border-subtle">
                 <x-admin.button variant="outline" size="sm" @click="$dispatch('close-modal', 'confirm-service-area-deactivation')">Cancel</x-admin.button>
                 <x-admin.button variant="danger" size="sm" icon="block" wire:click="confirmDeactivate">
                     Confirm Deactivation

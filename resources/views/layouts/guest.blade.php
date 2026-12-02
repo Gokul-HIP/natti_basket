@@ -16,7 +16,7 @@
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
-    <body class="min-h-screen bg-surface font-body-md text-on-surface antialiased flex flex-col justify-between">
+    <body class="min-h-screen bg-dashboard font-body-md text-text-primary antialiased flex flex-col justify-between">
         <div class="flex-1 flex items-center justify-center px-4 py-10 sm:px-6 lg:px-8">
             <div class="w-full max-w-md space-y-6">
                 <div class="flex flex-col items-center text-center gap-3">
@@ -29,7 +29,7 @@
                     </a>
                 </div>
 
-                <div class="bg-surface-container-lowest rounded-2xl border border-[#dde5df] shadow-botanical p-6 sm:p-8">
+                <div class="bg-card rounded-modal border border-card-border shadow-card p-6 sm:p-8">
                     @isset($slot)
                         {{ $slot }}
                     @else

@@ -15,7 +15,7 @@
         @endcan
     </x-admin.page-header>
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-4 shadow-botanical">
+    <div class="bg-card rounded-card border border-card-border p-4 shadow-card">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
             <x-admin.input
                 wire:model.live.debounce.250ms="search"
@@ -40,7 +40,7 @@
                 $isCanonical = in_array($role->name, $canonicalNames, true);
                 $isSuperAdmin = $role->name === $superAdminName;
             @endphp
-            <div wire:key="role-card-{{ $role->id }}" class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-5 shadow-botanical flex flex-col justify-between gap-4">
+            <div wire:key="role-card-{{ $role->id }}" class="bg-card rounded-card border border-card-border p-5 shadow-card flex flex-col justify-between gap-4">
                 <div class="space-y-2.5">
                     <div class="flex items-start justify-between gap-2">
                         <div>
@@ -57,7 +57,7 @@
                     </p>
                 </div>
 
-                <div class="space-y-3 pt-3 border-t border-[#dde5df]">
+                <div class="space-y-3 pt-3 border-t border-border-subtle">
                     <div class="flex items-center justify-between text-body-sm">
                         <span class="text-outline">Assigned Staff</span>
                         <span class="font-data-mono font-bold text-primary">{{ $role->users_count }}</span>
@@ -91,7 +91,7 @@
                 </div>
             </div>
         @empty
-            <div class="md:col-span-2 xl:col-span-3 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6">
+            <div class="md:col-span-2 xl:col-span-3 bg-card rounded-card border border-card-border p-6">
                 <x-admin.empty-state icon="verified_user" title="No matching roles" description="Adjust your search or role type filter." />
             </div>
         @endforelse

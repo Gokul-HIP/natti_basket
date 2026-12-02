@@ -10,14 +10,14 @@
         </div>
 
         @if (session('status'))
-            <div class="rounded-lg border border-[#b5e3c7] bg-[#e6f7ec] px-4 py-3 text-body-sm text-[#0f6b38] flex items-start gap-2" role="status">
+            <div class="rounded-control border border-success-border bg-success-bg px-4 py-3 text-body-sm text-success-text flex items-start gap-2" role="status">
                 <span class="material-symbols-outlined text-[18px] shrink-0">check_circle</span>
                 <span>{{ session('status') }}</span>
             </div>
         @endif
 
         @if ($errors->any())
-            <div class="rounded-lg border border-[#f6c5bf] bg-[#fdf0ed] px-4 py-3 text-body-sm text-[#99281c] flex items-start gap-2" role="alert">
+            <div class="rounded-control border border-danger-border bg-danger-bg px-4 py-3 text-body-sm text-danger-text flex items-start gap-2" role="alert">
                 <span class="material-symbols-outlined text-[18px] shrink-0">error</span>
                 <div>
                     <p class="font-semibold">Unable to sign in</p>
@@ -44,7 +44,7 @@
                         autofocus
                         autocomplete="username"
                         placeholder="operations@naatibasket.com"
-                        class="w-full rounded-lg border border-[#dde5df] bg-surface-container-lowest pl-10 pr-3.5 py-2.5 text-body-md text-on-surface placeholder:text-outline focus:border-secondary focus:outline-none focus:ring-3 focus:ring-secondary/15"
+                        class="w-full rounded-control border border-input-border bg-input-bg pl-10 pr-3.5 py-2.5 text-body-md text-input-text placeholder:text-input-placeholder focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15"
                     />
                 </div>
                 @error('email')
@@ -72,7 +72,7 @@
                         required
                         autocomplete="current-password"
                         placeholder="Enter your password"
-                        class="w-full rounded-lg border border-[#dde5df] bg-surface-container-lowest pl-10 pr-10 py-2.5 text-body-md text-on-surface placeholder:text-outline focus:border-secondary focus:outline-none focus:ring-3 focus:ring-secondary/15"
+                        class="w-full rounded-control border border-input-border bg-input-bg pl-10 pr-10 py-2.5 text-body-md text-input-text placeholder:text-input-placeholder focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15"
                     />
                     <button
                         type="button"
@@ -95,7 +95,7 @@
                         name="remember"
                         type="checkbox"
                         {{ old('remember') ? 'checked' : '' }}
-                        class="h-4 w-4 rounded border-[#c1c8c2] text-secondary focus:ring-secondary/30"
+                        class="h-4 w-4 rounded border-outline-variant text-secondary focus:ring-secondary/30"
                     />
                     <span class="text-body-md text-on-surface-variant">Keep me signed in</span>
                 </label>
@@ -103,7 +103,7 @@
 
             <button
                 type="submit"
-                class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-primary-container hover:bg-secondary text-on-primary font-title-sm py-2.5 px-4 shadow-botanical transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 cursor-pointer"
+                class="w-full inline-flex items-center justify-center gap-2 rounded-control bg-btn-primary hover:bg-btn-primary-hover text-btn-primary-text font-title-sm py-2.5 px-4 shadow-card transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 cursor-pointer"
             >
                 <span class="material-symbols-outlined text-[18px]">login</span>
                 <span>Sign In to Admin Panel</span>

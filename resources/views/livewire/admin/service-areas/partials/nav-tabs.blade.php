@@ -1,4 +1,4 @@
-<div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-2 shadow-botanical flex flex-wrap items-center gap-1.5">
+<div class="bg-card rounded-card border border-card-border p-2 shadow-card flex flex-wrap items-center gap-1.5">
     @can('service-areas.view')
         <a
             href="{{ route('admin.service-areas.index') }}"

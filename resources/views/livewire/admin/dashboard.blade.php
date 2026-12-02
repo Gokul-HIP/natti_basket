@@ -18,7 +18,7 @@
         </x-slot:eyebrow>
 
         <!-- Controls & Quick Filters -->
-        <div class="flex flex-wrap items-center gap-2 bg-surface-container-lowest border border-[#dde5df] p-1.5 rounded-xl shadow-botanical">
+        <div class="flex flex-wrap items-center gap-2 bg-surface-container-lowest border border-border-subtle p-1.5 rounded-xl shadow-card">
             <div class="w-44">
                 <x-admin.select
                     wire:model.live="dateRange"
@@ -130,13 +130,13 @@
             :badge-variant="$showDemoPreview ? 'delivered' : 'neutral'"
         >
             <div class="grid grid-cols-2 gap-2 text-center">
-                <div class="bg-surface-container-lowest border border-[#dde5df] p-2 rounded-lg">
+                <div class="bg-surface-container-lowest border border-border-subtle p-2 rounded-lg">
                     <span class="block font-headline-md font-bold text-primary font-data-mono">
                         {{ $showDemoPreview ? '12' : '0' }}
                     </span>
                     <span class="text-[11px] text-outline uppercase font-semibold">Ready Dispatch</span>
                 </div>
-                <div class="bg-surface-container-lowest border border-[#dde5df] p-2 rounded-lg">
+                <div class="bg-surface-container-lowest border border-border-subtle p-2 rounded-lg">
                     <span class="block font-headline-md font-bold text-primary font-data-mono">
                         {{ $showDemoPreview ? '26' : '0' }}
                     </span>
@@ -171,7 +171,7 @@
     <!-- Analytics Placeholders Row 1: Revenue Overview + Sales Source -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <!-- Revenue Overview & Order Overview Chart Placeholder -->
-        <div class="lg:col-span-8 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-5 sm:p-6 shadow-botanical flex flex-col justify-between space-y-4">
+        <div class="lg:col-span-8 bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card flex flex-col justify-between space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                     <div class="flex items-center gap-2">
@@ -185,12 +185,12 @@
                     </p>
                 </div>
 
-                <div class="inline-flex p-1 bg-surface-container-low rounded-lg border border-[#dde5df] text-body-sm">
+                <div class="inline-flex p-1 bg-surface-container-low rounded-lg border border-border-subtle text-body-sm">
                     @foreach (['hourly' => 'Hourly Waves', 'daily' => 'Daily Totals', 'weekly' => '7-Day Trend'] as $viewKey => $viewLabel)
                         <button
                             type="button"
                             wire:click="setChartView('{{ $viewKey }}')"
-                            class="px-3 py-1 rounded-md transition-colors cursor-pointer {{ $chartView === $viewKey ? 'bg-surface-container-lowest text-primary font-semibold shadow-botanical' : 'text-outline hover:text-on-surface' }}"
+                            class="px-3 py-1 rounded-md transition-colors cursor-pointer {{ $chartView === $viewKey ? 'bg-surface-container-lowest text-primary font-semibold shadow-card' : 'text-outline hover:text-on-surface' }}"
                         >
                             {{ $viewLabel }}
                         </button>
@@ -203,37 +203,37 @@
                     <svg class="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 720 220" aria-label="Sample revenue and order overview visualization">
                         <defs>
                             <linearGradient id="naatiRevenueAreaGrad" x1="0" x2="0" y1="0" y2="1">
-                                <stop offset="0%" stop-color="#176B4A" stop-opacity="0.22"></stop>
-                                <stop offset="100%" stop-color="#176B4A" stop-opacity="0.00"></stop>
+                                <stop offset="0%" stop-color="var(--nb-brand-secondary)" stop-opacity="0.22"></stop>
+                                <stop offset="100%" stop-color="var(--nb-brand-secondary)" stop-opacity="0.00"></stop>
                             </linearGradient>
                         </defs>
-                        <line stroke="#E2F1E8" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="20" y2="20"></line>
-                        <line stroke="#E2F1E8" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="70" y2="70"></line>
-                        <line stroke="#E2F1E8" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="120" y2="120"></line>
-                        <line stroke="#E2F1E8" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="170" y2="170"></line>
+                        <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="20" y2="20"></line>
+                        <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="70" y2="70"></line>
+                        <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="120" y2="120"></line>
+                        <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="170" y2="170"></line>
                         <path d="M 30,150 C 90,140 150,110 210,120 C 270,130 330,80 390,95 C 450,110 510,60 570,75 C 630,90 690,110 710,105 L 710,190 L 30,190 Z" fill="url(#naatiRevenueAreaGrad)"></path>
-                        <path d="M 30,150 C 90,140 150,110 210,120 C 270,130 330,80 390,95 C 450,110 510,60 570,75 C 630,90 690,110 710,105" fill="none" stroke="#80A593" stroke-dasharray="3,3" stroke-width="2"></path>
+                        <path d="M 30,150 C 90,140 150,110 210,120 C 270,130 330,80 390,95 C 450,110 510,60 570,75 C 630,90 690,110 710,105" fill="none" stroke="var(--nb-brand-on-primary-container)" stroke-dasharray="3,3" stroke-width="2"></path>
                         @foreach ([48 => [100, 90, 70, 30], 138 => [70, 120, 32, 38], 228 => [55, 135, 24, 31], 318 => [110, 80, 90, 20], 408 => [130, 60, 115, 15], 498 => [90, 100, 65, 25], 588 => [60, 130, 28, 32], 678 => [135, 55, 120, 15]] as $x => [$y1, $h1, $y2, $h2])
                             <rect class="fill-primary-container/20" height="{{ $h1 }}" rx="4" width="22" x="{{ $x }}" y="{{ $y1 }}"></rect>
                             <rect class="fill-secondary" height="{{ $h2 }}" rx="4" width="22" x="{{ $x }}" y="{{ $y2 }}"></rect>
                         @endforeach
                     </svg>
-                    <div class="absolute top-2 left-6 sm:left-40 bg-primary text-on-primary px-2.5 py-1 rounded-md shadow-botanical text-label-sm font-data-mono flex items-center gap-1.5">
+                    <div class="absolute top-2 left-6 sm:left-40 bg-primary text-on-primary px-2.5 py-1 rounded-md shadow-card text-label-sm font-data-mono flex items-center gap-1.5">
                         <span class="w-1.5 h-1.5 rounded-full bg-tertiary-fixed"></span>
                         Demo Preview ({{ ucfirst($chartView) }})
                     </div>
                 </div>
             @else
-                <div class="rounded-xl border border-dashed border-[#c1c8c2] bg-surface-container-low/40 py-6">
+                <div class="rounded-xl border border-dashed border-outline-variant bg-surface-container-low/40 py-6">
                     <x-admin.empty-state
                         icon="monitoring"
-                        title="Revenue &amp; Order Overview Chart Placeholder"
+                        title="Revenue & Order Overview Chart Placeholder"
                         description="Time-series revenue and order volume telemetry for {{ strtoupper($chartView) }} view will render automatically once Orders and Payments tables are connected."
                     />
                 </div>
             @endif
 
-            <div class="pt-1 flex flex-col sm:flex-row sm:items-center justify-between text-body-sm text-outline gap-2 border-t border-[#dde5df]/60">
+            <div class="pt-1 flex flex-col sm:flex-row sm:items-center justify-between text-body-sm text-outline gap-2 border-t border-border-subtle/60">
                 <div class="flex items-center flex-wrap gap-4">
                     <span class="inline-flex items-center gap-1.5">
                         <span class="w-3 h-3 rounded bg-secondary"></span>
@@ -251,7 +251,7 @@
         </div>
 
         <!-- Sales Source Distribution Placeholder -->
-        <div class="lg:col-span-4 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-5 sm:p-6 shadow-botanical flex flex-col justify-between space-y-4">
+        <div class="lg:col-span-4 bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card flex flex-col justify-between space-y-4">
             <div>
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
@@ -315,7 +315,7 @@
     <!-- Analytics Row 2: Top-Selling Products & Delivery Performance Placeholders -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <!-- Top-Selling Products Placeholder -->
-        <div class="lg:col-span-8 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-5 sm:p-6 shadow-botanical space-y-4">
+        <div class="lg:col-span-8 bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div class="flex items-center gap-2">
                     <span class="material-symbols-outlined text-secondary text-[22px]">eco</span>
@@ -336,7 +336,7 @@
                         ['rank' => '#4', 'name' => 'Toor Dal (Desi)', 'origin' => 'Unpolished Seed', 'vol' => '95 kg', 'val' => '₹13,300', 'pct' => 65, 'icon' => 'grain'],
                         ['rank' => '#5', 'name' => 'Drumstick', 'origin' => 'Morning Cut', 'vol' => '75 kg', 'val' => '₹4,500', 'pct' => 58, 'icon' => 'spa'],
                     ] as $product)
-                        <div class="p-3.5 rounded-xl bg-surface-container-low border border-[#dde5df]/70 flex flex-col justify-between gap-3">
+                        <div class="p-3.5 rounded-xl bg-surface-container-low border border-border-subtle/70 flex flex-col justify-between gap-3">
                             <div class="space-y-1">
                                 <div class="flex items-center justify-between">
                                     <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-secondary/15 text-secondary uppercase font-data-mono">Rank {{ $product['rank'] }}</span>
@@ -358,7 +358,7 @@
                     @endforeach
                 </div>
             @else
-                <div class="rounded-xl border border-dashed border-[#c1c8c2] bg-surface-container-low/40 py-4">
+                <div class="rounded-xl border border-dashed border-outline-variant bg-surface-container-low/40 py-4">
                     <x-admin.empty-state
                         icon="spa"
                         title="No Product Velocity Data Yet"
@@ -369,7 +369,7 @@
         </div>
 
         <!-- Delivery Performance Placeholder -->
-        <div class="lg:col-span-4 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-5 sm:p-6 shadow-botanical flex flex-col justify-between space-y-4">
+        <div class="lg:col-span-4 bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card flex flex-col justify-between space-y-4">
             <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2">
                     <span class="material-symbols-outlined text-secondary text-[22px]">local_shipping</span>
@@ -404,8 +404,8 @@
     <!-- Operational Action Center: Recent Orders + Alerts & Upcoming Deliveries -->
     <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <!-- Recent Orders Table -->
-        <div class="xl:col-span-8 bg-surface-container-lowest rounded-xl border border-[#dde5df] shadow-botanical overflow-hidden">
-            <div class="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#dde5df]">
+        <div class="xl:col-span-8 bg-card rounded-card border border-card-border shadow-card overflow-hidden">
+            <div class="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border-subtle">
                 <div>
                     <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-secondary text-[22px]">receipt_long</span>
@@ -455,8 +455,8 @@
                                 {{ $order['amount'] }}
                             </td>
                             <td class="py-2.5 px-3 whitespace-nowrap">
-                                <span class="inline-flex items-center gap-1 font-semibold font-label-sm {{ $order['payment_ok'] === '1' ? 'text-secondary' : 'text-[#946300]' }}">
-                                    <span class="w-1.5 h-1.5 rounded-full {{ $order['payment_ok'] === '1' ? 'bg-secondary' : 'bg-[#f4c95d]' }}"></span>
+                                <span class="inline-flex items-center gap-1 font-semibold font-label-sm {{ $order['payment_ok'] === '1' ? 'text-secondary' : 'text-warning-text' }}">
+                                    <span class="w-1.5 h-1.5 rounded-full {{ $order['payment_ok'] === '1' ? 'bg-secondary' : 'bg-brand-accent' }}"></span>
                                     {{ $order['payment'] }}
                                 </span>
                             </td>
@@ -500,10 +500,10 @@
         <!-- Right Column: Important Alerts & Upcoming Deliveries -->
         <div class="xl:col-span-4 space-y-5">
             <!-- Important Alerts -->
-            <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-5 shadow-botanical space-y-4">
+            <div class="bg-card rounded-card border border-card-border p-5 shadow-card space-y-4">
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
-                        <span class="material-symbols-outlined text-[#946300] text-[22px]">notification_important</span>
+                        <span class="material-symbols-outlined text-warning-text text-[22px]">notification_important</span>
                         <h2 class="font-headline-md text-primary font-bold">Important Alerts</h2>
                     </div>
                     <x-admin.badge :variant="$showDemoPreview ? 'warning' : 'neutral'">
@@ -540,7 +540,7 @@
             </div>
 
             <!-- Upcoming Deliveries -->
-            <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-5 shadow-botanical space-y-4">
+            <div class="bg-card rounded-card border border-card-border p-5 shadow-card space-y-4">
                 <div class="flex items-center justify-between">
                     <h3 class="font-headline-md text-primary font-bold flex items-center gap-2">
                         <span class="material-symbols-outlined text-secondary text-[20px]">schedule</span>

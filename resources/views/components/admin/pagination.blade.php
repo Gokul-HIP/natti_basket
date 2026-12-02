@@ -3,7 +3,7 @@
     'summary' => null,
 ])
 
-<div {{ $attributes->merge(['class' => 'px-4 py-3 bg-surface-container-lowest border-t border-[#dde5df] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-body-sm text-outline']) }}>
+<div {{ $attributes->merge(['class' => 'px-4 py-3 bg-card border-t border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-body-sm text-text-muted']) }}>
     <div>
         @if ($paginator && method_exists($paginator, 'total'))
             Showing

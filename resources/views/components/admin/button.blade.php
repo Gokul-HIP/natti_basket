@@ -8,19 +8,21 @@
 
 @php
     $variants = [
-        'primary' => 'bg-primary-container text-on-primary hover:bg-secondary border border-transparent shadow-botanical',
-        'secondary' => 'bg-surface-container-low text-primary-container hover:bg-surface-container-high border border-transparent',
-        'outline' => 'bg-surface-container-lowest text-inverse-surface border border-[#dde5df] hover:bg-[#f5f7f5]',
-        'accent' => 'bg-accent text-primary-container hover:bg-[#e5bc50] border border-transparent shadow-botanical',
-        'danger' => 'bg-error text-on-error hover:bg-[#93000a] border border-transparent shadow-botanical',
-        'ghost' => 'bg-transparent text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface border border-transparent',
+        'primary' => 'bg-btn-primary text-btn-primary-text hover:bg-btn-primary-hover border border-transparent shadow-card',
+        'secondary' => 'bg-btn-secondary text-btn-secondary-text hover:bg-btn-secondary-hover border border-transparent',
+        'outline' => 'bg-btn-outline text-btn-outline-text border border-btn-outline-border hover:bg-btn-outline-hover',
+        'accent' => 'bg-brand-accent text-brand-primary hover:bg-accent-hover border border-transparent shadow-card',
+        'danger' => 'bg-danger text-on-error hover:bg-danger-hover border border-transparent shadow-card',
+        'ghost' => 'bg-transparent text-text-secondary hover:bg-surface-subtle hover:text-text-primary border border-transparent',
     ];
 
+    $isIconOnly = $icon && $slot->isEmpty();
+
     $sizes = [
-        'xs' => 'px-2.5 py-1 text-body-sm gap-1 rounded-md',
-        'sm' => 'px-3 py-1.5 text-label-md gap-1.5 rounded-lg',
-        'md' => 'px-4 py-2 text-body-md gap-1.5 rounded-lg',
-        'lg' => 'px-5 py-2.5 text-title-sm gap-2 rounded-lg',
+        'xs' => ($isIconOnly ? 'p-1.5' : 'px-2.5 py-1').' text-body-sm gap-1 rounded-md',
+        'sm' => ($isIconOnly ? 'p-2' : 'px-3 py-1.5').' text-label-md gap-1.5 rounded-control',
+        'md' => 'px-4 py-2 text-body-md gap-1.5 rounded-control',
+        'lg' => 'px-5 py-2.5 text-title-sm gap-2 rounded-control',
     ];
 
     $classes = implode(' ', [

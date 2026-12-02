@@ -11,7 +11,7 @@
 
     @include('livewire.admin.service-areas.partials.nav-tabs')
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-5">
+    <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
         <form wire:submit="runTest" class="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 max-w-xl">
             <div class="flex-1">
                 <x-admin.input
@@ -44,8 +44,8 @@
     </div>
 
     @if ($hasSearched)
-        <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] shadow-botanical overflow-hidden">
-            <div class="px-6 py-4 border-b border-[#dde5df] flex flex-wrap items-center justify-between gap-2">
+        <div class="bg-card rounded-card border border-card-border shadow-card overflow-hidden">
+            <div class="px-6 py-4 border-b border-border-subtle flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2 class="font-headline-md text-primary font-bold">
                         Results for Pincode <span class="font-data-mono">{{ $testedPincode }}</span>

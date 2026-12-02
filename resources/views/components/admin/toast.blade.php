@@ -30,14 +30,14 @@
             x-transition:leave="transition ease-in duration-150"
             x-transition:leave-start="opacity-100 translate-y-0"
             x-transition:leave-end="opacity-0 translate-y-2"
-            class="pointer-events-auto rounded-xl border border-[#dde5df] bg-surface-container-lowest p-3.5 shadow-botanical-md flex items-start gap-3"
+            class="pointer-events-auto rounded-card border border-card-border bg-card p-3.5 shadow-card-hover flex items-start gap-3"
         >
             <span
                 class="material-symbols-outlined text-[20px] shrink-0 mt-0.5"
                 :class="{
                     'text-secondary': toast.type === 'success' || toast.type === 'info',
-                    'text-[#946300]': toast.type === 'warning',
-                    'text-error': toast.type === 'error'
+                    'text-warning-text': toast.type === 'warning',
+                    'text-danger': toast.type === 'error'
                 }"
                 x-text="toast.type === 'error' ? 'error' : (toast.type === 'warning' ? 'warning' : (toast.type === 'success' ? 'check_circle' : 'info'))"
             ></span>

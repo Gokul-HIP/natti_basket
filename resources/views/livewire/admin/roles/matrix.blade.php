@@ -23,7 +23,7 @@
         </x-admin.button>
     </x-admin.page-header>
 
-    <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] shadow-botanical overflow-hidden">
+    <div class="bg-card rounded-card border border-card-border shadow-card overflow-hidden">
         <x-admin.table>
             <x-slot:head>
                 <th class="py-3 px-4 min-w-[240px]">Permission / Module</th>
@@ -70,7 +70,7 @@
                                     <button
                                         type="button"
                                         wire:click="togglePermission({{ $role->id }}, '{{ $perm['name'] }}')"
-                                        class="inline-flex items-center justify-center w-7 h-7 rounded-lg border transition-colors cursor-pointer {{ $hasPermission ? 'bg-secondary text-on-secondary border-secondary' : 'bg-surface-container-lowest text-outline border-[#dde5df] hover:border-secondary' }}"
+                                        class="inline-flex items-center justify-center w-7 h-7 rounded-lg border transition-colors cursor-pointer {{ $hasPermission ? 'bg-secondary text-on-secondary border-secondary' : 'bg-surface-container-lowest text-outline border-border-subtle hover:border-secondary' }}"
                                         title="Toggle {{ $perm['name'] }} for {{ $role->name }}"
                                     >
                                         <span class="material-symbols-outlined text-[16px]">

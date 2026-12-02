@@ -9,7 +9,7 @@
 
 <header
     :class="sidebarCollapsed ? 'lg:left-20' : 'lg:left-72'"
-    class="fixed top-0 left-0 right-0 z-40 h-16 bg-surface-container-lowest border-b border-[#dde5df] px-4 sm:px-6 flex items-center justify-between gap-3 transition-all duration-200 shadow-[0_1px_8px_rgba(23,59,45,0.04)]"
+    class="fixed top-0 left-0 right-0 z-40 h-16 bg-header border-b border-header-border px-4 sm:px-6 flex items-center justify-between gap-3 transition-all duration-200 shadow-topbar"
 >
     <!-- Left: Mobile Toggle, Breadcrumb & Page Title, Search Placeholder -->
     <div class="flex items-center gap-3 sm:gap-5 flex-1 min-w-0">
@@ -39,9 +39,9 @@
                 aria-label="Global operations search placeholder"
                 placeholder="Search Order ID, Mobile, or Batch (Phase 2)..."
                 @keydown.enter.prevent="$dispatch('naati-toast', { type: 'info', title: 'Global Search Placeholder', message: 'Global search will query live orders, customers, and SKUs in Phase 2.' })"
-                class="w-full pl-9 pr-14 py-1.5 rounded-lg border border-[#dde5df] bg-surface font-body-md text-on-surface placeholder:text-outline focus:border-secondary focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-secondary/15"
+                class="w-full pl-9 pr-14 py-1.5 rounded-control border border-input-border bg-dashboard font-body-md text-input-text placeholder:text-input-placeholder focus:border-input-focus focus:bg-input-bg focus:outline-none focus:ring-2 focus:ring-input-focus/15"
             />
-            <span class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[#dde5df] bg-surface-container-lowest px-1.5 py-0.5 font-data-mono text-[10px] text-outline">
+            <span class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-border-subtle bg-card px-1.5 py-0.5 font-data-mono text-[10px] text-text-muted">
                 Soon
             </span>
         </div>
@@ -69,13 +69,13 @@
                     aria-label="Notifications"
                 >
                     <span class="material-symbols-outlined text-[22px]">notifications</span>
-                    <span class="absolute top-1 right-1 min-w-4 h-4 px-1 bg-surface-container-high text-primary rounded-full flex items-center justify-center font-data-mono text-[10px] font-bold border border-[#dde5df]">
+                    <span class="absolute top-1 right-1 min-w-4 h-4 px-1 bg-surface-container-high text-primary rounded-full flex items-center justify-center font-data-mono text-[10px] font-bold border border-border-subtle">
                         0
                     </span>
                 </button>
             </x-slot:trigger>
 
-            <div class="px-4 py-2.5 border-b border-[#dde5df] flex items-center justify-between">
+            <div class="px-4 py-2.5 border-b border-border-subtle flex items-center justify-between">
                 <span class="font-title-sm text-body-md text-primary">Notifications</span>
                 <x-admin.badge variant="neutral">Phase 1 Placeholder</x-admin.badge>
             </div>
@@ -111,7 +111,7 @@
                 </button>
             </x-slot:trigger>
 
-            <div class="px-4 py-2.5 border-b border-[#dde5df]">
+            <div class="px-4 py-2.5 border-b border-border-subtle">
                 <p class="font-title-sm text-body-md text-primary truncate">{{ $user?->name }}</p>
                 <p class="font-body-sm text-outline truncate">{{ $user?->email }}</p>
                 <div class="mt-1.5">
@@ -137,7 +137,7 @@
                 </a>
             </div>
 
-            <div class="border-t border-[#dde5df] pt-1">
+            <div class="border-t border-border-subtle pt-1">
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
                     <button

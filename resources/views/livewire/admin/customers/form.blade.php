@@ -22,8 +22,8 @@
     <form wire:submit="save" class="space-y-6">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <!-- Personal Information -->
-            <div class="lg:col-span-7 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-5">
-                <div class="border-b border-[#dde5df] pb-3">
+            <div class="lg:col-span-7 bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
+                <div class="border-b border-border-subtle pb-3">
                     <h2 class="font-headline-md text-primary font-bold">Personal Information</h2>
                     <p class="font-body-sm text-outline">Shared authentication identity and contact numbers.</p>
                 </div>
@@ -41,8 +41,8 @@
             </div>
 
             <!-- Customer Information -->
-            <div class="lg:col-span-5 bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-4">
-                <div class="border-b border-[#dde5df] pb-3">
+            <div class="lg:col-span-5 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                <div class="border-b border-border-subtle pb-3">
                     <h2 class="font-headline-md text-primary font-bold">Customer Classification</h2>
                     <p class="font-body-sm text-outline">Customer segment, origin channel, and account lifecycle.</p>
                 </div>
@@ -61,7 +61,7 @@
                 @if (! $isEditing)
                     <x-admin.select label="Initial Account Status" name="account_status" wire:model="account_status" :options="$statusOptions" icon="verified_user" />
                 @else
-                    <div class="p-3 rounded-lg bg-surface-container-low/60 border border-[#dde5df] text-body-sm flex items-center justify-between">
+                    <div class="p-3 rounded-lg bg-surface-container-low/60 border border-border-subtle text-body-sm flex items-center justify-between">
                         <span class="text-outline">Account Status</span>
                         <x-admin.badge :variant="$customerProfile->resolvedStatus()->badgeVariant()">
                             {{ $customerProfile->resolvedStatus()->label() }}
@@ -72,15 +72,15 @@
         </div>
 
         @if (! $isEditing)
-            <div class="bg-surface-container-lowest rounded-xl border border-[#dde5df] p-6 shadow-botanical space-y-5">
-                <div class="flex items-center justify-between gap-4 border-b border-[#dde5df] pb-3">
+            <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
+                <div class="flex items-center justify-between gap-4 border-b border-border-subtle pb-3">
                     <div>
                         <h2 class="font-headline-md text-primary font-bold">Initial Delivery Address (Optional)</h2>
                         <p class="font-body-sm text-outline">Add a primary delivery address now, or add multiple addresses later from Customer Details.</p>
                     </div>
 
                     <label class="inline-flex items-center gap-2 cursor-pointer select-none">
-                        <input type="checkbox" wire:model.live="addInitialAddress" class="h-4 w-4 rounded border-[#c1c8c2] text-secondary focus:ring-secondary/30" />
+                        <input type="checkbox" wire:model.live="addInitialAddress" class="h-4 w-4 rounded border-outline-variant text-secondary focus:ring-secondary/30" />
                         <span class="font-label-md font-semibold text-primary">Include initial address</span>
                     </label>
                 </div>

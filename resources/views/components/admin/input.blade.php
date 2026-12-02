@@ -33,11 +33,11 @@
             type="{{ $type }}"
             {{ $attributes->merge([
                 'class' => implode(' ', [
-                    'w-full rounded-lg border bg-surface-container-lowest py-2 text-body-md text-on-surface placeholder:text-outline transition-colors focus:outline-none focus:ring-3',
+                    'w-full rounded-control border bg-input-bg py-2 text-body-md text-input-text placeholder:text-input-placeholder transition-colors focus:outline-none focus:ring-3',
                     $icon ? 'pl-9 pr-3.5' : 'px-3.5',
                     $resolvedError
-                        ? 'border-error focus:border-error focus:ring-error/15'
-                        : 'border-[#dde5df] focus:border-secondary focus:ring-secondary/15',
+                        ? 'border-danger focus:border-danger focus:ring-danger/15'
+                        : 'border-input-border focus:border-input-focus focus:ring-input-focus/15',
                 ]),
             ]) }}
         />
