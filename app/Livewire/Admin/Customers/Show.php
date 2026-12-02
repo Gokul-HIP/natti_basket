@@ -6,6 +6,7 @@ use App\Enums\AccountStatus;
 use App\Enums\AddressType;
 use App\Enums\ContactChannel;
 use App\Enums\CustomerNoteCategory;
+use App\Enums\ServiceAreaMatchType;
 use App\Models\AdminAuditLog;
 use App\Models\CustomerAddress;
 use App\Models\CustomerNote;
@@ -14,6 +15,7 @@ use App\Services\CustomerAddressService;
 use App\Services\CustomerManagementService;
 use App\Services\CustomerNoteService;
 use App\Services\CustomerPreferenceService;
+use App\Support\ServiceabilityQuery;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -46,17 +48,23 @@ class Show extends Component
 
     public string $addr_landmark = '';
 
-    public string $addr_city = '';
+    public ?int $addr_city_id = null;
 
-    public string $addr_area = '';
+    public ?int $addr_area_id = null;
 
-    public string $addr_pincode = '';
+    public ?int $addr_service_area_id = null;
 
     public string $addr_delivery_instructions = '';
 
     public bool $addr_is_default = false;
 
     public bool $addr_is_active = true;
+
+    public bool $editingIsLegacyUnlinked = false;
+
+    public bool $editingHasInactiveServiceArea = false;
+
+    public string $editingSnapshotSummary = '';
 
     // Preferences State
     public string $pref_channel = 'whatsapp';
@@ -85,8 +93,25 @@ class Show extends Component
     public function mount(CustomerProfile $customer): void
     {
         Gate::authorize('view', $customer);
-        $this->customer = $customer->load(['user', 'addresses', 'preference', 'notes.author']);
+        $this->customer = $customer->load([
+            'user',
+            'addresses.serviceArea.area.city',
+            'defaultAddress.serviceArea.area.city',
+            'preference',
+            'notes.author',
+        ]);
         $this->syncPreferenceState();
+    }
+
+    public function updatedAddrCityId(): void
+    {
+        $this->addr_area_id = null;
+        $this->addr_service_area_id = null;
+    }
+
+    public function updatedAddrAreaId(): void
+    {
+        $this->addr_service_area_id = null;
     }
 
     public function setTab(string $tab): void
@@ -133,6 +158,9 @@ class Show extends Component
     public function openAddAddressModal(): void
     {
         Gate::authorize('manageAddresses', $this->customer);
+        if (! auth()->user()->can('service-areas.link-customer-address')) {
+            abort(403);
+        }
 
         $this->resetAddressForm();
         $this->resetValidation();
@@ -144,7 +172,9 @@ class Show extends Component
 
     public function openEditAddressModal(int $addressId): void
     {
-        $address = CustomerAddress::where('customer_profile_id', $this->customer->id)->findOrFail($addressId);
+        $address = CustomerAddress::with('serviceArea.area.city')
+            ->where('customer_profile_id', $this->customer->id)
+            ->findOrFail($addressId);
         Gate::authorize('update', $address);
 
         $this->resetValidation();
@@ -157,12 +187,36 @@ class Show extends Component
         $this->addr_line_1 = $address->address_line_1;
         $this->addr_line_2 = (string) ($address->address_line_2 ?? '');
         $this->addr_landmark = (string) ($address->landmark ?? '');
-        $this->addr_city = $address->city;
-        $this->addr_area = (string) ($address->area ?? '');
-        $this->addr_pincode = $address->pincode;
         $this->addr_delivery_instructions = (string) ($address->delivery_instructions ?? '');
         $this->addr_is_default = $address->is_default;
         $this->addr_is_active = $address->is_active;
+
+        if ($address->service_area_id === null) {
+            $this->editingIsLegacyUnlinked = true;
+            $this->editingHasInactiveServiceArea = false;
+            $this->editingSnapshotSummary = "{$address->city}"
+                .($address->area ? ", {$address->area}" : '')
+                ." — {$address->pincode}";
+            $this->addr_city_id = null;
+            $this->addr_area_id = null;
+            $this->addr_service_area_id = null;
+        } elseif (! $address->isServiceable()) {
+            $this->editingIsLegacyUnlinked = false;
+            $this->editingHasInactiveServiceArea = true;
+            $this->editingSnapshotSummary = "{$address->city}"
+                .($address->area ? ", {$address->area}" : '')
+                ." — {$address->pincode}";
+            $this->addr_city_id = null;
+            $this->addr_area_id = null;
+            $this->addr_service_area_id = null;
+        } else {
+            $this->editingIsLegacyUnlinked = false;
+            $this->editingHasInactiveServiceArea = false;
+            $this->editingSnapshotSummary = '';
+            $this->addr_city_id = $address->serviceArea?->area?->city_id;
+            $this->addr_area_id = $address->serviceArea?->area_id;
+            $this->addr_service_area_id = $address->service_area_id;
+        }
 
         $this->dispatch('open-modal', name: 'customer-address-modal');
     }
@@ -170,13 +224,47 @@ class Show extends Component
     public function saveAddress(CustomerAddressService $service): void
     {
         $editingAddress = null;
+        $canLinkServiceArea = auth()->user()->can('service-areas.link-customer-address');
 
         if ($this->editingAddressId) {
-            $editingAddress = CustomerAddress::where('customer_profile_id', $this->customer->id)->findOrFail($this->editingAddressId);
+            $editingAddress = CustomerAddress::with('serviceArea.area.city')
+                ->where('customer_profile_id', $this->customer->id)
+                ->findOrFail($this->editingAddressId);
             Gate::authorize('update', $editingAddress);
         } else {
             Gate::authorize('manageAddresses', $this->customer);
+            if (! $canLinkServiceArea) {
+                abort(403);
+            }
         }
+
+        $locationAttempted = $this->addr_city_id !== null
+            || $this->addr_area_id !== null
+            || $this->addr_service_area_id !== null;
+
+        if (! $editingAddress) {
+            $requiresServiceArea = true;
+        } elseif ($this->editingIsLegacyUnlinked || $this->editingHasInactiveServiceArea) {
+            $requiresServiceArea = $locationAttempted;
+        } else {
+            $requiresServiceArea = $canLinkServiceArea;
+        }
+
+        if ($requiresServiceArea && $editingAddress && ($this->editingIsLegacyUnlinked || $this->editingHasInactiveServiceArea || (int) $this->addr_service_area_id !== (int) $editingAddress->service_area_id)) {
+            Gate::authorize('linkServiceArea', $editingAddress);
+        }
+
+        $locationRules = $requiresServiceArea
+            ? [
+                'addr_city_id' => ['required', 'integer', 'exists:cities,id'],
+                'addr_area_id' => ['required', 'integer', 'exists:areas,id'],
+                'addr_service_area_id' => ['required', 'integer', 'exists:service_areas,id'],
+            ]
+            : [
+                'addr_city_id' => ['nullable', 'integer'],
+                'addr_area_id' => ['nullable', 'integer'],
+                'addr_service_area_id' => ['nullable', 'integer'],
+            ];
 
         $validated = $this->validate([
             'addr_type' => ['required', Rule::in(AddressType::values())],
@@ -187,9 +275,7 @@ class Show extends Component
             'addr_line_1' => ['required', 'string', 'max:255'],
             'addr_line_2' => ['nullable', 'string', 'max:255'],
             'addr_landmark' => ['nullable', 'string', 'max:150'],
-            'addr_city' => ['required', 'string', 'max:100'],
-            'addr_area' => ['nullable', 'string', 'max:120'],
-            'addr_pincode' => ['required', 'string', 'regex:/^\d{6}$/'],
+            ...$locationRules,
             'addr_delivery_instructions' => ['nullable', 'string', 'max:500'],
             'addr_is_default' => ['boolean'],
             'addr_is_active' => ['boolean'],
@@ -204,12 +290,19 @@ class Show extends Component
             'address_line_1' => $validated['addr_line_1'],
             'address_line_2' => $validated['addr_line_2'] ?? null,
             'landmark' => $validated['addr_landmark'] ?? null,
-            'city' => $validated['addr_city'],
-            'area' => $validated['addr_area'] ?? null,
-            'pincode' => $validated['addr_pincode'],
             'delivery_instructions' => $validated['addr_delivery_instructions'] ?? null,
             'is_default' => $validated['addr_is_default'],
             'is_active' => $validated['addr_is_active'],
+            ...(
+                $requiresServiceArea
+                    ? [
+                        'city_id' => (int) $validated['addr_city_id'],
+                        'area_id' => (int) $validated['addr_area_id'],
+                        'service_area_id' => (int) $validated['addr_service_area_id'],
+                        'service_area_match_type' => ServiceAreaMatchType::StaffSelected->value,
+                    ]
+                    : []
+            ),
         ];
 
         if ($editingAddress) {
@@ -220,7 +313,10 @@ class Show extends Component
             $message = 'Delivery address added.';
         }
 
-        $this->customer->load(['addresses', 'defaultAddress']);
+        $this->customer->load([
+            'addresses.serviceArea.area.city',
+            'defaultAddress.serviceArea.area.city',
+        ]);
         $this->resetAddressForm();
         $this->resetValidation();
         $this->dispatch('close-modal', name: 'customer-address-modal');
@@ -333,10 +429,27 @@ class Show extends Component
             ->limit(25)
             ->get();
 
+        $serviceableCities = ServiceabilityQuery::serviceableCities()
+            ->pluck('name', 'id')
+            ->all();
+
+        $serviceableAreas = $this->addr_city_id
+            ? ServiceabilityQuery::serviceableAreasForCity($this->addr_city_id)
+                ->pluck('name', 'id')
+                ->all()
+            : [];
+
+        $serviceablePincodes = $this->addr_area_id
+            ? ServiceabilityQuery::serviceableServiceAreas($this->addr_area_id)
+                ->get()
+                ->mapWithKeys(static fn ($sa): array => [$sa->id => $sa->pincode.' — '.$sa->resolvedDeliveryCharge()['label']])
+                ->all()
+            : [];
+
         return view('livewire.admin.customers.show', [
             'user' => $this->customer->user,
             'status' => $this->customer->resolvedStatus(),
-            'addresses' => $this->customer->addresses()->orderByDesc('is_default')->latest('id')->get(),
+            'addresses' => $this->customer->addresses()->with('serviceArea.area.city')->orderByDesc('is_default')->latest('id')->get(),
             'preference' => $this->customer->preference,
             'notes' => Gate::allows('viewNotes', $this->customer)
                 ? $this->customer->notes()->with('author')->get()
@@ -345,6 +458,9 @@ class Show extends Component
             'addressTypeOptions' => AddressType::options(),
             'channelOptions' => ContactChannel::options(),
             'noteCategoryOptions' => CustomerNoteCategory::options(),
+            'serviceableCities' => $serviceableCities,
+            'serviceableAreas' => $serviceableAreas,
+            'serviceablePincodes' => $serviceablePincodes,
         ])->layout('layouts.admin', [
             'title' => "{$this->customer->user->name} ({$this->customer->customer_code})",
             'breadcrumbs' => [
@@ -374,6 +490,9 @@ class Show extends Component
     private function resetAddressForm(): void
     {
         $this->editingAddressId = null;
+        $this->editingIsLegacyUnlinked = false;
+        $this->editingHasInactiveServiceArea = false;
+        $this->editingSnapshotSummary = '';
         $this->addr_type = AddressType::Home->value;
         $this->addr_label = '';
         $this->addr_recipient_name = '';
@@ -382,9 +501,9 @@ class Show extends Component
         $this->addr_line_1 = '';
         $this->addr_line_2 = '';
         $this->addr_landmark = '';
-        $this->addr_city = '';
-        $this->addr_area = '';
-        $this->addr_pincode = '';
+        $this->addr_city_id = null;
+        $this->addr_area_id = null;
+        $this->addr_service_area_id = null;
         $this->addr_delivery_instructions = '';
         $this->addr_is_default = false;
         $this->addr_is_active = true;

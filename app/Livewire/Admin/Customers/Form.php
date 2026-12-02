@@ -7,9 +7,11 @@ use App\Enums\AddressType;
 use App\Enums\ContactChannel;
 use App\Enums\CustomerType;
 use App\Enums\RegistrationSource;
+use App\Enums\ServiceAreaMatchType;
 use App\Models\CustomerProfile;
 use App\Models\User;
 use App\Services\CustomerManagementService;
+use App\Support\ServiceabilityQuery;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -57,11 +59,11 @@ class Form extends Component
 
     public string $landmark = '';
 
-    public string $city = '';
+    public ?int $address_city_id = null;
 
-    public string $area = '';
+    public ?int $address_area_id = null;
 
-    public string $pincode = '';
+    public ?int $address_service_area_id = null;
 
     public string $delivery_instructions = '';
 
@@ -106,6 +108,17 @@ class Form extends Component
         }
     }
 
+    public function updatedAddressCityId(): void
+    {
+        $this->address_area_id = null;
+        $this->address_service_area_id = null;
+    }
+
+    public function updatedAddressAreaId(): void
+    {
+        $this->address_service_area_id = null;
+    }
+
     public function save(CustomerManagementService $service): mixed
     {
         $userId = $this->customerProfile?->user_id;
@@ -145,9 +158,9 @@ class Form extends Component
                 'address_line_1' => ['required', 'string', 'max:255'],
                 'address_line_2' => ['nullable', 'string', 'max:255'],
                 'landmark' => ['nullable', 'string', 'max:150'],
-                'city' => ['required', 'string', 'max:100'],
-                'area' => ['nullable', 'string', 'max:120'],
-                'pincode' => ['required', 'string', 'regex:/^\d{6}$/'],
+                'address_city_id' => ['required', 'integer', 'exists:cities,id'],
+                'address_area_id' => ['required', 'integer', 'exists:areas,id'],
+                'address_service_area_id' => ['required', 'integer', 'exists:service_areas,id'],
                 'delivery_instructions' => ['nullable', 'string', 'max:500'],
             ];
         }
@@ -175,9 +188,10 @@ class Form extends Component
             'address_line_1' => $validated['address_line_1'],
             'address_line_2' => $validated['address_line_2'] ?? null,
             'landmark' => $validated['landmark'] ?? null,
-            'city' => $validated['city'],
-            'area' => $validated['area'] ?? null,
-            'pincode' => $validated['pincode'],
+            'city_id' => (int) $validated['address_city_id'],
+            'area_id' => (int) $validated['address_area_id'],
+            'service_area_id' => (int) $validated['address_service_area_id'],
+            'service_area_match_type' => ServiceAreaMatchType::StaffSelected->value,
             'delivery_instructions' => $validated['delivery_instructions'] ?? null,
         ] : null;
 
@@ -200,12 +214,32 @@ class Form extends Component
 
     public function render(): View
     {
+        $serviceableCities = ServiceabilityQuery::serviceableCities()
+            ->pluck('name', 'id')
+            ->all();
+
+        $serviceableAreas = $this->address_city_id
+            ? ServiceabilityQuery::serviceableAreasForCity($this->address_city_id)
+                ->pluck('name', 'id')
+                ->all()
+            : [];
+
+        $serviceablePincodes = $this->address_area_id
+            ? ServiceabilityQuery::serviceableServiceAreas($this->address_area_id)
+                ->get()
+                ->mapWithKeys(static fn ($sa): array => [$sa->id => $sa->pincode.' — '.$sa->resolvedDeliveryCharge()['label']])
+                ->all()
+            : [];
+
         return view('livewire.admin.customers.form', [
             'typeOptions' => CustomerType::options(),
             'sourceOptions' => RegistrationSource::options(),
             'channelOptions' => ContactChannel::options(),
             'statusOptions' => AccountStatus::options(),
             'addressTypeOptions' => AddressType::options(),
+            'serviceableCities' => $serviceableCities,
+            'serviceableAreas' => $serviceableAreas,
+            'serviceablePincodes' => $serviceablePincodes,
         ])->layout('layouts.admin', [
             'title' => $this->isEditing ? 'Edit Customer' : 'Add Customer',
             'breadcrumbs' => [

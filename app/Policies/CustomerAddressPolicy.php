@@ -29,4 +29,9 @@ class CustomerAddressPolicy
     {
         return $this->update($actor, $address);
     }
+
+    public function linkServiceArea(User $actor, CustomerAddress $address): bool
+    {
+        return ! $actor->isCustomer() && $actor->can('service-areas.link-customer-address');
+    }
 }

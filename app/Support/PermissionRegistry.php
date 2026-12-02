@@ -280,6 +280,48 @@ class PermissionRegistry
                 ],
             ],
             [
+                'module' => 'Service Area Management',
+                'key' => 'service-areas',
+                'permissions' => [
+                    [
+                        'name' => 'service-areas.view',
+                        'label' => 'View Service Areas',
+                        'description' => 'View cities, areas, service-area pincodes, and deactivation impact summaries.',
+                    ],
+                    [
+                        'name' => 'service-areas.create',
+                        'label' => 'Create Service Areas',
+                        'description' => 'Create cities, areas, and pincode service areas.',
+                    ],
+                    [
+                        'name' => 'service-areas.update',
+                        'label' => 'Update Service Areas',
+                        'description' => 'Edit city, area, delivery charge, and daily capacity settings.',
+                    ],
+                    [
+                        'name' => 'service-areas.activate',
+                        'label' => 'Activate Service Areas',
+                        'description' => 'Activate cities, areas, and service-area pincodes.',
+                    ],
+                    [
+                        'name' => 'service-areas.deactivate',
+                        'label' => 'Deactivate Service Areas',
+                        'description' => 'Deactivate cities, areas, or service areas after reviewing linked-address impact.',
+                        'critical' => true,
+                    ],
+                    [
+                        'name' => 'service-areas.test-pincode',
+                        'label' => 'Test Pincode Serviceability',
+                        'description' => 'Query all matching areas, charges, and capacities for a pincode.',
+                    ],
+                    [
+                        'name' => 'service-areas.link-customer-address',
+                        'label' => 'Link Customer Address Service Area',
+                        'description' => 'Manually link or relink customer addresses to active service areas.',
+                    ],
+                ],
+            ],
+            [
                 'module' => 'Finance (Upcoming)',
                 'key' => 'finance',
                 'permissions' => [
@@ -427,6 +469,13 @@ class PermissionRegistry
                 'deliveries.view',
                 'deliveries.assign',
                 'deliveries.reassign',
+                'service-areas.view',
+                'service-areas.create',
+                'service-areas.update',
+                'service-areas.activate',
+                'service-areas.deactivate',
+                'service-areas.test-pincode',
+                'service-areas.link-customer-address',
                 'payments.view',
                 'invoices.view',
                 'refunds.view',
@@ -450,6 +499,9 @@ class PermissionRegistry
                 'customers.manage-addresses',
                 'products.view',
                 'inventory.view',
+                'service-areas.view',
+                'service-areas.test-pincode',
+                'service-areas.link-customer-address',
             ],
             AdminRole::PackingStaff->value => [
                 'dashboard.view',
@@ -465,6 +517,8 @@ class PermissionRegistry
                 'deliveries.assign',
                 'deliveries.reassign',
                 'deliveries.approve-reassignment',
+                'service-areas.view',
+                'service-areas.test-pincode',
             ],
             AdminRole::LocalStoreManager->value => [
                 'dashboard.view',
@@ -476,6 +530,8 @@ class PermissionRegistry
                 'inventory.adjust',
                 'inventory.transfer',
                 'deliveries.view',
+                'service-areas.view',
+                'service-areas.test-pincode',
             ],
             AdminRole::DeliveryPartner->value => [
                 'dashboard.view',
@@ -489,6 +545,8 @@ class PermissionRegistry
                 'customers.view-notes',
                 'customers.create-notes',
                 'customers.manage-preferences',
+                'service-areas.view',
+                'service-areas.test-pincode',
                 'support.view',
                 'support.respond',
                 'support.resolve',

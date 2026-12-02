@@ -147,15 +147,19 @@
                                     </x-admin.button>
                                 @endcan
                             @endif
-                            @can('manageAddresses', $customer)
+                            @if (auth()->user()->can('manageAddresses', $customer) && auth()->user()->can('service-areas.link-customer-address'))
                                 <x-admin.button variant="outline" size="xs" icon="add_location_alt" wire:click="openAddAddressModal">
                                     Add Address
                                 </x-admin.button>
-                            @endcan
+                            @endif
                         </div>
                     </div>
 
                     @if ($customer->defaultAddress)
+                        @php
+                            $defaultServiceable = $customer->defaultAddress->isServiceable();
+                            $defaultUnlinked = $customer->defaultAddress->requiresServiceAreaReview();
+                        @endphp
                         <div class="p-4 rounded-xl bg-surface-container-low/60 border border-[#dde5df] space-y-2">
                             <div class="flex items-center justify-between gap-2 flex-wrap">
                                 <div class="flex items-center gap-2 flex-wrap">
@@ -164,7 +168,16 @@
                                         <x-admin.badge variant="neutral">{{ $customer->defaultAddress->address_type->label() }}</x-admin.badge>
                                     @endif
                                 </div>
-                                <x-admin.badge variant="ready">Default</x-admin.badge>
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <x-admin.badge variant="ready">Default</x-admin.badge>
+                                    @if ($defaultServiceable)
+                                        <x-admin.badge variant="new" :dot="true">Serviceable</x-admin.badge>
+                                    @elseif ($defaultUnlinked)
+                                        <x-admin.badge variant="assigned" :dot="true">Needs Review</x-admin.badge>
+                                    @else
+                                        <x-admin.badge variant="cancelled" :dot="true">Inactive Service Area</x-admin.badge>
+                                    @endif
+                                </div>
                             </div>
                             <p class="font-body-sm text-on-surface font-semibold">
                                 {{ $customer->defaultAddress->recipient_name }} • <span class="font-data-mono">{{ $customer->defaultAddress->recipient_mobile }}</span>
@@ -227,16 +240,20 @@
                     <p class="font-body-sm text-outline">Only one active default address is permitted per customer. Historical orders will store snapshots.</p>
                 </div>
 
-                @can('manageAddresses', $customer)
+                @if (auth()->user()->can('manageAddresses', $customer) && auth()->user()->can('service-areas.link-customer-address'))
                     <x-admin.button variant="primary" size="sm" icon="add_location_alt" wire:click="openAddAddressModal">
                         Add Address
                     </x-admin.button>
-                @endcan
+                @endif
             </div>
 
             @if ($addresses->count() > 0)
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     @foreach ($addresses as $address)
+                        @php
+                            $addrServiceable = $address->isServiceable();
+                            $addrUnlinked = $address->requiresServiceAreaReview();
+                        @endphp
                         <div wire:key="cust-addr-{{ $address->id }}" class="rounded-xl border p-4 space-y-3 {{ $address->is_default ? 'border-secondary bg-surface-container-low/50' : 'border-[#dde5df] bg-surface-container-lowest' }}">
                             <div class="flex items-start justify-between gap-2">
                                 <div class="flex items-center gap-2 flex-wrap">
@@ -253,6 +270,13 @@
                                     <x-admin.badge :variant="$address->is_active ? 'new' : 'neutral'">
                                         {{ $address->is_active ? 'Active' : 'Inactive' }}
                                     </x-admin.badge>
+                                    @if ($addrServiceable)
+                                        <x-admin.badge variant="ready" :dot="true">Serviceable</x-admin.badge>
+                                    @elseif ($addrUnlinked)
+                                        <x-admin.badge variant="assigned" :dot="true">Needs Review</x-admin.badge>
+                                    @else
+                                        <x-admin.badge variant="cancelled" :dot="true">Inactive Service Area</x-admin.badge>
+                                    @endif
                                 </div>
 
                                 @can('update', $address)
@@ -504,14 +528,62 @@
     <!-- Add / Edit Address Modal -->
     <x-admin.modal name="customer-address-modal" :title="$editingAddressId ? 'Edit Delivery Address' : 'Add Delivery Address'" maxWidth="2xl">
         <form wire:submit="saveAddress" class="space-y-4">
+            @if ($editingHasInactiveServiceArea)
+                <x-admin.alert type="warning" title="Inactive, please re-select.">
+                    <p>
+                        Previously linked location (<strong>{{ $editingSnapshotSummary }}</strong>) is currently inactive or unavailable.
+                        You may update non-location fields while keeping this address unserviceable, or select an active City, Area, and Pincode below to restore serviceability.
+                    </p>
+                </x-admin.alert>
+            @elseif ($editingIsLegacyUnlinked)
+                <x-admin.alert type="info" title="Legacy Unlinked Address — Needs Review">
+                    <p>
+                        Saved snapshot: <strong>{{ $editingSnapshotSummary }}</strong>.
+                        You may update non-location details without linking, or select an active City, Area, and Pincode below to link this address to a service area.
+                    </p>
+                </x-admin.alert>
+            @endif
+
+            @php
+                $canLinkServiceArea = auth()->user()->can('service-areas.link-customer-address');
+                $locationFieldsRequired = ! $editingAddressId || ($canLinkServiceArea && ! $editingIsLegacyUnlinked && ! $editingHasInactiveServiceArea);
+            @endphp
+
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <x-admin.select label="Address Type" name="addr_type" wire:model="addr_type" :options="$addressTypeOptions" icon="home" />
                 <x-admin.input label="Custom Label" name="addr_label" wire:model="addr_label" placeholder="e.g. Home, Parents' Villa" />
                 <x-admin.input label="Recipient Name" name="addr_recipient_name" wire:model="addr_recipient_name" required />
                 <x-admin.input label="Recipient Mobile" name="addr_recipient_mobile" wire:model="addr_recipient_mobile" required />
-                <x-admin.input label="City" name="addr_city" wire:model="addr_city" required />
-                <x-admin.input label="Area / Locality" name="addr_area" wire:model="addr_area" />
-                <x-admin.input label="Pincode (6 digits)" name="addr_pincode" wire:model="addr_pincode" required />
+                <x-admin.select
+                    label="City (Serviceable)"
+                    name="addr_city_id"
+                    wire:model.live="addr_city_id"
+                    :options="$serviceableCities"
+                    placeholder="Select Active City"
+                    icon="location_city"
+                    :disabled="! $canLinkServiceArea"
+                    :required="$locationFieldsRequired"
+                />
+                <x-admin.select
+                    label="Area / Locality"
+                    name="addr_area_id"
+                    wire:model.live="addr_area_id"
+                    :options="$serviceableAreas"
+                    :placeholder="$addr_city_id ? 'Select Active Area' : 'Select City First'"
+                    icon="near_me"
+                    :disabled="! $canLinkServiceArea || ! $addr_city_id"
+                    :required="$locationFieldsRequired"
+                />
+                <x-admin.select
+                    label="Serviceable Pincode"
+                    name="addr_service_area_id"
+                    wire:model="addr_service_area_id"
+                    :options="$serviceablePincodes"
+                    :placeholder="$addr_area_id ? 'Select Pincode' : 'Select Area First'"
+                    icon="pin_drop"
+                    :disabled="! $canLinkServiceArea || ! $addr_area_id"
+                    :required="$locationFieldsRequired"
+                />
                 <x-admin.input label="Alternate Mobile" name="addr_alternate_mobile" wire:model="addr_alternate_mobile" />
                 <div class="sm:col-span-2">
                     <x-admin.input label="Address Line 1" name="addr_line_1" wire:model="addr_line_1" required />

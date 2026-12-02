@@ -1,7 +1,7 @@
 <div class="space-y-6">
     <x-admin.page-header
         title="Customer Address Directory"
-        subtitle="Centralized delivery address book across customers. Service-area master linkages activate in Phase 4."
+        subtitle="Centralized delivery address book linked with City → Area → Service Area serviceability."
         :breadcrumbs="[['label' => 'Sales Management'], ['label' => 'Customer Addresses']]"
     >
         <x-admin.button variant="outline" size="md" icon="group" :href="route('admin.customers.index')" wire:navigate>
@@ -65,9 +65,18 @@
                             <div class="font-data-mono text-xs text-outline">{{ $address->area ? $address->area.' • ' : '' }}{{ $address->pincode }}</div>
                         </td>
                         <td class="py-3 px-3 whitespace-nowrap">
-                            <x-admin.badge :variant="$address->is_active ? 'new' : 'neutral'">
-                                {{ $address->is_active ? 'Active' : 'Inactive' }}
-                            </x-admin.badge>
+                            <div class="flex flex-wrap items-center gap-1">
+                                <x-admin.badge :variant="$address->is_active ? 'new' : 'neutral'">
+                                    {{ $address->is_active ? 'Active' : 'Inactive' }}
+                                </x-admin.badge>
+                                @if ($address->isServiceable())
+                                    <x-admin.badge variant="ready" :dot="true">Serviceable</x-admin.badge>
+                                @elseif ($address->requiresServiceAreaReview())
+                                    <x-admin.badge variant="assigned" :dot="true">Needs Review</x-admin.badge>
+                                @else
+                                    <x-admin.badge variant="cancelled" :dot="true">Inactive Area</x-admin.badge>
+                                @endif
+                            </div>
                         </td>
                         <td class="py-3 px-3 text-right whitespace-nowrap">
                             @if (! $address->is_default && $address->is_active)

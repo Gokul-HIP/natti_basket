@@ -14,7 +14,10 @@ use App\Livewire\Admin\Customers\AddressesIndex;
 use App\Livewire\Admin\Customers\Form as CustomerForm;
 use App\Livewire\Admin\Customers\Index as CustomersIndex;
 use App\Livewire\Admin\Customers\Show as CustomerShow;
+use App\Models\Area;
+use App\Models\City;
 use App\Models\CustomerAddress;
+use App\Models\ServiceArea;
 use App\Models\User;
 use App\Notifications\CustomerAccountActivationNotification;
 use App\Services\CustomerAddressService;
@@ -73,6 +76,8 @@ class Phase3CustomerManagementTest extends TestCase
         $admin = User::factory()->create(['account_status' => AccountStatus::Active]);
         $admin->assignRole(AdminRole::Admin->value);
 
+        $serviceArea = $this->createServiceableLocation('Shivamogga', 'Vidyanagar', '577201');
+
         Livewire::actingAs($admin)
             ->test(CustomerForm::class)
             ->set('name', 'Ravi Kumar')
@@ -88,9 +93,9 @@ class Phase3CustomerManagementTest extends TestCase
             ->set('recipient_name', 'Ravi Kumar')
             ->set('recipient_mobile', '+919845012345')
             ->set('address_line_1', '14, 2nd Cross, Vidyanagar')
-            ->set('city', 'Shivamogga')
-            ->set('area', 'Vidyanagar')
-            ->set('pincode', '577201')
+            ->set('address_city_id', $serviceArea->area->city_id)
+            ->set('address_area_id', $serviceArea->area_id)
+            ->set('address_service_area_id', $serviceArea->id)
             ->call('save')
             ->assertRedirect(route('admin.customers.index'));
 
@@ -98,7 +103,7 @@ class Phase3CustomerManagementTest extends TestCase
         $profile = $customerUser->customerProfile;
 
         $this->assertNotNull($profile);
-        $this->assertSame('NB-CUS-000001', $profile->customer_code);
+        $this->assertSame(sprintf('NB-CUS-%06d', $profile->id), $profile->customer_code);
         $this->assertTrue($customerUser->hasRole(CustomerRole::Customer->value));
         $this->assertCount(1, $profile->addresses);
         $this->assertTrue($profile->addresses->first()->is_default);
@@ -129,7 +134,7 @@ class Phase3CustomerManagementTest extends TestCase
             ->call('save')
             ->assertHasErrors(['email', 'mobile_number']);
 
-        // Second customer gets NB-CUS-000002
+        // Second customer gets sequential next PK code (InnoDB AUTO_INCREMENT persists across rolled-back test transactions)
         $second = app(CustomerManagementService::class)->createCustomer($admin, [
             'name' => 'Ananya S',
             'email' => 'ananya@example.com',
@@ -137,7 +142,8 @@ class Phase3CustomerManagementTest extends TestCase
             'account_status' => AccountStatus::Active->value,
         ]);
 
-        $this->assertSame('NB-CUS-000002', $second['profile']->customer_code);
+        $this->assertSame($profile->id + 1, $second['profile']->id);
+        $this->assertSame(sprintf('NB-CUS-%06d', $profile->id + 1), $second['profile']->customer_code);
     }
 
     public function test_multiple_addresses_and_single_default_address_invariant_work(): void
@@ -362,6 +368,10 @@ class Phase3CustomerManagementTest extends TestCase
             'account_status' => AccountStatus::Active->value,
         ])['profile'];
 
+        $sa1 = $this->createServiceableLocation('Bengaluru', 'Indiranagar', '560038');
+        $sa2 = $this->createServiceableLocation('Bengaluru', 'MG Road', '560001');
+        $sa3 = $this->createServiceableLocation('Bengaluru', 'Jayanagar', '560011');
+
         // 1st address added via CustomerShow Livewire modal -> auto-becomes default
         $component = Livewire::actingAs($admin)
             ->test(CustomerShow::class, ['customer' => $profile])
@@ -373,9 +383,9 @@ class Phase3CustomerManagementTest extends TestCase
             ->set('addr_type', AddressType::Home->value)
             ->set('addr_label', 'Primary Home')
             ->set('addr_line_1', '14, 1st Cross, Indiranagar')
-            ->set('addr_city', 'Bengaluru')
-            ->set('addr_area', 'Indiranagar')
-            ->set('addr_pincode', '560038')
+            ->set('addr_city_id', $sa1->area->city_id)
+            ->set('addr_area_id', $sa1->area_id)
+            ->set('addr_service_area_id', $sa1->id)
             ->set('addr_is_default', false)
             ->call('saveAddress')
             ->assertHasNoErrors()
@@ -386,6 +396,7 @@ class Phase3CustomerManagementTest extends TestCase
 
         $firstAddress = CustomerAddress::where('customer_profile_id', $profile->id)->firstOrFail();
         $this->assertTrue($firstAddress->is_default);
+        $this->assertSame($sa1->id, $firstAddress->service_area_id);
 
         // 2nd address added (is_default = false) -> preserves existing default, refreshes list & count
         $component
@@ -394,9 +405,9 @@ class Phase3CustomerManagementTest extends TestCase
             ->set('addr_type', AddressType::Work->value)
             ->set('addr_label', 'Office Studio')
             ->set('addr_line_1', '220, MG Road')
-            ->set('addr_city', 'Bengaluru')
-            ->set('addr_area', 'MG Road')
-            ->set('addr_pincode', '560001')
+            ->set('addr_city_id', $sa2->area->city_id)
+            ->set('addr_area_id', $sa2->area_id)
+            ->set('addr_service_area_id', $sa2->id)
             ->set('addr_is_default', false)
             ->call('saveAddress')
             ->assertHasNoErrors()
@@ -420,8 +431,9 @@ class Phase3CustomerManagementTest extends TestCase
             ->set('addr_type', AddressType::Other->value)
             ->set('addr_label', 'Parents Villa')
             ->set('addr_line_1', '88, Jayanagar 4th Block')
-            ->set('addr_city', 'Bengaluru')
-            ->set('addr_pincode', '560011')
+            ->set('addr_city_id', $sa3->area->city_id)
+            ->set('addr_area_id', $sa3->area_id)
+            ->set('addr_service_area_id', $sa3->id)
             ->set('addr_is_default', true)
             ->call('saveAddress')
             ->assertHasNoErrors()
@@ -442,6 +454,8 @@ class Phase3CustomerManagementTest extends TestCase
         $admin = User::factory()->create(['account_status' => AccountStatus::Active]);
         $admin->assignRole(AdminRole::Admin->value);
 
+        $sa = $this->createServiceableLocation('Bengaluru', 'Koramangala', '560034');
+
         $profile = app(CustomerManagementService::class)->createCustomer($admin, [
             'name' => 'Validation User',
             'email' => 'val.addr@example.com',
@@ -453,10 +467,11 @@ class Phase3CustomerManagementTest extends TestCase
             ->test(CustomerShow::class, ['customer' => $profile])
             ->call('openAddAddressModal')
             ->set('addr_line_1', '45 Test Street')
-            ->set('addr_city', 'Bengaluru')
-            ->set('addr_pincode', '5600A')
+            ->set('addr_city_id', $sa->area->city_id)
+            ->set('addr_area_id', $sa->area_id)
+            ->set('addr_service_area_id', 999999)
             ->call('saveAddress')
-            ->assertHasErrors(['addr_pincode'])
+            ->assertHasErrors(['addr_service_area_id'])
             ->assertNotDispatched('close-modal');
 
         Livewire::actingAs($admin)
@@ -465,15 +480,17 @@ class Phase3CustomerManagementTest extends TestCase
             ->set('addr_recipient_name', '')
             ->set('addr_recipient_mobile', '')
             ->set('addr_line_1', '')
-            ->set('addr_city', '')
-            ->set('addr_pincode', '')
+            ->set('addr_city_id', null)
+            ->set('addr_area_id', null)
+            ->set('addr_service_area_id', null)
             ->call('saveAddress')
             ->assertHasErrors([
                 'addr_recipient_name',
                 'addr_recipient_mobile',
                 'addr_line_1',
-                'addr_city',
-                'addr_pincode',
+                'addr_city_id',
+                'addr_area_id',
+                'addr_service_area_id',
             ])
             ->assertNotDispatched('close-modal');
 
@@ -528,13 +545,16 @@ class Phase3CustomerManagementTest extends TestCase
             ->call('openAddAddressModal')
             ->assertForbidden();
 
+        $sa = $this->createServiceableLocation('Bengaluru', 'Indiranagar', '560038');
+
         Livewire::actingAs($viewer)
             ->test(CustomerShow::class, ['customer' => $customerA])
             ->set('addr_recipient_name', 'Blocked')
             ->set('addr_recipient_mobile', '+919845022221')
             ->set('addr_line_1', 'Unauthorized Lane')
-            ->set('addr_city', 'Bengaluru')
-            ->set('addr_pincode', '560001')
+            ->set('addr_city_id', $sa->area->city_id)
+            ->set('addr_area_id', $sa->area_id)
+            ->set('addr_service_area_id', $sa->id)
             ->call('saveAddress')
             ->assertForbidden();
 
@@ -556,6 +576,8 @@ class Phase3CustomerManagementTest extends TestCase
         $admin = User::factory()->create(['account_status' => AccountStatus::Active]);
         $admin->assignRole(AdminRole::Admin->value);
 
+        $serviceArea = $this->createServiceableLocation('Shivamogga', 'Gopala', '577205');
+
         Livewire::actingAs($admin)
             ->test(CustomerForm::class)
             ->set('name', 'Kiran Hegde')
@@ -567,9 +589,9 @@ class Phase3CustomerManagementTest extends TestCase
             ->set('address_type', AddressType::Work->value)
             ->set('address_label', 'Studio Office')
             ->set('address_alternate_mobile', '+919845099888')
-            ->set('city', 'Shivamogga')
-            ->set('area', 'Gopala')
-            ->set('pincode', '577205')
+            ->set('address_city_id', $serviceArea->area->city_id)
+            ->set('address_area_id', $serviceArea->area_id)
+            ->set('address_service_area_id', $serviceArea->id)
             ->set('address_line_1', '21, 3rd Main Road')
             ->set('address_line_2', '2nd Floor, Green Plaza')
             ->set('landmark', 'Near Gandhi Park')
@@ -592,6 +614,10 @@ class Phase3CustomerManagementTest extends TestCase
         $this->assertSame('21, 3rd Main Road', $address->address_line_1);
         $this->assertSame('2nd Floor, Green Plaza', $address->address_line_2);
         $this->assertSame('Near Gandhi Park', $address->landmark);
+        $this->assertSame($serviceArea->area->city_id, $address->city_id);
+        $this->assertSame($serviceArea->area_id, $address->area_id);
+        $this->assertNull($address->pincode_id);
+        $this->assertSame($serviceArea->id, $address->service_area_id);
         $this->assertSame('Shivamogga', $address->city);
         $this->assertSame('Gopala', $address->area);
         $this->assertSame('577205', $address->pincode);
@@ -618,6 +644,10 @@ class Phase3CustomerManagementTest extends TestCase
         $admin = User::factory()->create(['account_status' => AccountStatus::Active]);
         $admin->assignRole(AdminRole::Admin->value);
 
+        $saMalappuram = $this->createServiceableLocation('Malappuram', 'Up Hill', '676505');
+        $saManjeri = $this->createServiceableLocation('Manjeri', 'Town', '676121');
+        $saKozhikode = $this->createServiceableLocation('Kozhikode', 'Station', '673001');
+
         $profile = app(CustomerManagementService::class)->createCustomer($admin, [
             'name' => 'Divya Menon',
             'email' => 'divya.edit@example.com',
@@ -632,9 +662,9 @@ class Phase3CustomerManagementTest extends TestCase
             'address_line_1' => '12 Coconut Grove',
             'address_line_2' => 'East Wing',
             'landmark' => 'Opp Temple Gate',
-            'city' => 'Malappuram',
-            'area' => 'Up Hill',
-            'pincode' => '676505',
+            'city_id' => $saMalappuram->area->city_id,
+            'area_id' => $saMalappuram->area_id,
+            'service_area_id' => $saMalappuram->id,
             'delivery_instructions' => 'Leave at porch',
         ])['profile'];
 
@@ -646,12 +676,13 @@ class Phase3CustomerManagementTest extends TestCase
             'recipient_name' => 'Divya Menon',
             'recipient_mobile' => '+919448001122',
             'address_line_1' => '90 Station Road',
-            'city' => 'Kozhikode',
-            'pincode' => '673001',
+            'city_id' => $saKozhikode->area->city_id,
+            'area_id' => $saKozhikode->area_id,
+            'service_area_id' => $saKozhikode->id,
             'is_default' => false,
         ]);
 
-        // Edit existing address -> every saved field prepopulates cleanly
+        // Edit existing address -> every saved field & cascading ID prepopulates cleanly
         $component = Livewire::actingAs($admin)
             ->test(CustomerShow::class, ['customer' => $profile])
             ->call('openEditAddressModal', $address->id)
@@ -665,14 +696,16 @@ class Phase3CustomerManagementTest extends TestCase
             ->assertSet('addr_line_1', '12 Coconut Grove')
             ->assertSet('addr_line_2', 'East Wing')
             ->assertSet('addr_landmark', 'Opp Temple Gate')
-            ->assertSet('addr_city', 'Malappuram')
-            ->assertSet('addr_area', 'Up Hill')
-            ->assertSet('addr_pincode', '676505')
+            ->assertSet('addr_city_id', $saMalappuram->area->city_id)
+            ->assertSet('addr_area_id', $saMalappuram->area_id)
+            ->assertSet('addr_service_area_id', $saMalappuram->id)
             ->assertSet('addr_delivery_instructions', 'Leave at porch')
             ->assertSet('addr_is_default', true)
             ->assertSet('addr_is_active', true)
             ->set('addr_landmark', 'Near Clock Tower')
-            ->set('addr_city', 'Manjeri')
+            ->set('addr_city_id', $saManjeri->area->city_id)
+            ->set('addr_area_id', $saManjeri->area_id)
+            ->set('addr_service_area_id', $saManjeri->id)
             ->call('saveAddress')
             ->assertHasNoErrors()
             ->assertDispatched('close-modal', name: 'customer-address-modal')
@@ -684,6 +717,7 @@ class Phase3CustomerManagementTest extends TestCase
         $freshAddress = $address->fresh();
         $this->assertSame('Near Clock Tower', $freshAddress->landmark);
         $this->assertSame('Manjeri', $freshAddress->city);
+        $this->assertSame($saManjeri->id, $freshAddress->service_area_id);
         $this->assertTrue($freshAddress->is_default);
         $this->assertFalse($secondary->fresh()->is_default);
 
@@ -694,9 +728,9 @@ class Phase3CustomerManagementTest extends TestCase
             ->assertSet('editingAddressId', null)
             ->assertSet('addr_recipient_name', 'Divya Menon')
             ->assertSet('addr_recipient_mobile', '+919448001122')
-            ->assertSet('addr_city', '')
-            ->assertSet('addr_area', '')
-            ->assertSet('addr_pincode', '')
+            ->assertSet('addr_city_id', null)
+            ->assertSet('addr_area_id', null)
+            ->assertSet('addr_service_area_id', null)
             ->assertSet('addr_line_1', '')
             ->assertSet('addr_landmark', '')
             ->assertSet('addr_is_default', false);
@@ -711,5 +745,16 @@ class Phase3CustomerManagementTest extends TestCase
         $this->assertFalse($address->fresh()->is_active);
         $this->assertFalse($address->fresh()->is_default);
         $this->assertTrue($secondary->fresh()->is_default);
+    }
+
+    private function createServiceableLocation(string $cityName, string $areaName, string $pincode): ServiceArea
+    {
+        $city = City::firstOrCreate(['name' => $cityName], ['is_active' => true]);
+        $area = Area::firstOrCreate(['city_id' => $city->id, 'name' => $areaName], ['is_active' => true]);
+
+        return ServiceArea::firstOrCreate(
+            ['area_id' => $area->id, 'pincode' => $pincode],
+            ['delivery_charge_paise' => 1000, 'daily_capacity' => null, 'is_active' => true],
+        );
     }
 }

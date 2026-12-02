@@ -3,8 +3,43 @@
 namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 abstract class TestCase extends BaseTestCase
 {
-    //
+    /**
+     * Enforce the real MySQL test database guard before any database traits run.
+     *
+     * @return array<class-string, int>
+     */
+    protected function setUpTraits()
+    {
+        $this->assertSafeTestDatabaseConnection();
+
+        return parent::setUpTraits();
+    }
+
+    protected function assertSafeTestDatabaseConnection(): void
+    {
+        $defaultConnection = (string) config('database.default');
+        $connection = DB::connection();
+        $driverName = $connection->getDriverName();
+        $configuredDb = (string) config("database.connections.{$defaultConnection}.database");
+        $resolvedDb = (string) $connection->getDatabaseName();
+
+        if ($defaultConnection !== 'mysql' || $driverName !== 'mysql') {
+            throw new RuntimeException(
+                "TEST DB GUARD ABORT: Expected mysql test connection, got default='{$defaultConnection}', driver='{$driverName}'."
+            );
+        }
+
+        $serverDb = (string) ($connection->selectOne('SELECT DATABASE() AS db')->db ?? '');
+
+        if ($resolvedDb !== 'naatibasket_test' || $serverDb !== 'naatibasket_test' || $configuredDb !== 'naatibasket_test') {
+            throw new RuntimeException(
+                "TEST DB GUARD ABORT: Refusing to run tests against '{$resolvedDb}' (configured='{$configuredDb}', server='{$serverDb}'). Required: 'naatibasket_test'."
+            );
+        }
+    }
 }

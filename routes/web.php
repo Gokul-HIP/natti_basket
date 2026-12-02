@@ -11,6 +11,10 @@ use App\Livewire\Admin\Profile;
 use App\Livewire\Admin\Roles\Index as RolesIndex;
 use App\Livewire\Admin\Roles\Matrix as RolesMatrix;
 use App\Livewire\Admin\Roles\Show as RolesShow;
+use App\Livewire\Admin\ServiceAreas\AreasIndex as ServiceAreasAreasIndex;
+use App\Livewire\Admin\ServiceAreas\CitiesIndex as ServiceAreasCitiesIndex;
+use App\Livewire\Admin\ServiceAreas\Index as ServiceAreasIndex;
+use App\Livewire\Admin\ServiceAreas\PincodeTester as ServiceAreasPincodeTester;
 use App\Livewire\Admin\Staff\Form as StaffForm;
 use App\Livewire\Admin\Staff\Index as StaffIndex;
 use App\Livewire\Admin\Staff\Show as StaffShow;
@@ -62,4 +66,19 @@ Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.v
         Route::livewire('/audit-logs', AuditLogsIndex::class)
             ->middleware('permission:audit-logs.view')
             ->name('audit-logs.index');
+
+        Route::prefix('service-areas')->name('service-areas.')->group(function (): void {
+            Route::livewire('/', ServiceAreasIndex::class)
+                ->middleware('permission:service-areas.view')
+                ->name('index');
+            Route::livewire('/cities', ServiceAreasCitiesIndex::class)
+                ->middleware('permission:service-areas.view')
+                ->name('cities');
+            Route::livewire('/areas', ServiceAreasAreasIndex::class)
+                ->middleware('permission:service-areas.view')
+                ->name('areas');
+            Route::livewire('/pincode-test', ServiceAreasPincodeTester::class)
+                ->middleware('permission:service-areas.test-pincode')
+                ->name('pincode-test');
+        });
     });

@@ -92,9 +92,9 @@
                         <x-admin.input label="Recipient Name" name="recipient_name" wire:model="recipient_name" icon="person" required />
                         <x-admin.input label="Recipient Mobile" name="recipient_mobile" wire:model="recipient_mobile" icon="phone_iphone" required />
                         <x-admin.input label="Alternate Mobile" name="address_alternate_mobile" wire:model="address_alternate_mobile" icon="phone_in_talk" placeholder="Optional" />
-                        <x-admin.input label="City" name="city" wire:model="city" icon="location_city" placeholder="e.g. Shivamogga" required />
-                        <x-admin.input label="Area / Locality" name="area" wire:model="area" icon="near_me" placeholder="e.g. Vidyanagar" />
-                        <x-admin.input label="Pincode (6 digits)" name="pincode" wire:model="pincode" icon="pin_drop" placeholder="577201" required />
+                        <x-admin.select label="City (Serviceable)" name="address_city_id" wire:model.live="address_city_id" :options="$serviceableCities" placeholder="Select Active City" icon="location_city" required />
+                        <x-admin.select label="Area / Locality" name="address_area_id" wire:model.live="address_area_id" :options="$serviceableAreas" :placeholder="$address_city_id ? 'Select Active Area' : 'Select City First'" icon="near_me" :disabled="! $address_city_id" required />
+                        <x-admin.select label="Serviceable Pincode" name="address_service_area_id" wire:model="address_service_area_id" :options="$serviceablePincodes" :placeholder="$address_area_id ? 'Select Pincode' : 'Select Area First'" icon="pin_drop" :disabled="! $address_area_id" required />
                         <div class="sm:col-span-2">
                             <x-admin.input label="Address Line 1" name="address_line_1" wire:model="address_line_1" icon="home_pin" placeholder="House / Flat #, Street" required />
                         </div>

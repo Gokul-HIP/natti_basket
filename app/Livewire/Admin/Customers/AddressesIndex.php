@@ -63,7 +63,7 @@ class AddressesIndex extends Component
     public function render(): View
     {
         $addresses = CustomerAddress::query()
-            ->with(['customerProfile.user'])
+            ->with(['customerProfile.user', 'serviceArea.area.city'])
             ->when($this->search !== '', function ($q): void {
                 $term = '%'.trim($this->search).'%';
                 $q->where(function ($sub) use ($term): void {

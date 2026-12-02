@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\AddressType;
+use App\Enums\ServiceAreaMatchType;
+use App\Support\ServiceabilityQuery;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +24,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'city_id',
     'area_id',
     'pincode_id',
+    'service_area_id',
+    'service_area_match_type',
+    'service_area_linked_by',
+    'service_area_linked_at',
     'city',
     'area',
     'pincode',
@@ -43,6 +49,10 @@ class CustomerAddress extends Model
             'city_id' => 'integer',
             'area_id' => 'integer',
             'pincode_id' => 'integer',
+            'service_area_id' => 'integer',
+            'service_area_match_type' => ServiceAreaMatchType::class,
+            'service_area_linked_by' => 'integer',
+            'service_area_linked_at' => 'datetime',
             'is_default' => 'boolean',
             'is_active' => 'boolean',
         ];
@@ -51,6 +61,49 @@ class CustomerAddress extends Model
     public function customerProfile(): BelongsTo
     {
         return $this->belongsTo(CustomerProfile::class);
+    }
+
+    public function serviceArea(): BelongsTo
+    {
+        return $this->belongsTo(ServiceArea::class);
+    }
+
+    public function cityRecord(): BelongsTo
+    {
+        return $this->belongsTo(City::class, 'city_id');
+    }
+
+    public function areaRecord(): BelongsTo
+    {
+        return $this->belongsTo(Area::class, 'area_id');
+    }
+
+    public function linkedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'service_area_linked_by');
+    }
+
+    public function requiresServiceAreaReview(): bool
+    {
+        return $this->service_area_id === null;
+    }
+
+    public function isServiceable(): bool
+    {
+        if ($this->service_area_id === null) {
+            return false;
+        }
+
+        return ServiceabilityQuery::isServiceAreaServiceable($this->serviceArea);
+    }
+
+    public function serviceabilityStatus(): string
+    {
+        if ($this->service_area_id === null) {
+            return 'needs_review';
+        }
+
+        return $this->isServiceable() ? 'serviceable' : 'inactive_service_area';
     }
 
     /**
