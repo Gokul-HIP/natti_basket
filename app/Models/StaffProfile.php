@@ -44,4 +44,12 @@ class StaffProfile extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    /**
+     * Assigned local store for store-scoped operational staff.
+     */
+    public function assignedStore(): BelongsTo
+    {
+        return $this->belongsTo(LocalStore::class, 'assigned_store_id');
+    }
 }

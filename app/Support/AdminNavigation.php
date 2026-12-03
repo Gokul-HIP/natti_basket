@@ -142,20 +142,29 @@ class AdminNavigation
                     [
                         'label' => 'Local Stores',
                         'icon' => 'storefront',
-                        'route' => null,
+                        'route' => 'admin.local-stores.index',
                         'active_patterns' => ['admin.local-stores.*'],
-                        'permission' => 'local-stores.view',
+                        'permission' => ['local-stores.view', 'local-stores.view-own'],
                         'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::LocalStoreManager->value, AdminRole::DeliveryManager->value],
-                        'badge' => 'Soon',
+                        'badge' => null,
                     ],
                     [
                         'label' => 'Delivery Partners',
                         'icon' => 'handshake',
-                        'route' => null,
+                        'route' => 'admin.delivery-partners.index',
                         'active_patterns' => ['admin.delivery-partners.*'],
                         'permission' => 'delivery-partners.view',
                         'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::DeliveryManager->value],
-                        'badge' => 'Soon',
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Partner Workspace',
+                        'icon' => 'two_wheeler',
+                        'route' => 'admin.partner.dashboard',
+                        'active_patterns' => ['admin.partner.*'],
+                        'permission' => 'delivery-partners.workspace',
+                        'roles' => [AdminRole::DeliveryPartner->value],
+                        'badge' => null,
                     ],
                     [
                         'label' => 'Service Areas',
@@ -321,8 +330,17 @@ class AdminNavigation
 
             if ($item['permission'] !== null && method_exists($user, 'hasPermissionTo')) {
                 try {
-                    if (Permission::where('name', $item['permission'])->exists()) {
-                        return $user->hasPermissionTo($item['permission']);
+                    $permissions = is_array($item['permission']) ? $item['permission'] : [$item['permission']];
+                    $existing = Permission::whereIn('name', $permissions)->pluck('name')->all();
+
+                    if ($existing !== []) {
+                        foreach ($existing as $permissionName) {
+                            if ($user->hasPermissionTo($permissionName)) {
+                                return true;
+                            }
+                        }
+
+                        return false;
                     }
                 } catch (\Throwable) {
                     // Fall back to coarse role check if permissions table is not yet seeded.

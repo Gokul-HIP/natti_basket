@@ -73,6 +73,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Associated delivery partner operational profile (at most one per user).
+     */
+    public function deliveryPartnerProfile(): HasOne
+    {
+        return $this->hasOne(DeliveryPartner::class);
+    }
+
+    /**
      * Audit log entries authored by this user.
      */
     public function authoredAuditLogs(): HasMany

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\AdminRole;
 use App\Enums\CustomerRole;
 use App\Models\User;
+use App\Support\PermissionRegistry;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -96,6 +97,14 @@ class RoleManagementService
 
         if ($role->name === CustomerRole::Customer->value) {
             throw new AuthorizationException('Customer role cannot receive administrative permissions.');
+        }
+
+        $registered = PermissionRegistry::allNames();
+        $unknown = array_values(array_diff($permissionNames, $registered));
+        if ($unknown !== []) {
+            throw ValidationException::withMessages([
+                'permissions' => 'Unknown permission(s): '.implode(', ', $unknown),
+            ]);
         }
 
         if (! $actor->isSuperAdmin()) {

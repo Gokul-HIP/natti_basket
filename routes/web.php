@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\CatalogueMediaController;
+use App\Http\Controllers\Admin\PartnerMediaController;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Livewire\Admin\AuditLogs\Index as AuditLogsIndex;
 use App\Livewire\Admin\Categories\Index as CategoriesIndex;
@@ -9,6 +10,20 @@ use App\Livewire\Admin\Customers\Form as CustomerForm;
 use App\Livewire\Admin\Customers\Index as CustomersIndex;
 use App\Livewire\Admin\Customers\Show as CustomerShow;
 use App\Livewire\Admin\Dashboard;
+use App\Livewire\Admin\DeliveryPartners\Form as DeliveryPartnerForm;
+use App\Livewire\Admin\DeliveryPartners\Index as DeliveryPartnersIndex;
+use App\Livewire\Admin\DeliveryPartners\Show as DeliveryPartnerShow;
+use App\Livewire\Admin\LocalStores\Form as LocalStoreForm;
+use App\Livewire\Admin\LocalStores\Index as LocalStoresIndex;
+use App\Livewire\Admin\LocalStores\Orders as LocalStoreOrders;
+use App\Livewire\Admin\LocalStores\Partners as LocalStorePartners;
+use App\Livewire\Admin\LocalStores\Show as LocalStoreShow;
+use App\Livewire\Admin\LocalStores\Staff as LocalStoreStaff;
+use App\Livewire\Admin\PartnerWorkspace\Dashboard as PartnerWorkspaceDashboard;
+use App\Livewire\Admin\PartnerWorkspace\Deliveries as PartnerWorkspaceDeliveries;
+use App\Livewire\Admin\PartnerWorkspace\DeliveryShow as PartnerWorkspaceDeliveryShow;
+use App\Livewire\Admin\PartnerWorkspace\History as PartnerWorkspaceHistory;
+use App\Livewire\Admin\PartnerWorkspace\Profile as PartnerWorkspaceProfile;
 use App\Livewire\Admin\Products\Form as ProductForm;
 use App\Livewire\Admin\Products\Index as ProductsIndex;
 use App\Livewire\Admin\Products\Show as ProductShow;
@@ -104,4 +119,49 @@ Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.v
                 ->where('path', '.*')
                 ->name('catalogue.media');
         });
+
+        Route::middleware('permission:local-stores.view|local-stores.view-own')->group(function (): void {
+            Route::livewire('/local-stores', LocalStoresIndex::class)->name('local-stores.index');
+            Route::livewire('/local-stores/create', LocalStoreForm::class)
+                ->middleware('permission:local-stores.create')
+                ->name('local-stores.create');
+            Route::livewire('/local-stores/{store}', LocalStoreShow::class)->name('local-stores.show');
+            Route::livewire('/local-stores/{store}/edit', LocalStoreForm::class)
+                ->middleware('permission:local-stores.update')
+                ->name('local-stores.edit');
+            Route::livewire('/local-stores/{store}/staff', LocalStoreStaff::class)
+                ->middleware('permission:local-stores.manage-staff')
+                ->name('local-stores.staff');
+            Route::livewire('/local-stores/{store}/partners', LocalStorePartners::class)
+                ->middleware('permission:local-stores.manage-partners')
+                ->name('local-stores.partners');
+            Route::livewire('/local-stores/{store}/orders', LocalStoreOrders::class)->name('local-stores.orders');
+        });
+
+        Route::middleware('permission:delivery-partners.view')->group(function (): void {
+            Route::livewire('/delivery-partners', DeliveryPartnersIndex::class)->name('delivery-partners.index');
+            Route::livewire('/delivery-partners/create', DeliveryPartnerForm::class)
+                ->middleware('permission:delivery-partners.create')
+                ->name('delivery-partners.create');
+            Route::livewire('/delivery-partners/{partner}', DeliveryPartnerShow::class)->name('delivery-partners.show');
+            Route::livewire('/delivery-partners/{partner}/edit', DeliveryPartnerForm::class)
+                ->middleware('permission:delivery-partners.update')
+                ->name('delivery-partners.edit');
+        });
+
+        Route::get('/partner-media/{path}', PartnerMediaController::class)
+            ->middleware('permission:delivery-partners.view|delivery-partners.workspace')
+            ->where('path', '.*')
+            ->name('delivery-partners.media');
+
+        Route::middleware('permission:delivery-partners.workspace')
+            ->prefix('partner')
+            ->name('partner.')
+            ->group(function (): void {
+                Route::livewire('/dashboard', PartnerWorkspaceDashboard::class)->name('dashboard');
+                Route::livewire('/profile', PartnerWorkspaceProfile::class)->name('profile');
+                Route::livewire('/deliveries', PartnerWorkspaceDeliveries::class)->name('deliveries');
+                Route::livewire('/deliveries/{delivery}', PartnerWorkspaceDeliveryShow::class)->name('deliveries.show');
+                Route::livewire('/history', PartnerWorkspaceHistory::class)->name('history');
+            });
     });

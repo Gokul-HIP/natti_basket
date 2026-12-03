@@ -8,6 +8,8 @@ use App\Models\Category;
 use App\Models\City;
 use App\Models\CustomerAddress;
 use App\Models\CustomerProfile;
+use App\Models\DeliveryPartner;
+use App\Models\LocalStore;
 use App\Models\Product;
 use App\Models\ServiceArea;
 use App\Models\User;
@@ -16,6 +18,8 @@ use App\Policies\CategoryPolicy;
 use App\Policies\CityPolicy;
 use App\Policies\CustomerAddressPolicy;
 use App\Policies\CustomerPolicy;
+use App\Policies\DeliveryPartnerPolicy;
+use App\Policies\LocalStorePolicy;
 use App\Policies\ProductPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\ServiceAreaPolicy;
@@ -48,6 +52,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(ServiceArea::class, ServiceAreaPolicy::class);
         Gate::policy(Category::class, CategoryPolicy::class);
         Gate::policy(Product::class, ProductPolicy::class);
+        Gate::policy(LocalStore::class, LocalStorePolicy::class);
+        Gate::policy(DeliveryPartner::class, DeliveryPartnerPolicy::class);
 
         Gate::before(function ($user, string $ability): ?bool {
             if (! method_exists($user, 'hasRole')) {

@@ -12,6 +12,9 @@ use App\Livewire\Admin\Staff\Form as StaffForm;
 use App\Livewire\Admin\Staff\Index as StaffIndex;
 use App\Livewire\Admin\Staff\Show as StaffShow;
 use App\Models\AdminAuditLog;
+use App\Models\Area;
+use App\Models\City;
+use App\Models\LocalStore;
 use App\Models\StaffProfile;
 use App\Models\User;
 use App\Notifications\StaffAccountInvitationNotification;
@@ -404,6 +407,27 @@ class Phase2AuthAndAccessControlTest extends TestCase
         $superAdmin = User::factory()->create(['account_status' => AccountStatus::Active]);
         $superAdmin->assignRole(AdminRole::SuperAdmin->value);
 
+        $city = City::create([
+            'name' => 'Bengaluru',
+            'state' => 'Karnataka',
+            'country_code' => 'IN',
+            'is_active' => true,
+        ]);
+        $area = Area::create([
+            'city_id' => $city->id,
+            'name' => 'Indiranagar',
+            'is_active' => true,
+        ]);
+        $store = LocalStore::create([
+            'store_code' => 'NB-STR-9042',
+            'name' => 'Retail Hub 42',
+            'contact_person' => 'Store Lead',
+            'mobile_number' => '9876543210',
+            'address' => '100 Feet Road',
+            'city_id' => $city->id,
+            'area_id' => $area->id,
+        ]);
+
         $storeManager = User::factory()->create(['account_status' => AccountStatus::Active]);
         $storeManager->assignRole(AdminRole::LocalStoreManager->value);
         StaffProfile::create([
@@ -411,12 +435,12 @@ class Phase2AuthAndAccessControlTest extends TestCase
             'employee_code' => 'NB-LSM-07',
             'designation' => 'Store Lead',
             'department' => 'Retail Hubs',
-            'assigned_store_id' => 42,
+            'assigned_store_id' => $store->id,
         ]);
 
         $this->assertTrue(AccessScope::hasUnrestrictedOperationalScope($superAdmin));
         $this->assertFalse(AccessScope::hasUnrestrictedOperationalScope($storeManager));
-        $this->assertSame(42, AccessScope::authorizedStoreId($storeManager));
+        $this->assertSame($store->id, AccessScope::authorizedStoreId($storeManager));
 
         Livewire::actingAs($superAdmin)
             ->test(StaffIndex::class)
