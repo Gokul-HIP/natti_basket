@@ -4,15 +4,19 @@ namespace App\Providers;
 
 use App\Enums\AdminRole;
 use App\Models\Area;
+use App\Models\Category;
 use App\Models\City;
 use App\Models\CustomerAddress;
 use App\Models\CustomerProfile;
+use App\Models\Product;
 use App\Models\ServiceArea;
 use App\Models\User;
 use App\Policies\AreaPolicy;
+use App\Policies\CategoryPolicy;
 use App\Policies\CityPolicy;
 use App\Policies\CustomerAddressPolicy;
 use App\Policies\CustomerPolicy;
+use App\Policies\ProductPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\ServiceAreaPolicy;
 use App\Policies\StaffPolicy;
@@ -42,6 +46,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(City::class, CityPolicy::class);
         Gate::policy(Area::class, AreaPolicy::class);
         Gate::policy(ServiceArea::class, ServiceAreaPolicy::class);
+        Gate::policy(Category::class, CategoryPolicy::class);
+        Gate::policy(Product::class, ProductPolicy::class);
 
         Gate::before(function ($user, string $ability): ?bool {
             if (! method_exists($user, 'hasRole')) {

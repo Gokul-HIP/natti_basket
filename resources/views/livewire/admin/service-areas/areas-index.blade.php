@@ -20,7 +20,7 @@
     <div class="bg-card rounded-card border border-card-border p-4 shadow-card">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <x-admin.input
-                wire:model.live.debounce.250ms="search"
+                wire:model.live.debounce.400ms="search"
                 icon="search"
                 placeholder="Search city or area name..."
                 aria-label="Search areas"

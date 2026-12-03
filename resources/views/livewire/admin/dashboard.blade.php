@@ -418,7 +418,7 @@
 
                 <div class="w-full sm:w-56">
                     <x-admin.input
-                        wire:model.live="orderSearch"
+                        wire:model.live.debounce.400ms="orderSearch"
                         icon="filter_list"
                         placeholder="Filter order # or customer..."
                         aria-label="Filter recent orders"

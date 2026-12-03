@@ -1,0 +1,379 @@
+<?php
+
+namespace App\Livewire\Admin\Products;
+
+use App\Enums\UnitOfMeasure;
+use App\Models\Product;
+use App\Services\CatalogueMediaService;
+use App\Services\CategoryService;
+use App\Services\ProductService;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
+use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\WithFileUploads;
+
+class Form extends Component
+{
+    use WithFileUploads;
+
+    public ?int $productId = null;
+
+    public string $name = '';
+
+    public string $name_kn = '';
+
+    public string $sku = '';
+
+    public string $short_description = '';
+
+    public string $description = '';
+
+    public string $category_id = '';
+
+    public string $unit_quantity = '1';
+
+    public string $unit_of_measure = 'kg';
+
+    public string $selling_price_rupees = '';
+
+    public string $actual_price_rupees = '';
+
+    public bool $is_active = true;
+
+    public bool $is_featured = false;
+
+    /** @var list<TemporaryUploadedFile> */
+    public array $pendingUploads = [];
+
+    /** @var list<array{id: int, path: string, original_name: ?string, is_primary: bool}> */
+    public array $existingImages = [];
+
+    /** @var list<TemporaryUploadedFile> */
+    public array $stagedImages = [];
+
+    /** @var list<string> */
+    public array $removedExistingPaths = [];
+
+    /** Key of primary image: "existing:{id}" or "staged:{index}" */
+    public string $primaryImageKey = '';
+
+    public function mount(?Product $product = null, ?ProductService $service = null): void
+    {
+        $service ??= app(ProductService::class);
+
+        if ($product !== null && $product->exists) {
+            Gate::authorize('update', $product);
+            $product->load(['images']);
+
+            $this->productId = $product->id;
+            $this->name = $product->name;
+            $this->name_kn = (string) ($product->name_kn ?? '');
+            $this->sku = $product->sku;
+            $this->short_description = (string) ($product->short_description ?? '');
+            $this->description = (string) ($product->description ?? '');
+            $this->category_id = (string) $product->category_id;
+            $this->unit_quantity = rtrim(rtrim(number_format((float) $product->unit_quantity, 3, '.', ''), '0'), '.');
+            $this->unit_of_measure = $product->unit_of_measure?->value ?? UnitOfMeasure::Kilogram->value;
+            $this->selling_price_rupees = number_format($product->selling_price_paise / 100, 2, '.', '');
+            $this->actual_price_rupees = number_format($product->actual_price_paise / 100, 2, '.', '');
+            $this->is_active = $product->is_active;
+            $this->is_featured = $product->is_featured;
+
+            $this->existingImages = $product->images->map(static fn ($img): array => [
+                'id' => $img->id,
+                'path' => $img->path,
+                'original_name' => $img->original_name,
+                'is_primary' => $img->is_primary,
+            ])->all();
+
+            foreach ($this->existingImages as $img) {
+                if ($img['is_primary']) {
+                    $this->primaryImageKey = 'existing:'.$img['id'];
+                    break;
+                }
+            }
+            if ($this->primaryImageKey === '' && $this->existingImages !== []) {
+                $this->primaryImageKey = 'existing:'.$this->existingImages[0]['id'];
+            }
+        } else {
+            Gate::authorize('create', Product::class);
+            $this->sku = $service->generateNextSku();
+        }
+    }
+
+    public function updatedPendingUploads(): void
+    {
+        $this->resetErrorBag('images');
+        $incoming = is_array($this->pendingUploads) ? $this->pendingUploads : [$this->pendingUploads];
+
+        foreach ($incoming as $file) {
+            if (! $file instanceof UploadedFile) {
+                continue;
+            }
+
+            if ((count($this->existingImages) + count($this->stagedImages)) >= CatalogueMediaService::MAX_PRODUCT_IMAGES) {
+                $this->addError('images', 'You can upload at most '.CatalogueMediaService::MAX_PRODUCT_IMAGES.' images per product.');
+                break;
+            }
+
+            if ($file->getSize() > CatalogueMediaService::MAX_FILE_SIZE_KB * 1024) {
+                $this->addError('images', "'{$file->getClientOriginalName()}' exceeds the 2 MB limit.");
+
+                continue;
+            }
+
+            $realPath = $file->getRealPath();
+            $finfo = $realPath ? new \finfo(FILEINFO_MIME_TYPE) : null;
+            $mime = ($realPath && $finfo) ? $finfo->file($realPath) : null;
+            $imgInfo = $realPath ? @getimagesize($realPath) : false;
+
+            if (! is_string($mime) || ! in_array($mime, CatalogueMediaService::ALLOWED_MIMES, true) || $imgInfo === false) {
+                $this->addError('images', "'{$file->getClientOriginalName()}' is not a valid JPEG, PNG, or WebP image.");
+
+                continue;
+            }
+
+            $isDuplicate = false;
+            foreach ($this->stagedImages as $staged) {
+                if ($staged->getClientOriginalName() === $file->getClientOriginalName() && $staged->getSize() === $file->getSize()) {
+                    $isDuplicate = true;
+                    break;
+                }
+            }
+            if ($isDuplicate) {
+                continue;
+            }
+
+            $newIndex = count($this->stagedImages);
+            $this->stagedImages[] = $file;
+
+            if ($this->primaryImageKey === '') {
+                $this->primaryImageKey = 'staged:'.$newIndex;
+            }
+        }
+
+        $this->pendingUploads = [];
+    }
+
+    public function setPrimaryImage(string $key): void
+    {
+        $this->primaryImageKey = $key;
+    }
+
+    public function removeStagedImage(int $index): void
+    {
+        if (! isset($this->stagedImages[$index])) {
+            return;
+        }
+
+        $wasPrimary = $this->primaryImageKey === 'staged:'.$index;
+        unset($this->stagedImages[$index]);
+        $this->stagedImages = array_values($this->stagedImages);
+
+        if ($wasPrimary) {
+            $this->ensureFallbackPrimary();
+        } elseif (str_starts_with($this->primaryImageKey, 'staged:')) {
+            $oldIdx = (int) substr($this->primaryImageKey, 7);
+            if ($oldIdx > $index) {
+                $this->primaryImageKey = 'staged:'.($oldIdx - 1);
+            }
+        }
+    }
+
+    public function removeExistingImage(int $imageId): void
+    {
+        $remaining = [];
+        foreach ($this->existingImages as $img) {
+            if ($img['id'] === $imageId) {
+                if ($img['path'] !== '') {
+                    $this->removedExistingPaths[] = $img['path'];
+                }
+
+                continue;
+            }
+            $remaining[] = $img;
+        }
+
+        $this->existingImages = $remaining;
+
+        if ($this->primaryImageKey === 'existing:'.$imageId) {
+            $this->ensureFallbackPrimary();
+        }
+    }
+
+    public function save(ProductService $service, CatalogueMediaService $media, bool $addAnother = false): void
+    {
+        $this->validate([
+            'name' => ['required', 'string', 'max:160'],
+            'name_kn' => ['nullable', 'string', 'max:200'],
+            'sku' => ['required', 'string', 'max:64'],
+            'short_description' => ['nullable', 'string', 'max:300'],
+            'description' => ['nullable', 'string', 'max:5000'],
+            'category_id' => ['required', 'integer', 'exists:categories,id'],
+            'unit_quantity' => ['required', 'numeric', 'gt:0'],
+            'unit_of_measure' => ['required', 'in:'.implode(',', array_keys(UnitOfMeasure::options()))],
+            'selling_price_rupees' => ['required', 'numeric', 'min:0'],
+            'actual_price_rupees' => ['required', 'numeric', 'min:0'],
+            'is_active' => ['boolean'],
+            'is_featured' => ['boolean'],
+        ]);
+
+        if ((count($this->existingImages) + count($this->stagedImages)) > CatalogueMediaService::MAX_PRODUCT_IMAGES) {
+            $this->addError('images', 'Maximum '.CatalogueMediaService::MAX_PRODUCT_IMAGES.' images allowed per product.');
+
+            return;
+        }
+
+        $sellingPaise = (int) round(((float) $this->selling_price_rupees) * 100);
+        $actualPaise = (int) round(((float) $this->actual_price_rupees) * 100);
+
+        if ($sellingPaise > $actualPaise) {
+            $this->addError('selling_price_rupees', 'Selling price cannot exceed Actual Price (MRP).');
+
+            return;
+        }
+
+        $newlyStoredPaths = [];
+        $newImageSpecs = [];
+
+        try {
+            foreach ($this->stagedImages as $idx => $file) {
+                $stored = $media->storeImage($file, CatalogueMediaService::DIRECTORY_PRODUCTS, 'images');
+                $newlyStoredPaths[] = $stored['path'];
+                $newImageSpecs[$idx] = [
+                    'path' => $stored['path'],
+                    'mime' => $stored['mime'],
+                    'size' => $stored['size'],
+                    'original_name' => $stored['original_name'],
+                    'is_primary' => $this->primaryImageKey === 'staged:'.$idx,
+                ];
+            }
+
+            $payload = [
+                'name' => $this->name,
+                'name_kn' => $this->name_kn,
+                'sku' => $this->sku,
+                'short_description' => $this->short_description,
+                'description' => $this->description,
+                'category_id' => (int) $this->category_id,
+                'unit_quantity' => (float) $this->unit_quantity,
+                'unit_of_measure' => $this->unit_of_measure,
+                'selling_price_paise' => $sellingPaise,
+                'actual_price_paise' => $actualPaise,
+                'is_active' => $this->is_active,
+                'is_featured' => $this->is_featured,
+            ];
+
+            if ($this->productId !== null) {
+                $product = Product::query()->findOrFail($this->productId);
+                $keepIds = array_map(static fn (array $img): int => $img['id'], $this->existingImages);
+                $saved = $service->update(
+                    actor: auth()->user(),
+                    product: $product,
+                    data: $payload,
+                    keepExistingImageIds: $keepIds,
+                    newImageSpecs: array_values($newImageSpecs),
+                    primaryImageKey: $this->primaryImageKey,
+                );
+            } else {
+                $saved = $service->create(
+                    actor: auth()->user(),
+                    data: $payload,
+                    imageSpecs: array_values($newImageSpecs),
+                );
+            }
+        } catch (ValidationException $e) {
+            foreach ($newlyStoredPaths as $newPath) {
+                $media->deleteIfUnreferenced($newPath, $service->allReferencedImagePaths());
+            }
+            foreach ($e->errors() as $field => $messages) {
+                $this->addError($field, $messages[0]);
+            }
+
+            return;
+        }
+
+        // Safely clean up removed physical files ONLY after DB transaction commits
+        $referencedPaths = $service->allReferencedImagePaths();
+        foreach ($this->removedExistingPaths as $removedPath) {
+            $media->deleteIfUnreferenced($removedPath, $referencedPaths);
+        }
+
+        if ($addAnother && $this->productId === null) {
+            $this->resetForAnother($service);
+            $this->dispatch('naati-toast', type: 'success', title: 'Product Saved', message: "{$saved->name} saved. Ready to add another.");
+
+            return;
+        }
+
+        session()->flash('naati_toast', [
+            'type' => 'success',
+            'title' => $this->productId ? 'Product Updated' : 'Product Created',
+            'message' => "{$saved->name} ({$saved->sku}) saved successfully.",
+        ]);
+
+        $this->redirectRoute('admin.products.show', ['product' => $saved], navigate: true);
+    }
+
+    public function render(CatalogueMediaService $media, CategoryService $categoryService): View
+    {
+        $categoryOptions = $categoryService->activeHierarchyOptions(includeKannada: true);
+
+        return view('livewire.admin.products.form', [
+            'categoryOptions' => $categoryOptions,
+            'unitOptions' => UnitOfMeasure::options(),
+            'media' => $media,
+            'maxImages' => CatalogueMediaService::MAX_PRODUCT_IMAGES,
+        ])->layout('layouts.admin', [
+            'title' => $this->productId ? 'Edit Product' : 'Add New Product',
+            'breadcrumbs' => [
+                ['label' => 'Home', 'url' => route('admin.dashboard')],
+                ['label' => 'Catalogue'],
+                ['label' => 'Products', 'url' => route('admin.products.index')],
+                ['label' => $this->productId ? 'Edit' : 'Add New Product'],
+            ],
+        ]);
+    }
+
+    private function ensureFallbackPrimary(): void
+    {
+        if ($this->existingImages !== []) {
+            $this->primaryImageKey = 'existing:'.$this->existingImages[0]['id'];
+
+            return;
+        }
+
+        if ($this->stagedImages !== []) {
+            $this->primaryImageKey = 'staged:0';
+
+            return;
+        }
+
+        $this->primaryImageKey = '';
+    }
+
+    private function resetForAnother(ProductService $service): void
+    {
+        $this->name = '';
+        $this->name_kn = '';
+        $this->sku = $service->generateNextSku();
+        $this->short_description = '';
+        $this->description = '';
+        $this->category_id = '';
+        $this->unit_quantity = '1';
+        $this->unit_of_measure = UnitOfMeasure::Kilogram->value;
+        $this->selling_price_rupees = '';
+        $this->actual_price_rupees = '';
+        $this->is_active = true;
+        $this->is_featured = false;
+        $this->pendingUploads = [];
+        $this->existingImages = [];
+        $this->stagedImages = [];
+        $this->removedExistingPaths = [];
+        $this->primaryImageKey = '';
+        $this->resetValidation();
+    }
+}

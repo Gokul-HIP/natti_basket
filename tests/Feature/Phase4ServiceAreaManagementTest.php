@@ -54,7 +54,7 @@ class Phase4ServiceAreaManagementTest extends TestCase
             'service-areas.link-customer-address',
         ];
 
-        $this->assertSame(57, Permission::count());
+        $this->assertSame(count(PermissionRegistry::allNames()), Permission::count());
         $this->assertEqualsCanonicalizing(
             PermissionRegistry::allNames(),
             Permission::pluck('name')->all(),
@@ -125,7 +125,7 @@ class Phase4ServiceAreaManagementTest extends TestCase
         $this->seed(RoleSeeder::class);
 
         $this->assertSame(10, Role::count());
-        $this->assertSame(57, Permission::count());
+        $this->assertSame(count(PermissionRegistry::allNames()), Permission::count());
         $this->assertTrue($packingRole->fresh()->hasPermissionTo('inventory.adjust'));
         $this->assertFalse($supportRole->fresh()->hasPermissionTo('service-areas.test-pincode'));
         $this->assertCount(0, Role::findByName(CustomerRole::Customer->value, 'web')->permissions);

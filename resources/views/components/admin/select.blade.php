@@ -9,7 +9,8 @@
 ])
 
 @php
-    $selectId = $id ?? $name ?? 'select-'.uniqid();
+    $wireModel = $attributes->wire('model')->value();
+    $selectId = $id ?? $name ?? ($wireModel ? 'select-'.\Illuminate\Support\Str::slug($wireModel) : 'select-'.substr(md5((string) ($label ?? $placeholder ?? 'field')), 0, 8));
     $resolvedError = $error ?? ($name && $errors->has($name) ? $errors->first($name) : null);
 @endphp
 

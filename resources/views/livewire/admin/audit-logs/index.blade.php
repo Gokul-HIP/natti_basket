@@ -8,7 +8,7 @@
     <div class="bg-card rounded-card border border-card-border p-4 shadow-card">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
             <x-admin.input
-                wire:model.live.debounce.300ms="search"
+                wire:model.live.debounce.400ms="search"
                 icon="search"
                 placeholder="Search target, actor, action, reason..."
                 aria-label="Search audit logs"

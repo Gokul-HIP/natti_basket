@@ -1,12 +1,17 @@
 <?php
 
+use App\Http\Controllers\Admin\CatalogueMediaController;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Livewire\Admin\AuditLogs\Index as AuditLogsIndex;
+use App\Livewire\Admin\Categories\Index as CategoriesIndex;
 use App\Livewire\Admin\Customers\AddressesIndex as CustomerAddressesIndex;
 use App\Livewire\Admin\Customers\Form as CustomerForm;
 use App\Livewire\Admin\Customers\Index as CustomersIndex;
 use App\Livewire\Admin\Customers\Show as CustomerShow;
 use App\Livewire\Admin\Dashboard;
+use App\Livewire\Admin\Products\Form as ProductForm;
+use App\Livewire\Admin\Products\Index as ProductsIndex;
+use App\Livewire\Admin\Products\Show as ProductShow;
 use App\Livewire\Admin\Profile;
 use App\Livewire\Admin\Roles\Index as RolesIndex;
 use App\Livewire\Admin\Roles\Matrix as RolesMatrix;
@@ -80,5 +85,23 @@ Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.v
             Route::livewire('/pincode-test', ServiceAreasPincodeTester::class)
                 ->middleware('permission:service-areas.test-pincode')
                 ->name('pincode-test');
+        });
+
+        Route::livewire('/categories', CategoriesIndex::class)
+            ->middleware('permission:categories.view')
+            ->name('categories.index');
+
+        Route::middleware('permission:products.view')->group(function (): void {
+            Route::livewire('/products', ProductsIndex::class)->name('products.index');
+            Route::livewire('/products/create', ProductForm::class)
+                ->middleware('permission:products.create')
+                ->name('products.create');
+            Route::livewire('/products/{product}', ProductShow::class)->name('products.show');
+            Route::livewire('/products/{product}/edit', ProductForm::class)
+                ->middleware('permission:products.update')
+                ->name('products.edit');
+            Route::get('/catalogue-media/{path}', CatalogueMediaController::class)
+                ->where('path', '.*')
+                ->name('catalogue.media');
         });
     });

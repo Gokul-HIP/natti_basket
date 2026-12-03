@@ -40,7 +40,7 @@
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
             <div class="xl:col-span-2">
                 <x-admin.input
-                    wire:model.live.debounce.300ms="search"
+                    wire:model.live.debounce.400ms="search"
                     icon="search"
                     placeholder="Search code, name, email, mobile..."
                     aria-label="Search customers"

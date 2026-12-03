@@ -44,7 +44,7 @@
     <div class="bg-card rounded-card border border-card-border p-4 shadow-card space-y-3">
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             <x-admin.input
-                wire:model.live.debounce.300ms="search"
+                wire:model.live.debounce.400ms="search"
                 icon="search"
                 placeholder="Search name, email, mobile, code..."
                 aria-label="Search staff"
