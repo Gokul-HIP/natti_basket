@@ -5,7 +5,7 @@
         <div class="space-y-1">
             <h1 class="font-headline-lg text-primary tracking-tight">Sign in to Operations</h1>
             <p class="font-body-md text-on-surface-variant">
-                Access the Naatibasket order, inventory, and dispatch console.
+                Access the NaatiBasket order, inventory, and dispatch console.
             </p>
         </div>
 

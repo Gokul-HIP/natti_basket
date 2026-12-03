@@ -26,11 +26,14 @@
         aria-label="Admin navigation"
     >
         <!-- Brand Header -->
-        <div class="h-16 px-4 flex items-center justify-between border-b border-sidebar-border/70 shrink-0">
+        <div
+            :class="sidebarCollapsed ? 'lg:flex-col lg:h-auto lg:py-3 lg:gap-1.5 lg:px-2 lg:justify-center' : 'h-16 px-4 justify-between'"
+            class="flex items-center border-b border-sidebar-border/70 shrink-0"
+        >
             <a href="{{ route('admin.dashboard') }}" class="flex items-center gap-2.5 min-w-0">
                 <x-admin.brand-logo size="md" />
                 <div class="flex flex-col min-w-0" x-show="!sidebarCollapsed" x-transition.opacity.duration.150ms>
-                    <span class="font-title-sm text-primary tracking-tight truncate">Naatibasket</span>
+                    <span class="font-title-sm text-primary tracking-tight truncate">NaatiBasket</span>
                     <span class="font-label-sm text-secondary uppercase font-semibold tracking-wider">Admin Ops</span>
                 </div>
             </a>
