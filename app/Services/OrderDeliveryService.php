@@ -1,0 +1,517 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\DeliveryFailureReason;
+use App\Enums\OrderDeliveryStatus;
+use App\Enums\OrderPaymentStatus;
+use App\Enums\OrderRefundStatus;
+use App\Enums\OrderReturnStatus;
+use App\Enums\OrderStatus;
+use App\Models\DeliveryPartner;
+use App\Models\Order;
+use App\Models\OrderAssignmentHistory;
+use App\Models\OrderDeliveryHistory;
+use App\Models\OrderPayment;
+use App\Models\OrderRefund;
+use App\Models\OrderReturn;
+use App\Models\OrderReturnItem;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
+
+class OrderDeliveryService
+{
+    public function __construct(
+        private readonly CodeSequenceService $sequences,
+        private readonly AssignmentEligibilityService $eligibility,
+        private readonly InventoryService $inventoryService,
+        private readonly OrderLifecycleService $lifecycle,
+        private readonly DeliveryFailureRefundPolicyService $refundPolicyService,
+        private readonly OrderRefundService $refundService,
+        private readonly AuditLogger $auditLogger,
+    ) {}
+
+    public function assignPartner(
+        User $actor,
+        Order $order,
+        ?DeliveryPartner $partner = null,
+        string $reason = 'Delivery partner assigned',
+    ): Order {
+        $isReassign = $order->assigned_delivery_partner_id !== null;
+        Gate::forUser($actor)->authorize($isReassign ? 'reassignDelivery' : 'assignDelivery', $order);
+
+        if ($order->assigned_store_id === null) {
+            throw ValidationException::withMessages([
+                'assigned_store_id' => 'Assign a local store before assigning a delivery partner.',
+            ]);
+        }
+
+        $store = $order->assignedStore;
+        $serviceArea = $order->serviceArea;
+        $targetPartner = $partner;
+        $mode = 'manual';
+
+        if ($targetPartner === null) {
+            $targetPartner = $this->eligibility->selectAutomaticPartnerForStore($store, $serviceArea);
+            $mode = 'automatic';
+            if ($targetPartner === null) {
+                throw ValidationException::withMessages([
+                    'assigned_delivery_partner_id' => 'No eligible available delivery partner found for automatic selection.',
+                ]);
+            }
+        } else {
+            $throughStore = $targetPartner->activeStoreLink()->where('local_store_id', $store->id)->exists() ? $store : null;
+            if (! $this->eligibility->isPartnerEligibleForManualAssignment($targetPartner, $serviceArea, $throughStore)) {
+                throw ValidationException::withMessages([
+                    'assigned_delivery_partner_id' => 'Selected delivery partner is not active, available, or covering this service area.',
+                ]);
+            }
+        }
+
+        $updated = DB::transaction(function () use ($actor, $order, $targetPartner, $mode, $reason): Order {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if (! in_array($lockedOrder->delivery_status, [
+                OrderDeliveryStatus::StoreAssigned,
+                OrderDeliveryStatus::PartnerAssigned,
+                OrderDeliveryStatus::DeliveryFailed,
+            ], true)) {
+                throw ValidationException::withMessages([
+                    'assigned_delivery_partner_id' => 'Delivery partner cannot be assigned or reassigned in the current delivery status.',
+                ]);
+            }
+
+            $previousPartnerId = $lockedOrder->assigned_delivery_partner_id;
+            $prevDeliveryStatus = $lockedOrder->delivery_status->value;
+            $nextDeliveryStatus = $lockedOrder->delivery_status === OrderDeliveryStatus::DeliveryFailed
+                ? OrderDeliveryStatus::DeliveryFailed
+                : OrderDeliveryStatus::PartnerAssigned;
+
+            $lockedOrder->update([
+                'assigned_delivery_partner_id' => $targetPartner->id,
+                'partner_assignment_mode' => $mode,
+                'delivery_status' => $nextDeliveryStatus,
+                'updated_by' => $actor->id,
+            ]);
+
+            if ($prevDeliveryStatus !== $nextDeliveryStatus->value) {
+                $this->lifecycle->recordTransition($lockedOrder, 'delivery', $prevDeliveryStatus, $nextDeliveryStatus->value, $actor, $reason);
+            }
+
+            OrderAssignmentHistory::query()->create([
+                'order_id' => $lockedOrder->id,
+                'assignment_type' => 'partner',
+                'previous_partner_id' => $previousPartnerId,
+                'new_partner_id' => $targetPartner->id,
+                'selection_mode' => $mode,
+                'reason' => $reason,
+                'actor_user_id' => $actor->id,
+            ]);
+
+            return $lockedOrder->fresh(['assignedDeliveryPartner.user']);
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'orders.partner_assigned',
+            subject: $updated,
+            targetLabel: $updated->order_code,
+            newState: ['assigned_delivery_partner_id' => $updated->assigned_delivery_partner_id, 'mode' => $mode],
+            reason: $reason,
+        );
+
+        return $updated;
+    }
+
+    public function dispatchOrder(User $actor, Order $order): Order
+    {
+        $this->authorizeDeliveryExecution($actor, $order);
+
+        $updated = DB::transaction(function () use ($actor, $order): Order {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->order_status !== OrderStatus::ReadyForDispatch) {
+                throw ValidationException::withMessages([
+                    'order' => 'Order must be ready_for_dispatch before dispatch.',
+                ]);
+            }
+            if ($lockedOrder->payment_status !== OrderPaymentStatus::Paid) {
+                throw ValidationException::withMessages([
+                    'order' => 'Order payment must be paid before dispatch.',
+                ]);
+            }
+            if ($lockedOrder->assigned_delivery_partner_id === null || $lockedOrder->delivery_status !== OrderDeliveryStatus::PartnerAssigned) {
+                throw ValidationException::withMessages([
+                    'order' => 'An assigned delivery partner is required before dispatch.',
+                ]);
+            }
+            if ($lockedOrder->inventory_deducted_at !== null) {
+                throw ValidationException::withMessages([
+                    'order' => 'Order inventory has already been deducted for dispatch.',
+                ]);
+            }
+
+            $this->inventoryService->consumeAndDeductForOrder($actor, $lockedOrder);
+
+            $now = now();
+            $lockedOrder->update([
+                'delivery_status' => OrderDeliveryStatus::OutForDelivery,
+                'dispatched_at' => $now,
+                'inventory_deducted_at' => $now,
+                'updated_by' => $actor->id,
+            ]);
+
+            $this->lifecycle->recordTransition($lockedOrder, 'delivery', OrderDeliveryStatus::PartnerAssigned->value, OrderDeliveryStatus::OutForDelivery->value, $actor, 'Order dispatched');
+            $this->lifecycle->syncReservationStatus($lockedOrder, $actor, 'Order dispatched');
+
+            OrderDeliveryHistory::query()->create([
+                'order_id' => $lockedOrder->id,
+                'delivery_partner_id' => $lockedOrder->assigned_delivery_partner_id,
+                'attempt_number' => 1,
+                'event_type' => 'dispatched',
+                'notes' => 'Stock deducted once at dispatch; out for delivery.',
+                'actor_user_id' => $actor->id,
+            ]);
+
+            return $lockedOrder->fresh();
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'orders.dispatched',
+            subject: $updated,
+            targetLabel: $updated->order_code,
+            newState: [
+                'order_status' => $updated->order_status->value,
+                'delivery_status' => $updated->delivery_status->value,
+                'reservation_status' => $updated->reservation_status->value,
+            ],
+        );
+
+        return $updated;
+    }
+
+    public function markDelivered(User $actor, Order $order, ?string $notes = null): Order
+    {
+        $this->authorizeDeliveryExecution($actor, $order);
+
+        $updated = DB::transaction(function () use ($actor, $order, $notes): Order {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->delivery_status !== OrderDeliveryStatus::OutForDelivery) {
+                throw ValidationException::withMessages([
+                    'order' => 'Order must be out_for_delivery to mark as delivered.',
+                ]);
+            }
+
+            $now = now();
+            $prevOrderStatus = $lockedOrder->order_status->value;
+            $lockedOrder->update([
+                'delivery_status' => OrderDeliveryStatus::Delivered,
+                'order_status' => OrderStatus::Completed,
+                'delivered_at' => $now,
+                'completed_at' => $now,
+                'updated_by' => $actor->id,
+            ]);
+
+            $this->lifecycle->recordTransition($lockedOrder, 'delivery', OrderDeliveryStatus::OutForDelivery->value, OrderDeliveryStatus::Delivered->value, $actor, $notes ?? 'Delivered');
+            $this->lifecycle->recordTransition($lockedOrder, 'order', $prevOrderStatus, OrderStatus::Completed->value, $actor, $notes ?? 'Delivered');
+
+            $attempt = $this->nextAttemptNumber($lockedOrder->id, current: true);
+            OrderDeliveryHistory::query()->create([
+                'order_id' => $lockedOrder->id,
+                'delivery_partner_id' => $lockedOrder->assigned_delivery_partner_id,
+                'attempt_number' => $attempt,
+                'event_type' => 'delivered',
+                'notes' => $notes,
+                'actor_user_id' => $actor->id,
+            ]);
+
+            return $lockedOrder->fresh();
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'orders.delivered',
+            subject: $updated,
+            targetLabel: $updated->order_code,
+            newState: [
+                'order_status' => $updated->order_status->value,
+                'delivery_status' => $updated->delivery_status->value,
+            ],
+            reason: $notes,
+        );
+
+        return $updated;
+    }
+
+    public function markDeliveryFailed(
+        User $actor,
+        Order $order,
+        DeliveryFailureReason $failureReason,
+        ?string $notes = null,
+    ): Order {
+        $this->authorizeDeliveryExecution($actor, $order);
+
+        $updated = DB::transaction(function () use ($actor, $order, $failureReason, $notes): Order {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->delivery_status !== OrderDeliveryStatus::OutForDelivery) {
+                throw ValidationException::withMessages([
+                    'order' => 'Only out_for_delivery orders can be marked delivery_failed.',
+                ]);
+            }
+
+            $lockedOrder->update([
+                'delivery_status' => OrderDeliveryStatus::DeliveryFailed,
+                'updated_by' => $actor->id,
+            ]);
+
+            $this->lifecycle->recordTransition(
+                $lockedOrder,
+                'delivery',
+                OrderDeliveryStatus::OutForDelivery->value,
+                OrderDeliveryStatus::DeliveryFailed->value,
+                $actor,
+                $failureReason->label(),
+            );
+
+            $attempt = $this->nextAttemptNumber($lockedOrder->id, current: true);
+            OrderDeliveryHistory::query()->create([
+                'order_id' => $lockedOrder->id,
+                'delivery_partner_id' => $lockedOrder->assigned_delivery_partner_id,
+                'attempt_number' => $attempt,
+                'event_type' => 'delivery_failed',
+                'failure_reason' => $failureReason,
+                'notes' => $notes,
+                'actor_user_id' => $actor->id,
+            ]);
+
+            return $lockedOrder->fresh();
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'orders.delivery_failed',
+            subject: $updated,
+            targetLabel: $updated->order_code,
+            newState: ['delivery_status' => $updated->delivery_status->value, 'failure_reason' => $failureReason->value],
+            reason: $notes,
+        );
+
+        return $updated;
+    }
+
+    public function reattemptDelivery(User $actor, Order $order, ?string $notes = null): Order
+    {
+        $this->authorizeDeliveryExecution($actor, $order);
+
+        $updated = DB::transaction(function () use ($actor, $order, $notes): Order {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->delivery_status !== OrderDeliveryStatus::DeliveryFailed) {
+                throw ValidationException::withMessages([
+                    'order' => 'Only delivery_failed orders can be reattempted.',
+                ]);
+            }
+
+            $lockedOrder->update([
+                'delivery_status' => OrderDeliveryStatus::OutForDelivery,
+                'updated_by' => $actor->id,
+            ]);
+
+            $this->lifecycle->recordTransition(
+                $lockedOrder,
+                'delivery',
+                OrderDeliveryStatus::DeliveryFailed->value,
+                OrderDeliveryStatus::OutForDelivery->value,
+                $actor,
+                $notes ?? 'Delivery reattempt started',
+            );
+
+            $attempt = $this->nextAttemptNumber($lockedOrder->id, current: false);
+            OrderDeliveryHistory::query()->create([
+                'order_id' => $lockedOrder->id,
+                'delivery_partner_id' => $lockedOrder->assigned_delivery_partner_id,
+                'attempt_number' => $attempt,
+                'event_type' => 'reattempt',
+                'notes' => $notes ?? "Delivery reattempt #{$attempt}",
+                'actor_user_id' => $actor->id,
+            ]);
+
+            return $lockedOrder->fresh();
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'orders.delivery_reattempted',
+            subject: $updated,
+            targetLabel: $updated->order_code,
+            newState: ['delivery_status' => $updated->delivery_status->value],
+            reason: $notes,
+        );
+
+        return $updated;
+    }
+
+    public function initiateReturnToStore(User $actor, Order $order, ?string $notes = null): OrderReturn
+    {
+        if (! Gate::forUser($actor)->allows('actAsAssignedPartner', $order) && ! Gate::forUser($actor)->allows('manageReturns', $order)) {
+            Gate::forUser($actor)->authorize('assignDelivery', $order);
+        }
+
+        $result = DB::transaction(function () use ($actor, $order, $notes): array {
+            $lockedOrder = Order::query()->whereKey($order->id)->with('items')->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->delivery_status !== OrderDeliveryStatus::DeliveryFailed) {
+                throw ValidationException::withMessages([
+                    'order' => 'Return to store can only be initiated after a failed delivery.',
+                ]);
+            }
+
+            $existingReturn = OrderReturn::query()->where('order_id', $lockedOrder->id)->lockForUpdate()->first();
+            if ($existingReturn !== null) {
+                return ['return' => $existingReturn, 'order' => $lockedOrder, 'refund_pct' => 0, 'failure_reason' => null, 'created' => false];
+            }
+
+            $returnCode = $this->sequences->nextCode('order_return_code', 'NB-RET-', 5);
+            $orderReturn = OrderReturn::query()->create([
+                'return_code' => $returnCode,
+                'order_id' => $lockedOrder->id,
+                'local_store_id' => $lockedOrder->assigned_store_id,
+                'status' => OrderReturnStatus::PendingReceipt,
+                'initiated_by' => $actor->id,
+                'initiated_at' => now(),
+                'notes' => $notes,
+            ]);
+
+            foreach ($lockedOrder->items as $item) {
+                OrderReturnItem::query()->create([
+                    'order_return_id' => $orderReturn->id,
+                    'order_id' => $lockedOrder->id,
+                    'order_item_id' => $item->id,
+                    'dispatched_quantity' => $item->quantity,
+                    'cumulative_received_quantity' => '0.000',
+                    'cumulative_sellable_quantity' => '0.000',
+                    'cumulative_damaged_quantity' => '0.000',
+                ]);
+            }
+
+            $prevOrderStatus = $lockedOrder->order_status->value;
+            $lockedOrder->update([
+                'delivery_status' => OrderDeliveryStatus::ReturnToStore,
+                'order_status' => OrderStatus::ReturnPending,
+                'updated_by' => $actor->id,
+            ]);
+
+            $this->lifecycle->recordTransition($lockedOrder, 'delivery', OrderDeliveryStatus::DeliveryFailed->value, OrderDeliveryStatus::ReturnToStore->value, $actor, $notes ?? 'Returning to store');
+            $this->lifecycle->recordTransition($lockedOrder, 'order', $prevOrderStatus, OrderStatus::ReturnPending->value, $actor, $notes ?? 'Return to store initiated');
+
+            $attempt = $this->nextAttemptNumber($lockedOrder->id, current: true);
+            OrderDeliveryHistory::query()->create([
+                'order_id' => $lockedOrder->id,
+                'delivery_partner_id' => $lockedOrder->assigned_delivery_partner_id,
+                'attempt_number' => $attempt,
+                'event_type' => 'return_to_store',
+                'notes' => $notes,
+                'actor_user_id' => $actor->id,
+            ]);
+
+            $latestFailure = OrderDeliveryHistory::query()
+                ->where('order_id', $lockedOrder->id)
+                ->where('event_type', 'delivery_failed')
+                ->whereNotNull('failure_reason')
+                ->orderByDesc('id')
+                ->first();
+
+            $pct = $latestFailure?->failure_reason !== null
+                ? $this->refundPolicyService->percentageForFailureReason($latestFailure->failure_reason)
+                : 0;
+
+            return [
+                'return' => $orderReturn->fresh('items'),
+                'order' => $lockedOrder->fresh(),
+                'refund_pct' => $pct,
+                'failure_reason' => $latestFailure?->failure_reason,
+                'created' => true,
+            ];
+        }, 5);
+
+        if ($result['created']) {
+            $paidPayment = OrderPayment::query()
+                ->where('order_id', $result['order']->id)
+                ->where('captured_amount_paise', '>', 0)
+                ->where('status', 'paid')
+                ->orderByDesc('id')
+                ->first();
+
+            if ($paidPayment !== null) {
+                $order = $result['order'];
+                $productNetSubtotalPaise = max(0, (int) $order->subtotal_paise - (int) $order->discount_paise);
+                $refundableDeliveryChargePaise = intdiv(((int) $order->delivery_charge_paise * $result['refund_pct']) + 50, 100);
+                $eligibleRefundPaise = $productNetSubtotalPaise + $refundableDeliveryChargePaise;
+
+                $alreadyCommittedPaise = (int) OrderRefund::query()
+                    ->where('order_payment_id', $paidPayment->id)
+                    ->whereIn('status', [
+                        OrderRefundStatus::Pending->value,
+                        OrderRefundStatus::Approved->value,
+                        OrderRefundStatus::Processing->value,
+                        OrderRefundStatus::ReconciliationRequired->value,
+                        OrderRefundStatus::Processed->value,
+                    ])
+                    ->sum('amount_paise');
+
+                $remainingRefundablePaise = max(0, (int) $paidPayment->captured_amount_paise - $alreadyCommittedPaise);
+                $refundAmount = min($eligibleRefundPaise, $remainingRefundablePaise);
+
+                if ($refundAmount > 0) {
+                    $reasonLabel = $result['failure_reason']?->label() ?? 'Delivery failure';
+                    $this->refundService->requestRefund(
+                        actor: $actor,
+                        order: $order,
+                        amountPaise: $refundAmount,
+                        reason: "Return-to-store refund (100% product + {$result['refund_pct']}% delivery charge) for {$reasonLabel}",
+                        triggerType: 'delivery_failure',
+                        idempotencyKey: 'delivery-fail-refund-'.$order->id,
+                        enforcePermission: false,
+                    );
+                }
+            }
+        }
+
+        if ($result['created']) {
+            $this->auditLogger->log(
+                action: 'orders.return_initiated',
+                subject: $result['return'],
+                targetLabel: "{$result['order']->order_code} / {$result['return']->return_code}",
+                newState: [
+                    'order_status' => OrderStatus::ReturnPending->value,
+                    'delivery_status' => OrderDeliveryStatus::ReturnToStore->value,
+                ],
+                reason: $notes,
+            );
+        }
+
+        return $result['return'];
+    }
+
+    private function authorizeDeliveryExecution(User $actor, Order $order): void
+    {
+        if (Gate::forUser($actor)->allows('actAsAssignedPartner', $order)) {
+            return;
+        }
+
+        Gate::forUser($actor)->authorize('update', $order);
+    }
+
+    private function nextAttemptNumber(int $orderId, bool $current): int
+    {
+        $max = (int) OrderDeliveryHistory::query()
+            ->where('order_id', $orderId)
+            ->max('attempt_number');
+
+        if ($max <= 0) {
+            return 1;
+        }
+
+        return $current ? $max : $max + 1;
+    }
+}

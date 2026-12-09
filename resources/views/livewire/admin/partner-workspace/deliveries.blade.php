@@ -1,23 +1,39 @@
-<div class="space-y-5 max-w-4xl mx-auto">
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-            <h1 class="font-headline-lg text-primary">Assigned Deliveries</h1>
-            @if ($partner)
-                <p class="text-body-sm text-on-surface-variant">{{ $partner->user->name }} • <span class="font-data-mono">{{ $partner->partner_code }}</span></p>
-            @else
-                <p class="text-body-sm text-on-surface-variant">Super Admin View</p>
-            @endif
-        </div>
-        <x-admin.button variant="outline" size="sm" icon="arrow_back" :href="route('admin.partner.dashboard')">Back to Workspace</x-admin.button>
-    </div>
+<div class="space-y-6">
+    <x-admin.page-header
+        title="Assigned Deliveries"
+        subtitle="Orders assigned to your delivery partner profile."
+    />
 
-    <div class="bg-card rounded-card border border-card-border p-8 shadow-card text-center space-y-3">
-        <div class="mx-auto h-12 w-12 rounded-full bg-surface-subtle border border-border-subtle flex items-center justify-center text-outline">
-            <span class="material-symbols-outlined text-2xl">local_shipping</span>
-        </div>
-        <h2 class="font-title-md text-primary">Delivery Execution Arrives in Phase 7+</h2>
-        <p class="text-body-sm text-on-surface-variant max-w-lg mx-auto">
-            Your partner profile, availability, store linkage, and service-area eligibility are ready. Active order assignments and live delivery execution will appear here once Phase 7+ order dispatch is enabled.
-        </p>
-    </div>
+    <x-admin.card :padding="false">
+        @if ($orders->isEmpty())
+            <x-admin.empty-state icon="local_shipping" title="No assigned deliveries" description="You have no assigned orders right now." />
+        @else
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-[var(--nb-border)] text-sm">
+                    <thead class="bg-[var(--nb-surface-muted)] text-left text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">
+                        <tr>
+                            <th class="px-4 py-3">Order</th>
+                            <th class="px-4 py-3">Store</th>
+                            <th class="px-4 py-3">Area</th>
+                            <th class="px-4 py-3">Delivery Status</th>
+                            <th class="px-4 py-3 text-right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[var(--nb-border)]">
+                        @foreach ($orders as $order)
+                            <tr>
+                                <td class="px-4 py-3 font-medium text-[var(--nb-text-primary)]">{{ $order->order_code }}</td>
+                                <td class="px-4 py-3 text-[var(--nb-text-secondary)]">{{ $order->assignedStore?->name }}</td>
+                                <td class="px-4 py-3 text-[var(--nb-text-secondary)]">{{ $order->serviceArea?->area?->name }}</td>
+                                <td class="px-4 py-3"><x-admin.badge :variant="$order->delivery_status->badgeColor()">{{ $order->delivery_status->label() }}</x-admin.badge></td>
+                                <td class="px-4 py-3 text-right">
+                                    <x-admin.button href="{{ route('admin.partner.deliveries.show', $order->id) }}" variant="secondary" size="sm">Open</x-admin.button>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+    </x-admin.card>
 </div>

@@ -6,7 +6,10 @@ use App\Enums\InventoryMovementType;
 use App\Enums\InventoryReservationStatus;
 use App\Models\InventoryMovement;
 use App\Models\InventoryReservation;
+use App\Models\InventoryReservationEvent;
 use App\Models\LocalStore;
+use App\Models\Order;
+use App\Models\OrderReturn;
 use App\Models\Product;
 use App\Models\StoreInventory;
 use App\Models\User;
@@ -488,5 +491,294 @@ class InventoryService
             ->where('product_id', $product->id)
             ->lockForUpdate()
             ->firstOrFail();
+    }
+
+    /**
+     * Atomically reserve all order items at the assigned store.
+     * On shortage, rolls back all reservations and logs reservation_failed events.
+     *
+     * @return array{success: bool, shortages: array<int, array<string, mixed>>}
+     */
+    public function reserveForOrder(User $actor, Order $order, LocalStore $store, string $reason = 'Order confirmed'): array
+    {
+        $items = $order->items()->with('product')->orderBy('product_id')->get();
+        $shortages = [];
+
+        $succeeded = DB::transaction(function () use ($actor, $order, $store, $items, $reason, &$shortages): bool {
+            $existingActive = InventoryReservation::query()
+                ->where('reference_type', Order::class)
+                ->where('reference_id', $order->id)
+                ->where('status', InventoryReservationStatus::Active)
+                ->lockForUpdate()
+                ->count();
+
+            if ($existingActive > 0) {
+                return true;
+            }
+
+            $lockedInventories = [];
+            $itemMilliMap = [];
+
+            foreach ($items as $item) {
+                $product = $item->product;
+                $inv = $this->lockOrCreateInventory($actor, $store, $product);
+                $needMilli = QuantityScale::parseToMilli((string) $item->quantity, $product->unit_of_measure, 'quantity');
+                $onHandMilli = QuantityScale::fromDb($inv->quantity_on_hand);
+                $reservedMilli = QuantityScale::fromDb($inv->reserved_quantity);
+                $availableMilli = $onHandMilli - $reservedMilli;
+
+                $lockedInventories[$product->id] = $inv;
+                $itemMilliMap[$product->id] = $needMilli;
+
+                if (! $inv->is_active || $availableMilli < $needMilli) {
+                    $shortages[] = [
+                        'product_id' => $product->id,
+                        'product_name' => $product->name,
+                        'requested_milli' => $needMilli,
+                        'available_milli' => max(0, $availableMilli),
+                    ];
+                }
+            }
+
+            if ($shortages !== []) {
+                return false;
+            }
+
+            foreach ($items as $item) {
+                $product = $item->product;
+                $inv = $lockedInventories[$product->id];
+                $needMilli = $itemMilliMap[$product->id];
+                $newReservedMilli = QuantityScale::fromDb($inv->reserved_quantity) + $needMilli;
+                $qtyStr = QuantityScale::toDbString($needMilli);
+
+                $inv->update([
+                    'reserved_quantity' => QuantityScale::toDbString($newReservedMilli),
+                    'updated_by' => $actor->id,
+                ]);
+
+                $reservation = InventoryReservation::query()->create([
+                    'store_inventory_id' => $inv->id,
+                    'local_store_id' => $store->id,
+                    'product_id' => $product->id,
+                    'quantity' => $qtyStr,
+                    'status' => InventoryReservationStatus::Active,
+                    'reference_type' => Order::class,
+                    'reference_id' => $order->id,
+                    'reason' => $reason,
+                    'reserved_by' => $actor->id,
+                ]);
+
+                InventoryReservationEvent::query()->create([
+                    'order_id' => $order->id,
+                    'inventory_reservation_id' => $reservation->id,
+                    'local_store_id' => $store->id,
+                    'product_id' => $product->id,
+                    'event_type' => 'reserved',
+                    'quantity' => $qtyStr,
+                    'reason' => $reason,
+                    'actor_user_id' => $actor->id,
+                ]);
+            }
+
+            return true;
+        }, 5);
+
+        if (! $succeeded) {
+            foreach ($shortages as $shortage) {
+                InventoryReservationEvent::query()->create([
+                    'order_id' => $order->id,
+                    'inventory_reservation_id' => null,
+                    'local_store_id' => $store->id,
+                    'product_id' => $shortage['product_id'],
+                    'event_type' => 'reservation_failed',
+                    'quantity' => QuantityScale::toDbString($shortage['requested_milli']),
+                    'reason' => 'Insufficient available stock (available: '.QuantityScale::toDbString($shortage['available_milli']).').',
+                    'actor_user_id' => $actor->id,
+                ]);
+            }
+        }
+
+        return [
+            'success' => $succeeded,
+            'shortages' => $shortages,
+        ];
+    }
+
+    public function releaseOrderReservations(User $actor, Order $order, string $reason): int
+    {
+        return DB::transaction(function () use ($actor, $order, $reason): int {
+            $reservations = InventoryReservation::query()
+                ->where('reference_type', Order::class)
+                ->where('reference_id', $order->id)
+                ->where('status', InventoryReservationStatus::Active)
+                ->orderBy('local_store_id')
+                ->orderBy('product_id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($reservations->isEmpty()) {
+                return 0;
+            }
+
+            $releasedCount = 0;
+
+            foreach ($reservations as $reservation) {
+                $inv = StoreInventory::query()
+                    ->whereKey($reservation->store_inventory_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $qtyMilli = QuantityScale::fromDb($reservation->quantity);
+                $reservedMilli = QuantityScale::fromDb($inv->reserved_quantity);
+                $afterReservedMilli = max(0, $reservedMilli - $qtyMilli);
+
+                $inv->update([
+                    'reserved_quantity' => QuantityScale::toDbString($afterReservedMilli),
+                    'updated_by' => $actor->id,
+                ]);
+
+                $reservation->update([
+                    'status' => InventoryReservationStatus::Released,
+                    'released_by' => $actor->id,
+                    'released_at' => now(),
+                    'release_reason' => $reason,
+                ]);
+
+                InventoryReservationEvent::query()->create([
+                    'order_id' => $order->id,
+                    'inventory_reservation_id' => $reservation->id,
+                    'local_store_id' => $reservation->local_store_id,
+                    'product_id' => $reservation->product_id,
+                    'event_type' => 'released',
+                    'quantity' => $reservation->quantity,
+                    'reason' => $reason,
+                    'actor_user_id' => $actor->id,
+                ]);
+
+                $releasedCount++;
+            }
+
+            return $releasedCount;
+        }, 5);
+    }
+
+    public function consumeAndDeductForOrder(User $actor, Order $order): void
+    {
+        DB::transaction(function () use ($actor, $order): void {
+            $reservations = InventoryReservation::query()
+                ->where('reference_type', Order::class)
+                ->where('reference_id', $order->id)
+                ->where('status', InventoryReservationStatus::Active)
+                ->orderBy('local_store_id')
+                ->orderBy('product_id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($reservations->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'order' => 'Cannot dispatch order without active inventory reservations.',
+                ]);
+            }
+
+            foreach ($reservations as $reservation) {
+                $inv = StoreInventory::query()
+                    ->whereKey($reservation->store_inventory_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $qtyMilli = QuantityScale::fromDb($reservation->quantity);
+                $beforeOnHandMilli = QuantityScale::fromDb($inv->quantity_on_hand);
+                $beforeReservedMilli = QuantityScale::fromDb($inv->reserved_quantity);
+
+                if ($beforeOnHandMilli < $qtyMilli || $beforeReservedMilli < $qtyMilli) {
+                    throw ValidationException::withMessages([
+                        'order' => 'Store inventory or reservation balance is insufficient to dispatch.',
+                    ]);
+                }
+
+                $afterOnHandStr = QuantityScale::toDbString($beforeOnHandMilli - $qtyMilli);
+                $afterReservedStr = QuantityScale::toDbString($beforeReservedMilli - $qtyMilli);
+
+                $inv->update([
+                    'quantity_on_hand' => $afterOnHandStr,
+                    'reserved_quantity' => $afterReservedStr,
+                    'updated_by' => $actor->id,
+                ]);
+
+                $reservation->update([
+                    'status' => InventoryReservationStatus::Consumed,
+                    'consumed_at' => now(),
+                ]);
+
+                InventoryMovement::query()->create([
+                    'store_inventory_id' => $inv->id,
+                    'local_store_id' => $inv->local_store_id,
+                    'product_id' => $inv->product_id,
+                    'movement_type' => InventoryMovementType::OrderDeduction->value,
+                    'quantity_delta' => QuantityScale::toDbString(-$qtyMilli),
+                    'balance_before' => QuantityScale::toDbString($beforeOnHandMilli),
+                    'balance_after' => $afterOnHandStr,
+                    'reference_type' => Order::class,
+                    'reference_id' => $order->id,
+                    'reason' => "Dispatched order {$order->order_code}",
+                    'created_by' => $actor->id,
+                    'created_at' => now(),
+                ]);
+
+                InventoryReservationEvent::query()->create([
+                    'order_id' => $order->id,
+                    'inventory_reservation_id' => $reservation->id,
+                    'local_store_id' => $reservation->local_store_id,
+                    'product_id' => $reservation->product_id,
+                    'event_type' => 'consumed',
+                    'quantity' => $reservation->quantity,
+                    'reason' => "Dispatched order {$order->order_code}",
+                    'actor_user_id' => $actor->id,
+                ]);
+            }
+        }, 5);
+    }
+
+    public function restockReturnedOrderItem(
+        User $actor,
+        LocalStore $store,
+        Product $product,
+        OrderReturn $orderReturn,
+        int $sellableMilli,
+        ?string $notes = null,
+    ): InventoryMovement {
+        if ($sellableMilli <= 0) {
+            throw ValidationException::withMessages([
+                'sellable_quantity' => 'Sellable restock quantity must be greater than zero.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($actor, $store, $product, $orderReturn, $sellableMilli, $notes): InventoryMovement {
+            $inv = $this->lockOrCreateInventory($actor, $store, $product);
+            $beforeMilli = QuantityScale::fromDb($inv->quantity_on_hand);
+            $afterMilli = $beforeMilli + $sellableMilli;
+            $afterStr = QuantityScale::toDbString($afterMilli);
+
+            $inv->update([
+                'quantity_on_hand' => $afterStr,
+                'last_movement_at' => now(),
+                'updated_by' => $actor->id,
+            ]);
+
+            return InventoryMovement::query()->create([
+                'store_inventory_id' => $inv->id,
+                'local_store_id' => $store->id,
+                'product_id' => $product->id,
+                'movement_type' => InventoryMovementType::OrderRestock->value,
+                'quantity_delta' => QuantityScale::toDbString($sellableMilli),
+                'balance_before' => QuantityScale::toDbString($beforeMilli),
+                'balance_after' => $afterStr,
+                'reference_type' => OrderReturn::class,
+                'reference_id' => $orderReturn->id,
+                'reason' => $notes !== null && trim($notes) !== '' ? trim($notes) : "Sellable return restock ({$orderReturn->return_code})",
+                'created_by' => $actor->id,
+                'created_at' => now(),
+            ]);
+        }, 5);
     }
 }

@@ -10,6 +10,7 @@ use App\Livewire\Admin\Customers\Form as CustomerForm;
 use App\Livewire\Admin\Customers\Index as CustomersIndex;
 use App\Livewire\Admin\Customers\Show as CustomerShow;
 use App\Livewire\Admin\Dashboard;
+use App\Livewire\Admin\Deliveries\Index as DeliveriesIndex;
 use App\Livewire\Admin\DeliveryPartners\Form as DeliveryPartnerForm;
 use App\Livewire\Admin\DeliveryPartners\Index as DeliveryPartnersIndex;
 use App\Livewire\Admin\DeliveryPartners\Show as DeliveryPartnerShow;
@@ -25,15 +26,20 @@ use App\Livewire\Admin\LocalStores\Orders as LocalStoreOrders;
 use App\Livewire\Admin\LocalStores\Partners as LocalStorePartners;
 use App\Livewire\Admin\LocalStores\Show as LocalStoreShow;
 use App\Livewire\Admin\LocalStores\Staff as LocalStoreStaff;
+use App\Livewire\Admin\Orders\Create as OrdersCreate;
+use App\Livewire\Admin\Orders\Index as OrdersIndex;
+use App\Livewire\Admin\Orders\Show as OrdersShow;
 use App\Livewire\Admin\PartnerWorkspace\Dashboard as PartnerWorkspaceDashboard;
 use App\Livewire\Admin\PartnerWorkspace\Deliveries as PartnerWorkspaceDeliveries;
 use App\Livewire\Admin\PartnerWorkspace\DeliveryShow as PartnerWorkspaceDeliveryShow;
 use App\Livewire\Admin\PartnerWorkspace\History as PartnerWorkspaceHistory;
 use App\Livewire\Admin\PartnerWorkspace\Profile as PartnerWorkspaceProfile;
+use App\Livewire\Admin\Payments\Index as PaymentsIndex;
 use App\Livewire\Admin\Products\Form as ProductForm;
 use App\Livewire\Admin\Products\Index as ProductsIndex;
 use App\Livewire\Admin\Products\Show as ProductShow;
 use App\Livewire\Admin\Profile;
+use App\Livewire\Admin\Refunds\Index as RefundsIndex;
 use App\Livewire\Admin\Roles\Index as RolesIndex;
 use App\Livewire\Admin\Roles\Matrix as RolesMatrix;
 use App\Livewire\Admin\Roles\Show as RolesShow;
@@ -41,6 +47,7 @@ use App\Livewire\Admin\ServiceAreas\AreasIndex as ServiceAreasAreasIndex;
 use App\Livewire\Admin\ServiceAreas\CitiesIndex as ServiceAreasCitiesIndex;
 use App\Livewire\Admin\ServiceAreas\Index as ServiceAreasIndex;
 use App\Livewire\Admin\ServiceAreas\PincodeTester as ServiceAreasPincodeTester;
+use App\Livewire\Admin\Settings\DeliveryRefundPolicies;
 use App\Livewire\Admin\Staff\Form as StaffForm;
 use App\Livewire\Admin\Staff\Index as StaffIndex;
 use App\Livewire\Admin\Staff\Show as StaffShow;
@@ -184,4 +191,30 @@ Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.v
                     ->name('transfers.create');
                 Route::livewire('/transfers/{transfer}', InventoryTransferShow::class)->name('transfers.show');
             });
+
+        Route::middleware('permission:orders.view')
+            ->prefix('orders')
+            ->name('orders.')
+            ->group(function (): void {
+                Route::livewire('/', OrdersIndex::class)->name('index');
+                Route::livewire('/create', OrdersCreate::class)
+                    ->middleware('permission:orders.create')
+                    ->name('create');
+                Route::livewire('/refund-policies', DeliveryRefundPolicies::class)
+                    ->middleware('permission:orders.manage-refund-policy')
+                    ->name('refund-policies');
+                Route::livewire('/{order}', OrdersShow::class)->name('show');
+            });
+
+        Route::livewire('/deliveries', DeliveriesIndex::class)
+            ->middleware('permission:deliveries.view')
+            ->name('deliveries.index');
+
+        Route::livewire('/payments', PaymentsIndex::class)
+            ->middleware('permission:payments.view')
+            ->name('payments.index');
+
+        Route::livewire('/refunds', RefundsIndex::class)
+            ->middleware('permission:refunds.view')
+            ->name('refunds.index');
     });

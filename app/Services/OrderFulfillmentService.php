@@ -1,0 +1,316 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\OrderDeliveryStatus;
+use App\Enums\OrderPaymentStatus;
+use App\Enums\OrderReservationStatus;
+use App\Enums\OrderStatus;
+use App\Models\LocalStore;
+use App\Models\Order;
+use App\Models\OrderAssignmentHistory;
+use App\Models\OrderPayment;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
+
+class OrderFulfillmentService
+{
+    public function __construct(
+        private readonly InventoryService $inventoryService,
+        private readonly AssignmentEligibilityService $eligibility,
+        private readonly OrderLifecycleService $lifecycle,
+        private readonly OrderRefundService $refundService,
+        private readonly AuditLogger $auditLogger,
+    ) {}
+
+    public function assignStore(User $actor, Order $order, ?LocalStore $store = null, string $reason = 'Store assigned'): Order
+    {
+        Gate::forUser($actor)->authorize('assignDelivery', $order);
+
+        $targetStore = $store;
+        $mode = 'manual';
+
+        if ($targetStore === null) {
+            $targetStore = $this->eligibility->eligibleStoresForAutoAssign($order->serviceArea)->first();
+            $mode = 'automatic';
+            if ($targetStore === null) {
+                throw ValidationException::withMessages([
+                    'assigned_store_id' => 'No eligible active store with auto-assign enabled covers this service area.',
+                ]);
+            }
+        } else {
+            if (! $targetStore->is_active) {
+                throw ValidationException::withMessages([
+                    'assigned_store_id' => 'Selected local store is inactive.',
+                ]);
+            }
+            if (! $targetStore->serviceAreas()->where('service_areas.id', $order->service_area_id)->exists()) {
+                throw ValidationException::withMessages([
+                    'assigned_store_id' => 'Selected local store does not cover the order service area.',
+                ]);
+            }
+        }
+
+        $updated = DB::transaction(function () use ($actor, $order, $targetStore, $mode, $reason): Order {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if (! in_array($lockedOrder->order_status, [OrderStatus::PendingPayment, OrderStatus::Placed, OrderStatus::Confirmed], true)) {
+                throw ValidationException::withMessages([
+                    'assigned_store_id' => 'Store reassignment is not allowed once packing has started.',
+                ]);
+            }
+
+            $previousStoreId = $lockedOrder->assigned_store_id;
+            if ($previousStoreId === $targetStore->id) {
+                return $lockedOrder;
+            }
+
+            if ($lockedOrder->order_status === OrderStatus::Confirmed) {
+                $this->inventoryService->releaseOrderReservations($actor, $lockedOrder, 'Store reassigned');
+                $res = $this->inventoryService->reserveForOrder($actor, $lockedOrder, $targetStore, 'Reserved at reassigned store');
+                if (! $res['success']) {
+                    throw ValidationException::withMessages([
+                        'assigned_store_id' => 'Target store has insufficient available stock for one or more order items.',
+                    ]);
+                }
+            }
+
+            $prevDeliveryStatus = $lockedOrder->delivery_status->value;
+            $nextDeliveryStatus = $lockedOrder->delivery_status === OrderDeliveryStatus::Unassigned
+                ? OrderDeliveryStatus::StoreAssigned
+                : $lockedOrder->delivery_status;
+
+            $lockedOrder->update([
+                'assigned_store_id' => $targetStore->id,
+                'store_assignment_mode' => $mode,
+                'delivery_status' => $nextDeliveryStatus,
+                'updated_by' => $actor->id,
+            ]);
+
+            if ($lockedOrder->order_status === OrderStatus::Confirmed) {
+                $this->lifecycle->syncReservationStatus($lockedOrder, $actor, 'Reassigned store reservation');
+            }
+
+            if ($prevDeliveryStatus !== $nextDeliveryStatus->value) {
+                $this->lifecycle->recordTransition($lockedOrder, 'delivery', $prevDeliveryStatus, $nextDeliveryStatus->value, $actor, $reason);
+            }
+
+            OrderAssignmentHistory::query()->create([
+                'order_id' => $lockedOrder->id,
+                'assignment_type' => 'store',
+                'previous_store_id' => $previousStoreId,
+                'new_store_id' => $targetStore->id,
+                'selection_mode' => $mode,
+                'reason' => $reason,
+                'actor_user_id' => $actor->id,
+            ]);
+
+            return $lockedOrder->fresh(['assignedStore']);
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'orders.store_assigned',
+            subject: $updated,
+            targetLabel: $updated->order_code,
+            newState: ['assigned_store_id' => $updated->assigned_store_id, 'mode' => $mode],
+            reason: $reason,
+        );
+
+        return $updated;
+    }
+
+    public function confirmOrder(User $actor, Order $order): Order
+    {
+        Gate::forUser($actor)->authorize('update', $order);
+
+        $updated = DB::transaction(function () use ($actor, $order): Order {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->payment_status !== OrderPaymentStatus::Paid) {
+                throw ValidationException::withMessages([
+                    'order' => 'Order can only be confirmed after exact payment is captured.',
+                ]);
+            }
+
+            if ($lockedOrder->order_status !== OrderStatus::Placed) {
+                throw ValidationException::withMessages([
+                    'order' => 'Only placed orders can be confirmed.',
+                ]);
+            }
+
+            if ($lockedOrder->assigned_store_id === null) {
+                throw ValidationException::withMessages([
+                    'assigned_store_id' => 'Assign a local store before confirming the order.',
+                ]);
+            }
+
+            $res = $this->inventoryService->reserveForOrder($actor, $lockedOrder, $lockedOrder->assignedStore, "Order {$lockedOrder->order_code} confirmed");
+            if (! $res['success']) {
+                throw ValidationException::withMessages([
+                    'order' => 'Insufficient available stock at the assigned store.',
+                ]);
+            }
+
+            $lockedOrder->update([
+                'order_status' => OrderStatus::Confirmed,
+                'confirmed_at' => now(),
+                'updated_by' => $actor->id,
+            ]);
+
+            $this->lifecycle->recordTransition($lockedOrder, 'order', OrderStatus::Placed->value, OrderStatus::Confirmed->value, $actor, 'Order confirmed');
+            $this->lifecycle->syncReservationStatus($lockedOrder, $actor, 'Order confirmed');
+
+            return $lockedOrder->fresh();
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'orders.confirmed',
+            subject: $updated,
+            targetLabel: $updated->order_code,
+            newState: ['order_status' => $updated->order_status->value],
+        );
+
+        return $updated;
+    }
+
+    public function startPacking(User $actor, Order $order): Order
+    {
+        Gate::forUser($actor)->authorize('update', $order);
+
+        $updated = DB::transaction(function () use ($actor, $order): Order {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->order_status !== OrderStatus::Confirmed) {
+                throw ValidationException::withMessages(['order' => 'Only confirmed orders can move to packing.']);
+            }
+            if ($lockedOrder->payment_status !== OrderPaymentStatus::Paid) {
+                throw ValidationException::withMessages(['order' => 'Order payment must be paid before packing.']);
+            }
+            if ($lockedOrder->reservation_status !== OrderReservationStatus::Reserved) {
+                throw ValidationException::withMessages(['order' => 'Order inventory must be reserved before packing.']);
+            }
+
+            $lockedOrder->update([
+                'order_status' => OrderStatus::Packing,
+                'packed_at' => now(),
+                'updated_by' => $actor->id,
+            ]);
+
+            $this->lifecycle->recordTransition($lockedOrder, 'order', OrderStatus::Confirmed->value, OrderStatus::Packing->value, $actor, 'Packing started');
+
+            return $lockedOrder->fresh();
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'orders.packing_started',
+            subject: $updated,
+            targetLabel: $updated->order_code,
+            newState: ['order_status' => $updated->order_status->value],
+        );
+
+        return $updated;
+    }
+
+    public function markReadyForDispatch(User $actor, Order $order): Order
+    {
+        Gate::forUser($actor)->authorize('update', $order);
+
+        $updated = DB::transaction(function () use ($actor, $order): Order {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->order_status !== OrderStatus::Packing) {
+                throw ValidationException::withMessages(['order' => 'Only packing orders can move to ready_for_dispatch.']);
+            }
+
+            $lockedOrder->update([
+                'order_status' => OrderStatus::ReadyForDispatch,
+                'ready_for_dispatch_at' => now(),
+                'updated_by' => $actor->id,
+            ]);
+
+            $this->lifecycle->recordTransition($lockedOrder, 'order', OrderStatus::Packing->value, OrderStatus::ReadyForDispatch->value, $actor, 'Ready for dispatch');
+
+            return $lockedOrder->fresh();
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'orders.ready_for_dispatch',
+            subject: $updated,
+            targetLabel: $updated->order_code,
+            newState: ['order_status' => $updated->order_status->value],
+        );
+
+        return $updated;
+    }
+
+    public function cancelOrder(User $actor, Order $order, string $reason): Order
+    {
+        Gate::forUser($actor)->authorize('cancel', $order);
+
+        $cleanReason = trim($reason);
+        if ($cleanReason === '') {
+            throw ValidationException::withMessages(['reason' => 'Cancellation reason is required.']);
+        }
+
+        $result = DB::transaction(function () use ($actor, $order, $cleanReason): array {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if (! $lockedOrder->isCancellable()) {
+                throw ValidationException::withMessages([
+                    'order' => 'Order cannot be cancelled after dispatch or in its current state.',
+                ]);
+            }
+
+            $prevOrderStatus = $lockedOrder->order_status->value;
+            $prevDeliveryStatus = $lockedOrder->delivery_status->value;
+
+            $this->inventoryService->releaseOrderReservations($actor, $lockedOrder, "Order cancelled: {$cleanReason}");
+
+            $lockedOrder->update([
+                'order_status' => OrderStatus::Cancelled,
+                'delivery_status' => OrderDeliveryStatus::Cancelled,
+                'cancelled_at' => now(),
+                'cancelled_by' => $actor->id,
+                'cancellation_reason' => $cleanReason,
+                'updated_by' => $actor->id,
+            ]);
+
+            $this->lifecycle->recordTransition($lockedOrder, 'order', $prevOrderStatus, OrderStatus::Cancelled->value, $actor, $cleanReason);
+            $this->lifecycle->recordTransition($lockedOrder, 'delivery', $prevDeliveryStatus, OrderDeliveryStatus::Cancelled->value, $actor, $cleanReason);
+            $this->lifecycle->syncReservationStatus($lockedOrder, $actor, "Order cancelled: {$cleanReason}");
+
+            $paidPayment = OrderPayment::query()
+                ->where('order_id', $lockedOrder->id)
+                ->where('captured_amount_paise', '>', 0)
+                ->whereIn('status', ['paid', 'reconciliation_required'])
+                ->orderByDesc('id')
+                ->first();
+
+            return ['order' => $lockedOrder->fresh(), 'paid_payment' => $paidPayment];
+        }, 5);
+
+        if ($result['paid_payment'] !== null) {
+            $this->refundService->requestRefund(
+                actor: $actor,
+                order: $result['order'],
+                amountPaise: (int) $result['paid_payment']->captured_amount_paise,
+                reason: "Order cancelled: {$cleanReason}",
+                triggerType: 'cancellation',
+                idempotencyKey: 'cancel-refund-'.$result['order']->id,
+                enforcePermission: false,
+            );
+        }
+
+        $this->auditLogger->log(
+            action: 'orders.cancelled',
+            subject: $result['order'],
+            targetLabel: $result['order']->order_code,
+            newState: ['order_status' => OrderStatus::Cancelled->value],
+            reason: $cleanReason,
+        );
+
+        return $result['order'];
+    }
+}

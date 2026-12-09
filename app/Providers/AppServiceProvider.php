@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Contracts\PaymentGatewayInterface;
 use App\Enums\AdminRole;
 use App\Models\Area;
 use App\Models\Category;
@@ -11,6 +12,7 @@ use App\Models\CustomerProfile;
 use App\Models\DeliveryPartner;
 use App\Models\InventoryTransfer;
 use App\Models\LocalStore;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\ServiceArea;
 use App\Models\StoreInventory;
@@ -23,11 +25,13 @@ use App\Policies\CustomerPolicy;
 use App\Policies\DeliveryPartnerPolicy;
 use App\Policies\InventoryTransferPolicy;
 use App\Policies\LocalStorePolicy;
+use App\Policies\OrderPolicy;
 use App\Policies\ProductPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\ServiceAreaPolicy;
 use App\Policies\StaffPolicy;
 use App\Policies\StoreInventoryPolicy;
+use App\Services\SandboxPaymentGateway;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Spatie\Permission\Models\Role;
@@ -39,7 +43,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(PaymentGatewayInterface::class, SandboxPaymentGateway::class);
     }
 
     /**
@@ -60,6 +64,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(DeliveryPartner::class, DeliveryPartnerPolicy::class);
         Gate::policy(StoreInventory::class, StoreInventoryPolicy::class);
         Gate::policy(InventoryTransfer::class, InventoryTransferPolicy::class);
+        Gate::policy(Order::class, OrderPolicy::class);
 
         Gate::before(function ($user, string $ability): ?bool {
             if (! method_exists($user, 'hasRole')) {

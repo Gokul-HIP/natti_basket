@@ -114,7 +114,7 @@ class PermissionRegistry
                 ],
             ],
             [
-                'module' => 'Orders (Upcoming)',
+                'module' => 'Orders',
                 'key' => 'orders',
                 'permissions' => [
                     [
@@ -142,6 +142,17 @@ class PermissionRegistry
                         'name' => 'orders.assign-delivery',
                         'label' => 'Assign Order Delivery',
                         'description' => 'Assign orders to regional dispatch waves and partners.',
+                    ],
+                    [
+                        'name' => 'orders.manage-returns',
+                        'label' => 'Manage Order Returns',
+                        'description' => 'Receive, inspect, and restock failed-delivery order returns.',
+                    ],
+                    [
+                        'name' => 'orders.manage-refund-policy',
+                        'label' => 'Manage Delivery Refund Policy',
+                        'description' => 'Configure delivery-failure refund percentages and policies.',
+                        'critical' => true,
                     ],
                 ],
             ],
@@ -460,13 +471,19 @@ class PermissionRegistry
                 ],
             ],
             [
-                'module' => 'Finance (Upcoming)',
+                'module' => 'Finance',
                 'key' => 'finance',
                 'permissions' => [
                     [
                         'name' => 'payments.view',
                         'label' => 'View Payments',
                         'description' => 'Inspect payment ledgers and settlement status.',
+                    ],
+                    [
+                        'name' => 'payments.reconcile',
+                        'label' => 'Reconcile Payment Mismatches',
+                        'description' => 'Resolve gateway-reversed or mismatched payment reconciliation cases.',
+                        'critical' => true,
                     ],
                     [
                         'name' => 'invoices.view',
@@ -477,6 +494,11 @@ class PermissionRegistry
                         'name' => 'refunds.view',
                         'label' => 'View Refunds',
                         'description' => 'Inspect refund requests and reconciliation queue.',
+                    ],
+                    [
+                        'name' => 'refunds.create',
+                        'label' => 'Initiate Refunds',
+                        'description' => 'Create refund requests for eligible orders.',
                     ],
                     [
                         'name' => 'refunds.approve',
@@ -587,6 +609,8 @@ class PermissionRegistry
                 'orders.update',
                 'orders.cancel',
                 'orders.assign-delivery',
+                'orders.manage-returns',
+                'orders.manage-refund-policy',
                 'customers.view',
                 'customers.create',
                 'customers.update',
@@ -638,6 +662,7 @@ class PermissionRegistry
                 'payments.view',
                 'invoices.view',
                 'refunds.view',
+                'refunds.create',
                 'support.view',
                 'support.assign',
                 'support.respond',
@@ -696,6 +721,7 @@ class PermissionRegistry
                 'orders.view',
                 'orders.create',
                 'orders.update',
+                'orders.manage-returns',
                 'categories.view',
                 'products.view',
                 'products.toggle-status',
@@ -733,8 +759,10 @@ class PermissionRegistry
                 'dashboard.view',
                 'orders.view',
                 'payments.view',
+                'payments.reconcile',
                 'invoices.view',
                 'refunds.view',
+                'refunds.create',
                 'refunds.approve',
                 'reports.view',
                 'reports.export',
