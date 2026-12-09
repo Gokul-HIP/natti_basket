@@ -19,6 +19,8 @@
             rel="stylesheet"
         />
 
+        <link rel="icon" href="{{ asset('assets/logo-wbg.png') }}" type="image/png">
+
         @vite(['resources/css/app.css', 'resources/js/app.js'])
         @livewireStyles
     </head>

@@ -14,6 +14,8 @@
             rel="stylesheet"
         />
 
+        <link rel="icon" href="{{ asset('assets/logo-wbg.png') }}" type="image/png">
+
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="min-h-screen bg-dashboard font-body-md text-text-primary antialiased flex flex-col justify-between">
