@@ -9,9 +9,11 @@ use App\Models\City;
 use App\Models\CustomerAddress;
 use App\Models\CustomerProfile;
 use App\Models\DeliveryPartner;
+use App\Models\InventoryTransfer;
 use App\Models\LocalStore;
 use App\Models\Product;
 use App\Models\ServiceArea;
+use App\Models\StoreInventory;
 use App\Models\User;
 use App\Policies\AreaPolicy;
 use App\Policies\CategoryPolicy;
@@ -19,11 +21,13 @@ use App\Policies\CityPolicy;
 use App\Policies\CustomerAddressPolicy;
 use App\Policies\CustomerPolicy;
 use App\Policies\DeliveryPartnerPolicy;
+use App\Policies\InventoryTransferPolicy;
 use App\Policies\LocalStorePolicy;
 use App\Policies\ProductPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\ServiceAreaPolicy;
 use App\Policies\StaffPolicy;
+use App\Policies\StoreInventoryPolicy;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Spatie\Permission\Models\Role;
@@ -54,6 +58,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Product::class, ProductPolicy::class);
         Gate::policy(LocalStore::class, LocalStorePolicy::class);
         Gate::policy(DeliveryPartner::class, DeliveryPartnerPolicy::class);
+        Gate::policy(StoreInventory::class, StoreInventoryPolicy::class);
+        Gate::policy(InventoryTransfer::class, InventoryTransferPolicy::class);
 
         Gate::before(function ($user, string $ability): ?bool {
             if (! method_exists($user, 'hasRole')) {

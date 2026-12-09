@@ -13,6 +13,12 @@ use App\Livewire\Admin\Dashboard;
 use App\Livewire\Admin\DeliveryPartners\Form as DeliveryPartnerForm;
 use App\Livewire\Admin\DeliveryPartners\Index as DeliveryPartnersIndex;
 use App\Livewire\Admin\DeliveryPartners\Show as DeliveryPartnerShow;
+use App\Livewire\Admin\Inventory\Index as InventoryIndex;
+use App\Livewire\Admin\Inventory\Movements as InventoryMovements;
+use App\Livewire\Admin\Inventory\StoreShow as InventoryStoreShow;
+use App\Livewire\Admin\Inventory\TransferCreate as InventoryTransferCreate;
+use App\Livewire\Admin\Inventory\Transfers as InventoryTransfers;
+use App\Livewire\Admin\Inventory\TransferShow as InventoryTransferShow;
 use App\Livewire\Admin\LocalStores\Form as LocalStoreForm;
 use App\Livewire\Admin\LocalStores\Index as LocalStoresIndex;
 use App\Livewire\Admin\LocalStores\Orders as LocalStoreOrders;
@@ -163,5 +169,19 @@ Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.v
                 Route::livewire('/deliveries', PartnerWorkspaceDeliveries::class)->name('deliveries');
                 Route::livewire('/deliveries/{delivery}', PartnerWorkspaceDeliveryShow::class)->name('deliveries.show');
                 Route::livewire('/history', PartnerWorkspaceHistory::class)->name('history');
+            });
+
+        Route::middleware('permission:inventory.view')
+            ->prefix('inventory')
+            ->name('inventory.')
+            ->group(function (): void {
+                Route::livewire('/', InventoryIndex::class)->name('index');
+                Route::livewire('/stores/{store}', InventoryStoreShow::class)->name('store');
+                Route::livewire('/movements', InventoryMovements::class)->name('movements');
+                Route::livewire('/transfers', InventoryTransfers::class)->name('transfers');
+                Route::livewire('/transfers/create', InventoryTransferCreate::class)
+                    ->middleware('permission:inventory.transfer')
+                    ->name('transfers.create');
+                Route::livewire('/transfers/{transfer}', InventoryTransferShow::class)->name('transfers.show');
             });
     });

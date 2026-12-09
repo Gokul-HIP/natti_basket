@@ -69,6 +69,16 @@ class Product extends Model
             ->where('is_primary', true);
     }
 
+    public function storeInventories(): HasMany
+    {
+        return $this->hasMany(StoreInventory::class, 'product_id');
+    }
+
+    public function inventoryMovements(): HasMany
+    {
+        return $this->hasMany(InventoryMovement::class, 'product_id');
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('products.is_active', true);

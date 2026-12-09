@@ -98,6 +98,16 @@ class LocalStore extends Model
         return $query->where('local_stores.is_active', true);
     }
 
+    public function storeInventories(): HasMany
+    {
+        return $this->hasMany(StoreInventory::class, 'local_store_id');
+    }
+
+    public function inventoryMovements(): HasMany
+    {
+        return $this->hasMany(InventoryMovement::class, 'local_store_id');
+    }
+
     /**
      * Scope stores accessible to the actor:
      * - Super Admin / Admin / Delivery Manager (global local-stores.view): all stores
