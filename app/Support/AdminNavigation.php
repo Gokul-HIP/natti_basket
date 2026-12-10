@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Enums\AdminRole;
+use App\Enums\AgronomistRole;
 use Spatie\Permission\Models\Permission;
 
 class AdminNavigation
@@ -328,6 +329,48 @@ class AdminNavigation
                     ],
                 ],
             ],
+            [
+                'group' => 'Agronomist Portal',
+                'key' => 'agronomist-portal',
+                'items' => [
+                    [
+                        'label' => 'Portal Dashboard',
+                        'icon' => 'dashboard',
+                        'route' => 'agronomist.dashboard',
+                        'active_patterns' => ['agronomist.dashboard'],
+                        'permission' => 'agronomist.portal',
+                        'roles' => [AgronomistRole::Agronomist->value],
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Assigned Products',
+                        'icon' => 'inventory_2',
+                        'route' => 'agronomist.products.index',
+                        'active_patterns' => ['agronomist.products.*'],
+                        'permission' => 'agronomist.view-assigned',
+                        'roles' => [AgronomistRole::Agronomist->value],
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Review History',
+                        'icon' => 'history',
+                        'route' => 'agronomist.history',
+                        'active_patterns' => ['agronomist.history'],
+                        'permission' => 'agronomist.view-history',
+                        'roles' => [AgronomistRole::Agronomist->value],
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'My Profile',
+                        'icon' => 'verified_user',
+                        'route' => 'agronomist.profile',
+                        'active_patterns' => ['agronomist.profile'],
+                        'permission' => 'agronomist.portal',
+                        'roles' => [AgronomistRole::Agronomist->value],
+                        'badge' => null,
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -343,6 +386,17 @@ class AdminNavigation
     public static function isVisibleTo(mixed $user, array $item): bool
     {
         if (! $user) {
+            return false;
+        }
+
+        $isAgronomist = method_exists($user, 'hasRole') && $user->hasRole(AgronomistRole::Agronomist->value);
+        $isAgronomistItem = $item['roles'] === [AgronomistRole::Agronomist->value];
+
+        if ($isAgronomistItem && ! $isAgronomist) {
+            return false;
+        }
+
+        if ($isAgronomist && ! $isAgronomistItem) {
             return false;
         }
 

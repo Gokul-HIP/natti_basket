@@ -103,11 +103,13 @@ class Form extends Component
             $this->nutrition_approved = (bool) $product->nutrition_approved;
 
             $this->highlights = $product->highlights->map(static fn ($h): array => [
+                'row_key' => 'hl-'.$h->id,
                 'title' => $h->title,
                 'description' => (string) ($h->description ?? ''),
                 'icon_path' => (string) ($h->icon_path ?? ''),
                 'icon_original_name' => (string) ($h->icon_original_name ?? ''),
                 'is_active' => $h->is_active,
+                'remove_icon' => false,
             ])->all();
 
             $this->nutritionFacts = $product->nutritionFacts->map(static fn ($f): array => [
@@ -240,12 +242,76 @@ class Form extends Component
     public function addHighlight(): void
     {
         $this->highlights[] = [
+            'row_key' => 'hl-new-'.bin2hex(random_bytes(4)),
             'title' => '',
             'description' => '',
             'icon_path' => '',
             'icon_original_name' => '',
             'is_active' => true,
+            'remove_icon' => false,
         ];
+    }
+
+    public function updatedHighlightIconUploads(mixed $value, string $key): void
+    {
+        $index = (int) $key;
+        $this->resetErrorBag("highlights.{$index}.icon");
+
+        if (! $value instanceof UploadedFile) {
+            return;
+        }
+
+        if ($value->getSize() > (CatalogueMediaService::MAX_FILE_SIZE_KB * 1024)) {
+            $this->highlightIconUploads[$index] = null;
+            $this->addError("highlights.{$index}.icon", 'Highlight icon exceeds the 2 MB limit.');
+            $this->dispatch('naati-toast', type: 'error', title: 'Invalid Highlight Icon', message: 'Highlight icon exceeds the 2 MB limit.');
+
+            return;
+        }
+
+        $realPath = $value->getRealPath();
+        $imgInfo = $realPath ? @getimagesize($realPath) : false;
+        if ($imgInfo === false || ! in_array($imgInfo['mime'] ?? '', CatalogueMediaService::ALLOWED_MIMES, true)) {
+            $this->highlightIconUploads[$index] = null;
+            $this->addError("highlights.{$index}.icon", 'Highlight icon must be a valid JPEG, PNG, or WebP image.');
+            $this->dispatch('naati-toast', type: 'error', title: 'Invalid Highlight Icon', message: 'Highlight icon must be a valid JPEG, PNG, or WebP image.');
+
+            return;
+        }
+
+        if (isset($this->highlights[$index])) {
+            $this->highlights[$index]['remove_icon'] = false;
+        }
+    }
+
+    public function removeHighlightIcon(int $index): void
+    {
+        if (! isset($this->highlights[$index])) {
+            return;
+        }
+
+        $this->resetErrorBag("highlights.{$index}.icon");
+
+        if (($this->highlightIconUploads[$index] ?? null) !== null) {
+            $this->highlightIconUploads[$index] = null;
+            $this->dispatch('naati-toast', type: 'info', title: 'Icon Selection Cleared', message: 'Selected highlight icon preview cleared.');
+
+            return;
+        }
+
+        if (! empty($this->highlights[$index]['icon_path']) && empty($this->highlights[$index]['remove_icon'])) {
+            $this->highlights[$index]['remove_icon'] = true;
+            $this->dispatch('naati-toast', type: 'info', title: 'Icon Marked for Removal', message: 'Existing highlight icon will be removed when you save.');
+        }
+    }
+
+    public function restoreHighlightIcon(int $index): void
+    {
+        if (! isset($this->highlights[$index])) {
+            return;
+        }
+
+        $this->highlights[$index]['remove_icon'] = false;
     }
 
     public function removeHighlight(int $index): void
@@ -356,6 +422,10 @@ class Form extends Component
                     }
                     $preparedHighlights[$hIdx]['icon_path'] = $storedIcon['path'];
                     $preparedHighlights[$hIdx]['icon_original_name'] = $storedIcon['original_name'];
+                } elseif (! empty($hRow['remove_icon']) && ! empty($hRow['icon_path'])) {
+                    $this->removedExistingPaths[] = (string) $hRow['icon_path'];
+                    $preparedHighlights[$hIdx]['icon_path'] = '';
+                    $preparedHighlights[$hIdx]['icon_original_name'] = '';
                 }
             }
 
@@ -418,6 +488,13 @@ class Form extends Component
             }
 
             return;
+        } catch (\Throwable $e) {
+            foreach ($newlyStoredPaths as $newPath) {
+                $media->deleteIfUnreferenced($newPath, $service->allReferencedImagePaths());
+            }
+            $this->dispatch('naati-toast', type: 'error', title: 'Save Failed', message: 'Could not save product. Original images and icons were preserved.');
+
+            throw $e;
         }
 
         // Safely clean up removed physical files ONLY after DB transaction commits

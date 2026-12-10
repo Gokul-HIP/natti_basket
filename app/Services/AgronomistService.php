@@ -2,10 +2,15 @@
 
 namespace App\Services;
 
+use App\Enums\AccountStatus;
+use App\Enums\AgronomistRole;
 use App\Models\Agronomist;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class AgronomistService
@@ -164,6 +169,175 @@ class AgronomistService
         );
 
         return $updated;
+    }
+
+    /**
+     * Create and link a dedicated portal login account to an existing agronomist profile.
+     *
+     * @return array{agronomist: Agronomist, setup_url: ?string}
+     *
+     * @throws ValidationException
+     */
+    public function createPortalAccount(
+        User $actor,
+        Agronomist $agronomist,
+        string $email,
+        ?string $password = null,
+        ?string $mobileNumber = null,
+    ): array {
+        Gate::forUser($actor)->authorize('manageAccount', $agronomist);
+
+        $cleanEmail = Str::lower(trim($email));
+        if ($cleanEmail === '' || ! filter_var($cleanEmail, FILTER_VALIDATE_EMAIL)) {
+            throw ValidationException::withMessages(['email' => 'Please enter a valid email address.']);
+        }
+
+        if ($agronomist->user_id !== null) {
+            throw ValidationException::withMessages(['email' => 'This agronomist profile already has a linked portal account.']);
+        }
+
+        if (User::query()->where('email', $cleanEmail)->exists()) {
+            throw ValidationException::withMessages(['email' => 'An account with this email address already exists.']);
+        }
+
+        $hasPassword = is_string($password) && trim($password) !== '';
+
+        $linked = DB::transaction(function () use ($actor, $agronomist, $cleanEmail, $password, $mobileNumber, $hasPassword): Agronomist {
+            $locked = Agronomist::query()->lockForUpdate()->findOrFail($agronomist->id);
+
+            if ($locked->user_id !== null) {
+                throw ValidationException::withMessages(['email' => 'This agronomist profile already has a linked portal account.']);
+            }
+
+            $user = User::query()->create([
+                'name' => $locked->name,
+                'email' => $cleanEmail,
+                'mobile_number' => trim((string) $mobileNumber) ?: null,
+                'password' => Hash::make($hasPassword ? $password : Str::random(40)),
+                'account_status' => $hasPassword ? AccountStatus::Active : AccountStatus::PendingActivation,
+            ]);
+
+            $user->assignRole(AgronomistRole::Agronomist->value);
+
+            $locked->update([
+                'user_id' => $user->id,
+                'portal_access_enabled' => $hasPassword,
+                'account_invited_at' => now(),
+                'account_suspended_at' => null,
+                'updated_by' => $actor->id,
+            ]);
+
+            return $locked->fresh('user');
+        }, 5);
+
+        $setupUrl = null;
+        if (! $hasPassword && $linked->user !== null) {
+            $token = Password::broker()->createToken($linked->user);
+            $setupUrl = url(route('password.reset', [
+                'token' => $token,
+                'email' => $linked->user->email,
+            ], false));
+        }
+
+        $this->auditLogger->log(
+            action: 'agronomist.account_created',
+            subject: $linked,
+            targetLabel: "{$linked->agronomist_code} — {$linked->name}",
+            newState: [
+                'user_id' => $linked->user_id,
+                'email' => $linked->user?->email,
+                'portal_access_enabled' => $linked->portal_access_enabled,
+                'account_status' => $linked->user?->account_status?->value,
+            ],
+        );
+
+        return [
+            'agronomist' => $linked,
+            'setup_url' => $setupUrl,
+        ];
+    }
+
+    /**
+     * Activate, deactivate, or suspend an agronomist's portal access without deleting the profile.
+     *
+     * @throws ValidationException
+     */
+    public function setPortalAccess(User $actor, Agronomist $agronomist, bool $enabled, ?string $reason = null): Agronomist
+    {
+        Gate::forUser($actor)->authorize('manageAccount', $agronomist);
+
+        if ($agronomist->user_id === null) {
+            throw ValidationException::withMessages(['portal_access' => 'Create and link a portal account first.']);
+        }
+
+        $previousPortal = $agronomist->portal_access_enabled;
+        $previousStatus = $agronomist->user?->account_status?->value;
+
+        $updated = DB::transaction(function () use ($actor, $agronomist, $enabled): Agronomist {
+            $locked = Agronomist::query()->lockForUpdate()->with('user')->findOrFail($agronomist->id);
+
+            $locked->update([
+                'portal_access_enabled' => $enabled,
+                'account_suspended_at' => $enabled ? null : now(),
+                'updated_by' => $actor->id,
+            ]);
+
+            if ($locked->user !== null) {
+                $locked->user->update([
+                    'account_status' => $enabled ? AccountStatus::Active : AccountStatus::Suspended,
+                ]);
+            }
+
+            return $locked->fresh('user');
+        }, 5);
+
+        $this->auditLogger->log(
+            action: $enabled ? 'agronomist.portal_activated' : 'agronomist.portal_suspended',
+            subject: $updated,
+            targetLabel: "{$updated->agronomist_code} — {$updated->name}",
+            previousState: ['portal_access_enabled' => $previousPortal, 'account_status' => $previousStatus],
+            newState: ['portal_access_enabled' => $updated->portal_access_enabled, 'account_status' => $updated->user?->account_status?->value],
+            reason: $reason,
+        );
+
+        return $updated;
+    }
+
+    /**
+     * Issue a secure password setup/reset link for the linked agronomist portal account.
+     *
+     * @return array{setup_url: string}
+     *
+     * @throws ValidationException
+     */
+    public function initiatePasswordReset(User $actor, Agronomist $agronomist): array
+    {
+        Gate::forUser($actor)->authorize('manageAccount', $agronomist);
+
+        $agronomist->loadMissing('user');
+        if ($agronomist->user === null) {
+            throw ValidationException::withMessages(['email' => 'No portal account is linked to this agronomist profile.']);
+        }
+
+        $token = Password::broker()->createToken($agronomist->user);
+        $setupUrl = url(route('password.reset', [
+            'token' => $token,
+            'email' => $agronomist->user->email,
+        ], false));
+
+        $agronomist->update([
+            'account_invited_at' => now(),
+            'updated_by' => $actor->id,
+        ]);
+
+        $this->auditLogger->log(
+            action: 'agronomist.password_reset_initiated',
+            subject: $agronomist,
+            targetLabel: "{$agronomist->agronomist_code} — {$agronomist->name}",
+            newState: ['user_id' => $agronomist->user_id, 'email' => $agronomist->user->email],
+        );
+
+        return ['setup_url' => $setupUrl];
     }
 
     /**

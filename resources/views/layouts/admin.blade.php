@@ -38,8 +38,8 @@
         <x-admin.sidebar />
 
         <div
-            :class="sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-72'"
-            class="min-h-screen flex flex-col transition-all duration-200"
+            :class="{ 'lg:pl-20': sidebarCollapsed, 'lg:pl-72': !sidebarCollapsed }"
+            class="lg:pl-72 min-h-screen flex flex-col transition-all duration-200"
         >
             <x-admin.topbar :page-title="$title ?? 'Dashboard'" :breadcrumbs="$breadcrumbs ?? []" />
 

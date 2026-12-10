@@ -31,4 +31,9 @@ class AgronomistPolicy
     {
         return $user->can('agronomists.toggle-status');
     }
+
+    public function manageAccount(User $user, Agronomist $agronomist): bool
+    {
+        return $user->can('agronomists.manage-account');
+    }
 }

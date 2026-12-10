@@ -150,7 +150,7 @@ class Product extends Model
         $verification = $this->currentVerification()->with('agronomist')->first();
         if (
             $verification === null
-            || $verification->status !== ProductVerificationStatus::Verified
+            || $verification->status !== ProductVerificationStatus::ApprovedByAdmin
             || ! ($verification->agronomist?->is_active ?? false)
         ) {
             return null;

@@ -7,6 +7,8 @@ use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
 use App\Actions\Fortify\UpdateUserProfileInformation;
 use App\Enums\AccountStatus;
+use App\Enums\AdminRole;
+use App\Enums\AgronomistRole;
 use App\Models\User;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -19,17 +21,34 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
+use Laravel\Fortify\Contracts\LoginResponse as LoginResponseContract;
 use Laravel\Fortify\Fortify;
 
 class FortifyServiceProvider extends ServiceProvider
 {
-    public function register(): void
-    {
-        //
-    }
+    public function register(): void {}
 
     public function boot(): void
     {
+        $this->app->singleton(LoginResponseContract::class, function () {
+            return new class implements LoginResponseContract
+            {
+                public function toResponse($request)
+                {
+                    $user = $request->user();
+                    if (
+                        $user !== null
+                        && $user->hasRole(AgronomistRole::Agronomist->value)
+                        && ! $user->hasRole(AdminRole::SuperAdmin->value)
+                    ) {
+                        return redirect()->intended(route('agronomist.dashboard'));
+                    }
+
+                    return redirect()->intended(config('fortify.home', '/admin/dashboard'));
+                }
+            };
+        });
+
         // Authentication views
         Fortify::loginView(fn () => view('auth.login'));
 
@@ -64,6 +83,15 @@ class FortifyServiceProvider extends ServiceProvider
                 throw ValidationException::withMessages([
                     Fortify::username() => [$message],
                 ]);
+            }
+
+            if ($user->hasRole(AgronomistRole::Agronomist->value)) {
+                $agronomist = $user->agronomistProfile()->first();
+                if ($agronomist === null || ! $agronomist->is_active || ! $agronomist->portal_access_enabled) {
+                    throw ValidationException::withMessages([
+                        Fortify::username() => ['Your agronomist portal access is currently inactive or suspended. Please contact an administrator.'],
+                    ]);
+                }
             }
 
             return $user;

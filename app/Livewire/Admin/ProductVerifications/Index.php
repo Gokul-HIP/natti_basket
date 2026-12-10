@@ -6,44 +6,36 @@ use App\Enums\ProductVerificationStatus;
 use App\Models\Agronomist;
 use App\Models\Product;
 use App\Models\ProductVerification;
-use App\Services\CatalogueMediaService;
 use App\Services\ProductVerificationService;
 use Illuminate\Contracts\View\View;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
-use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
-use Livewire\WithFileUploads;
 use Livewire\WithPagination;
 
 class Index extends Component
 {
-    use WithFileUploads;
     use WithPagination;
 
     public string $search = '';
 
     public string $statusFilter = '';
 
-    public string $productId = '';
+    public string $assignProductId = '';
 
-    public string $agronomistId = '';
+    public string $assignAgronomistId = '';
 
-    public string $status = 'verified';
+    public string $assignmentInstructions = '';
 
-    public string $verifiedAt = '';
+    public ?int $reviewVerificationId = null;
 
-    public string $verificationNote = '';
-
-    public ?TemporaryUploadedFile $documentUpload = null;
+    public string $adminRemarks = '';
 
     public ?int $historyProductId = null;
 
     public function mount(): void
     {
         Gate::authorize('viewAny', ProductVerification::class);
-        $this->verifiedAt = now()->toDateString();
     }
 
     public function updatedSearch(): void
@@ -56,30 +48,134 @@ class Index extends Component
         $this->resetPage();
     }
 
-    public function openVerifyModal(?int $productId = null): void
+    public function openAssignModal(?int $productId = null): void
     {
+        Gate::authorize('assign', ProductVerification::class);
         $this->resetValidation();
-        $this->productId = $productId ? (string) $productId : '';
-        $this->agronomistId = '';
-        $this->status = ProductVerificationStatus::Verified->value;
-        $this->verifiedAt = now()->toDateString();
-        $this->verificationNote = '';
-        $this->documentUpload = null;
+        $this->assignProductId = $productId ? (string) $productId : '';
+        $this->assignAgronomistId = '';
+        $this->assignmentInstructions = '';
 
-        if ($productId !== null) {
-            $current = ProductVerification::query()
-                ->where('product_id', $productId)
-                ->where('is_current', true)
-                ->first();
-            if ($current !== null) {
-                $this->agronomistId = (string) $current->agronomist_id;
-                $this->status = $current->status->value;
-                $this->verifiedAt = $current->verified_at?->toDateString() ?? now()->toDateString();
-                $this->verificationNote = (string) ($current->verification_note ?? '');
-            }
+        $this->dispatch('open-modal', name: 'assign-product-modal');
+    }
+
+    public function assignProduct(ProductVerificationService $service): void
+    {
+        Gate::authorize('assign', ProductVerification::class);
+
+        $this->validate([
+            'assignProductId' => ['required', 'integer', 'exists:products,id'],
+            'assignAgronomistId' => ['required', 'integer', 'exists:agronomists,id'],
+            'assignmentInstructions' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        try {
+            $product = Product::findOrFail((int) $this->assignProductId);
+            $agronomist = Agronomist::findOrFail((int) $this->assignAgronomistId);
+
+            $verification = $service->assignProduct(
+                auth()->user(),
+                $product,
+                $agronomist,
+                $this->assignmentInstructions !== '' ? $this->assignmentInstructions : null,
+            );
+
+            $this->dispatch('close-modal', name: 'assign-product-modal');
+            $this->dispatch(
+                'naati-toast',
+                type: 'success',
+                title: 'Product Assigned',
+                message: "{$verification->product->name} assigned to {$verification->agronomist->name}.",
+            );
+        } catch (ValidationException $e) {
+            $this->dispatch('naati-toast', type: 'error', title: 'Assignment Failed', message: collect($e->errors())->flatten()->first() ?? 'Please fix validation errors.');
+            throw $e;
         }
+    }
 
-        $this->dispatch('open-modal', name: 'record-product-verification-modal');
+    public function openReviewModal(int $verificationId): void
+    {
+        Gate::authorize('reviewSubmissions', ProductVerification::class);
+        $this->resetValidation();
+        $this->reviewVerificationId = $verificationId;
+        $this->adminRemarks = '';
+
+        $this->dispatch('open-modal', name: 'review-submission-modal');
+    }
+
+    public function approveSubmission(ProductVerificationService $service): void
+    {
+        $verification = ProductVerification::with(['product', 'agronomist'])->findOrFail($this->reviewVerificationId);
+        Gate::authorize('approve', $verification);
+
+        try {
+            $updated = $service->adminApprove(
+                auth()->user(),
+                $verification,
+                $this->adminRemarks !== '' ? $this->adminRemarks : null,
+            );
+
+            $this->dispatch('close-modal', name: 'review-submission-modal');
+            $this->dispatch(
+                'naati-toast',
+                type: 'success',
+                title: 'Verification Approved',
+                message: "{$updated->product->name} is now approved for customer display.",
+            );
+        } catch (ValidationException $e) {
+            $this->dispatch('naati-toast', type: 'error', title: 'Approval Failed', message: collect($e->errors())->flatten()->first() ?? 'Cannot approve this submission.');
+            throw $e;
+        }
+    }
+
+    public function returnSubmission(ProductVerificationService $service): void
+    {
+        $verification = ProductVerification::with(['product', 'agronomist'])->findOrFail($this->reviewVerificationId);
+        Gate::authorize('reviewSubmissions', $verification);
+
+        $this->validate([
+            'adminRemarks' => ['required', 'string', 'min:3', 'max:2000'],
+        ]);
+
+        try {
+            $updated = $service->adminReturn(auth()->user(), $verification, $this->adminRemarks);
+
+            $this->dispatch('close-modal', name: 'review-submission-modal');
+            $this->dispatch(
+                'naati-toast',
+                type: 'warning',
+                title: 'Returned to Agronomist',
+                message: "{$updated->product->name} was returned for further review.",
+            );
+        } catch (ValidationException $e) {
+            $this->dispatch('naati-toast', type: 'error', title: 'Return Failed', message: collect($e->errors())->flatten()->first() ?? 'Cannot return this submission.');
+            throw $e;
+        }
+    }
+
+    public function rejectSubmission(ProductVerificationService $service): void
+    {
+        $verification = ProductVerification::with(['product', 'agronomist'])->findOrFail($this->reviewVerificationId);
+        Gate::authorize('reject', $verification);
+
+        $this->validate([
+            'adminRemarks' => ['required', 'string', 'min:3', 'max:2000'],
+        ]);
+
+        try {
+            $updated = $service->adminReject(auth()->user(), $verification, $this->adminRemarks);
+
+            $this->dispatch('close-modal', name: 'review-submission-modal');
+            $this->dispatch(
+                'naati-toast',
+                type: 'error',
+                title: 'Verification Rejected',
+                message: "{$updated->product->name} verification was rejected.",
+            );
+        } catch (ValidationException $e) {
+            $this->dispatch('naati-toast', type: 'error', title: 'Rejection Failed', message: collect($e->errors())->flatten()->first() ?? 'Cannot reject this submission.');
+            throw $e;
+        }
     }
 
     public function openHistoryModal(int $productId): void
@@ -88,62 +184,10 @@ class Index extends Component
         $this->dispatch('open-modal', name: 'verification-history-modal');
     }
 
-    public function saveVerification(ProductVerificationService $service, CatalogueMediaService $media): void
-    {
-        $this->validate([
-            'productId' => ['required', 'integer', 'exists:products,id'],
-            'agronomistId' => ['required', 'integer', 'exists:agronomists,id'],
-            'status' => ['required', 'in:pending,verified,needs_review'],
-            'verifiedAt' => ['nullable', 'date'],
-            'verificationNote' => ['nullable', 'string', 'max:2000'],
-            'documentUpload' => ['nullable', 'file', 'mimes:jpeg,jpg,png,webp,pdf', 'max:2048'],
-        ]);
-
-        $docSpec = null;
-        $storedPath = null;
-
-        try {
-            if ($this->documentUpload instanceof UploadedFile) {
-                if (str_starts_with((string) $this->documentUpload->getMimeType(), 'image/')) {
-                    $stored = $media->storeImage($this->documentUpload, CatalogueMediaService::DIRECTORY_VERIFICATIONS, 'documentUpload');
-                    $storedPath = $stored['path'];
-                    $docSpec = ['path' => $stored['path'], 'original_name' => $stored['original_name']];
-                } else {
-                    $path = $this->documentUpload->store(CatalogueMediaService::DIRECTORY_VERIFICATIONS, CatalogueMediaService::DISK);
-                    $storedPath = $path ?: null;
-                    $docSpec = ['path' => $path, 'original_name' => $this->documentUpload->getClientOriginalName()];
-                }
-            }
-
-            $verification = $service->recordVerification(auth()->user(), [
-                'product_id' => (int) $this->productId,
-                'agronomist_id' => (int) $this->agronomistId,
-                'status' => $this->status,
-                'verified_at' => $this->verifiedAt ?: null,
-                'verification_note' => $this->verificationNote,
-            ], $docSpec);
-
-            $this->dispatch('close-modal', name: 'record-product-verification-modal');
-            $this->dispatch(
-                'naati-toast',
-                type: $verification->status === ProductVerificationStatus::Verified ? 'success' : 'info',
-                title: 'Verification Recorded',
-                message: "{$verification->product->name} marked {$verification->status->label()}.",
-            );
-        } catch (ValidationException $e) {
-            if ($storedPath !== null) {
-                $media->deleteIfUnreferenced($storedPath, $service->allReferencedDocumentPaths());
-            }
-            $this->dispatch('naati-toast', type: 'error', title: 'Verification Failed', message: collect($e->errors())->flatten()->first() ?? 'Please fix validation errors.');
-
-            throw $e;
-        }
-    }
-
     public function render(): View
     {
         $query = ProductVerification::query()
-            ->with(['product', 'agronomist'])
+            ->with(['product', 'agronomist', 'assignedBy', 'reviewedBy'])
             ->where('is_current', true)
             ->orderByDesc('id');
 
@@ -159,15 +203,20 @@ class Index extends Component
             $query->where('status', $this->statusFilter);
         }
 
+        $reviewVerification = $this->reviewVerificationId !== null
+            ? ProductVerification::query()->with(['product', 'agronomist', 'assignedBy'])->find($this->reviewVerificationId)
+            : null;
+
         $historyRecords = $this->historyProductId !== null
-            ? ProductVerification::query()->with(['agronomist', 'createdBy'])->where('product_id', $this->historyProductId)->orderByDesc('id')->get()
+            ? ProductVerification::query()->with(['agronomist', 'createdBy', 'assignedBy', 'reviewedBy'])->where('product_id', $this->historyProductId)->orderByDesc('id')->get()
             : collect();
 
         return view('livewire.admin.product-verifications.index', [
             'verifications' => $query->paginate(15),
             'products' => Product::query()->orderBy('name')->get(['id', 'name', 'sku']),
-            'agronomists' => Agronomist::query()->orderBy('name')->get(['id', 'name', 'agronomist_code', 'is_active']),
+            'eligibleAgronomists' => Agronomist::query()->portalEligible()->orderBy('name')->get(['id', 'name', 'agronomist_code', 'qualification']),
             'statusOptions' => ProductVerificationStatus::options(),
+            'reviewVerification' => $reviewVerification,
             'historyRecords' => $historyRecords,
         ])->layout('layouts.admin', [
             'title' => 'Product Verification',

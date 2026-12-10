@@ -51,10 +51,52 @@ class Form extends Component
         }
     }
 
+    public function updatedPhotoUpload(): void
+    {
+        $this->resetErrorBag('photoUpload');
+
+        if (! $this->photoUpload instanceof UploadedFile) {
+            return;
+        }
+
+        try {
+            $this->validateOnly('photoUpload', [
+                'photoUpload' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp', 'max:2048'],
+            ]);
+            $this->removeExistingPhoto = false;
+        } catch (ValidationException $e) {
+            $this->photoUpload = null;
+            $this->dispatch(
+                'naati-toast',
+                type: 'error',
+                title: 'Invalid Photo',
+                message: collect($e->errors())->flatten()->first() ?? 'Please select a valid JPEG, PNG, or WebP image (max 2 MB).',
+            );
+
+            throw $e;
+        }
+    }
+
     public function removePhoto(): void
     {
-        $this->photoUpload = null;
-        $this->removeExistingPhoto = true;
+        $this->resetErrorBag('photoUpload');
+
+        if ($this->photoUpload !== null) {
+            $this->photoUpload = null;
+            $this->dispatch('naati-toast', type: 'info', title: 'Selection Cleared', message: 'Selected photo preview cleared.');
+
+            return;
+        }
+
+        if ($this->existingPhotoPath !== null && ! $this->removeExistingPhoto) {
+            $this->removeExistingPhoto = true;
+            $this->dispatch('naati-toast', type: 'info', title: 'Photo Marked for Removal', message: 'Existing photo will be removed when you save.');
+        }
+    }
+
+    public function restoreExistingPhoto(): void
+    {
+        $this->removeExistingPhoto = false;
     }
 
     public function save(AgronomistService $service, CatalogueMediaService $media): void
@@ -105,6 +147,13 @@ class Form extends Component
                 $media->deleteIfUnreferenced($newPath, $service->allReferencedPhotoPaths());
             }
             $this->dispatch('naati-toast', type: 'error', title: 'Save Failed', message: collect($e->errors())->flatten()->first() ?? 'Please fix validation errors.');
+
+            throw $e;
+        } catch (\Throwable $e) {
+            if ($newPath !== null) {
+                $media->deleteIfUnreferenced($newPath, $service->allReferencedPhotoPaths());
+            }
+            $this->dispatch('naati-toast', type: 'error', title: 'Save Failed', message: 'Could not save agronomist. Original photo was preserved.');
 
             throw $e;
         }

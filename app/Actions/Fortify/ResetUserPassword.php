@@ -3,6 +3,7 @@
 namespace App\Actions\Fortify;
 
 use App\Enums\AccountStatus;
+use App\Enums\AgronomistRole;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -36,10 +37,20 @@ class ResetUserPassword implements ResetsUserPasswords
             $attributes['password_changed_at'] = now();
         }
 
-        if (Schema::hasColumn('users', 'account_status') && $user->resolvedStatus() === AccountStatus::PendingActivation) {
+        $wasPending = Schema::hasColumn('users', 'account_status')
+            && $user->resolvedStatus() === AccountStatus::PendingActivation;
+
+        if ($wasPending) {
             $attributes['account_status'] = AccountStatus::Active;
         }
 
         $user->forceFill($attributes)->save();
+
+        if ($wasPending && $user->hasRole(AgronomistRole::Agronomist->value)) {
+            $agronomist = $user->agronomistProfile()->first();
+            if ($agronomist !== null && ! $agronomist->portal_access_enabled && $agronomist->account_suspended_at === null) {
+                $agronomist->update(['portal_access_enabled' => true]);
+            }
+        }
     }
 }

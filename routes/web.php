@@ -3,6 +3,8 @@
 use App\Http\Controllers\Admin\CatalogueMediaController;
 use App\Http\Controllers\Admin\PartnerMediaController;
 use App\Http\Middleware\EnsureAccountIsActive;
+use App\Http\Middleware\EnsureActiveAgronomist;
+use App\Http\Middleware\EnsureNotAgronomist;
 use App\Livewire\Admin\Agronomists\Form as AgronomistForm;
 use App\Livewire\Admin\Agronomists\Index as AgronomistsIndex;
 use App\Livewire\Admin\Agronomists\Show as AgronomistShow;
@@ -59,6 +61,11 @@ use App\Livewire\Admin\Settings\Index as SettingsIndex;
 use App\Livewire\Admin\Staff\Form as StaffForm;
 use App\Livewire\Admin\Staff\Index as StaffIndex;
 use App\Livewire\Admin\Staff\Show as StaffShow;
+use App\Livewire\AgronomistPortal\AssignedProducts as AgronomistAssignedProducts;
+use App\Livewire\AgronomistPortal\Dashboard as AgronomistDashboard;
+use App\Livewire\AgronomistPortal\Profile as AgronomistProfile;
+use App\Livewire\AgronomistPortal\ReviewHistory as AgronomistReviewHistory;
+use App\Livewire\AgronomistPortal\ReviewProduct as AgronomistReviewProduct;
 use App\Services\SystemSettingService;
 use Illuminate\Support\Facades\Route;
 
@@ -72,7 +79,7 @@ Route::get('/maintenance', function (SystemSettingService $settings) {
     ], $settings->isMaintenanceEnabled() ? 503 : 200);
 })->name('maintenance');
 
-Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.view'])
+Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::class, 'permission:dashboard.view'])
     ->prefix('admin')
     ->name('admin.')
     ->group(function (): void {
@@ -264,4 +271,26 @@ Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.v
         Route::livewire('/settings', SettingsIndex::class)
             ->middleware('permission:settings.view')
             ->name('settings.index');
+    });
+
+Route::middleware(['auth', EnsureAccountIsActive::class, EnsureActiveAgronomist::class, 'permission:agronomist.portal'])
+    ->prefix('agronomist')
+    ->name('agronomist.')
+    ->group(function (): void {
+        Route::redirect('/', '/agronomist/dashboard');
+
+        Route::livewire('/dashboard', AgronomistDashboard::class)->name('dashboard');
+        Route::livewire('/products', AgronomistAssignedProducts::class)
+            ->middleware('permission:agronomist.view-assigned')
+            ->name('products.index');
+        Route::livewire('/products/{verification}/review', AgronomistReviewProduct::class)
+            ->middleware('permission:agronomist.submit-review')
+            ->name('products.review');
+        Route::livewire('/history', AgronomistReviewHistory::class)
+            ->middleware('permission:agronomist.view-history')
+            ->name('history');
+        Route::livewire('/profile', AgronomistProfile::class)->name('profile');
+        Route::get('/catalogue-media/{path}', [CatalogueMediaController::class, 'show'])
+            ->where('path', '.*')
+            ->name('catalogue.media');
     });

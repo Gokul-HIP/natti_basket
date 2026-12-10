@@ -81,6 +81,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Associated agronomist profile (at most one per user).
+     */
+    public function agronomistProfile(): HasOne
+    {
+        return $this->hasOne(Agronomist::class, 'user_id');
+    }
+
+    /**
      * Audit log entries authored by this user.
      */
     public function authoredAuditLogs(): HasMany

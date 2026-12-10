@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AccountStatus;
 use App\Enums\ProductVerificationStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
+    'user_id',
     'agronomist_code',
     'name',
     'qualification',
@@ -20,6 +22,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'photo_path',
     'photo_original_name',
     'is_active',
+    'portal_access_enabled',
+    'account_invited_at',
+    'account_suspended_at',
     'created_by',
     'updated_by',
 ])]
@@ -33,10 +38,19 @@ class Agronomist extends Model
     protected function casts(): array
     {
         return [
+            'user_id' => 'integer',
             'is_active' => 'boolean',
+            'portal_access_enabled' => 'boolean',
+            'account_invited_at' => 'datetime',
+            'account_suspended_at' => 'datetime',
             'created_by' => 'integer',
             'updated_by' => 'integer',
         ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
     }
 
     public function verifications(): HasMany
@@ -48,7 +62,26 @@ class Agronomist extends Model
     {
         return $this->hasMany(ProductVerification::class, 'agronomist_id')
             ->where('is_current', true)
-            ->where('status', ProductVerificationStatus::Verified->value);
+            ->where('status', ProductVerificationStatus::ApprovedByAdmin->value);
+    }
+
+    public function scopePortalEligible(Builder $query): Builder
+    {
+        return $query
+            ->where('agronomists.is_active', true)
+            ->where('agronomists.portal_access_enabled', true)
+            ->whereNotNull('agronomists.user_id')
+            ->whereHas('user', static fn (Builder $q): Builder => $q->where('users.account_status', AccountStatus::Active->value));
+    }
+
+    public function hasActivePortalAccount(): bool
+    {
+        $this->loadMissing('user');
+
+        return $this->is_active
+            && $this->portal_access_enabled
+            && $this->user !== null
+            && $this->user->canAuthenticate();
     }
 
     public function createdBy(): BelongsTo

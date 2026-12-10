@@ -124,7 +124,7 @@ class Phase4ServiceAreaManagementTest extends TestCase
 
         $this->seed(RoleSeeder::class);
 
-        $this->assertSame(10, Role::count());
+        $this->assertSame(11, Role::count());
         $this->assertSame(count(PermissionRegistry::allNames()), Permission::count());
         $this->assertTrue($packingRole->fresh()->hasPermissionTo('inventory.adjust'));
         $this->assertFalse($supportRole->fresh()->hasPermissionTo('service-areas.test-pincode'));

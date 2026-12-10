@@ -26,4 +26,24 @@ class ProductVerificationPolicy
     {
         return $user->can('product-verifications.update');
     }
+
+    public function assign(User $user): bool
+    {
+        return $user->can('product-verifications.assign');
+    }
+
+    public function reviewSubmissions(User $user): bool
+    {
+        return $user->can('product-verifications.review-submissions');
+    }
+
+    public function approve(User $user, ProductVerification $verification): bool
+    {
+        return $user->can('product-verifications.approve');
+    }
+
+    public function reject(User $user, ProductVerification $verification): bool
+    {
+        return $user->can('product-verifications.reject');
+    }
 }

@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Enums\AdminRole;
+use App\Enums\AgronomistRole;
 use App\Enums\CustomerRole;
 use App\Support\PermissionRegistry;
 use Illuminate\Database\Seeder;
@@ -38,6 +39,15 @@ class RoleSeeder extends Seeder
                 $newlyCreatedPermissions[] = $permissionName;
             }
         }
+
+        // Dedicated Agronomist role with isolated Agronomist Portal permissions only
+        $agronomistRole = Role::findOrCreate(AgronomistRole::Agronomist->value, 'web');
+        $agronomistRole->syncPermissions([
+            'agronomist.portal',
+            'agronomist.view-assigned',
+            'agronomist.submit-review',
+            'agronomist.view-history',
+        ]);
 
         foreach (PermissionRegistry::defaultRolePermissions() as $roleName => $permissionNames) {
             $role = Role::findByName($roleName, 'web');

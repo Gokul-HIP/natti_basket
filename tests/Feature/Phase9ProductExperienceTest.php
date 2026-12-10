@@ -227,41 +227,55 @@ class Phase9ProductExperienceTest extends TestCase
         $this->assertNotNull($agronomist->photo_path);
         $this->assertTrue($agronomist->is_active);
 
-        // Pending verification does NOT qualify for customer display
-        $verService = app(ProductVerificationService::class);
-        $pending = $verService->recordVerification($this->admin, [
-            'product_id' => $product->id,
-            'agronomist_id' => $agronomist->id,
-            'status' => ProductVerificationStatus::Pending->value,
-        ]);
-        $this->assertFalse($pending->isQualifiedForCustomerDisplay());
-        $this->assertNull($product->qualifiedAgronomistVerification());
+        // Create portal account so agronomist is eligible for two-stage assignment
+        $portalResult = app(AgronomistService::class)->createPortalAccount(
+            $this->admin,
+            $agronomist,
+            'kavitha.agronomist@naatibasket.test',
+            'Password@1234',
+        );
+        $agronomistUser = $portalResult['agronomist']->user;
 
-        // Needs Review does NOT qualify
-        $needsReview = $verService->recordVerification($this->admin, [
-            'product_id' => $product->id,
-            'agronomist_id' => $agronomist->id,
-            'status' => ProductVerificationStatus::NeedsReview->value,
-            'verification_note' => 'Awaiting lab test',
-        ]);
-        $this->assertFalse($needsReview->isQualifiedForCustomerDisplay());
-        $this->assertNull($product->qualifiedAgronomistVerification());
-
-        // Verified with active agronomist qualifies and preserves history
+        // Assign product to agronomist -> Assigned does NOT qualify for customer display
         Livewire::actingAs($this->admin)
             ->test(ProductVerificationsIndex::class)
-            ->call('openVerifyModal', $product->id)
-            ->set('agronomistId', (string) $agronomist->id)
-            ->set('status', ProductVerificationStatus::Verified->value)
-            ->set('verificationNote', 'Soil & pesticide residue clear')
-            ->call('saveVerification')
+            ->call('openAssignModal', $product->id)
+            ->set('assignAgronomistId', (string) $agronomist->id)
+            ->set('assignmentInstructions', 'Check organic certification')
+            ->call('assignProduct')
             ->assertHasNoErrors()
-            ->assertDispatched('naati-toast', type: 'success', title: 'Verification Recorded');
+            ->assertDispatched('naati-toast', type: 'success', title: 'Product Assigned');
+
+        $assigned = ProductVerification::query()->where('product_id', $product->id)->where('is_current', true)->firstOrFail();
+        $this->assertSame(ProductVerificationStatus::Assigned, $assigned->status);
+        $this->assertFalse($assigned->isQualifiedForCustomerDisplay());
+        $this->assertNull($product->fresh()->qualifiedAgronomistVerification());
+
+        // Agronomist submits Verified -> SubmittedVerified still does NOT qualify until Admin approves
+        $verService = app(ProductVerificationService::class);
+        $submitted = $verService->submitAgronomistDecision(
+            $agronomistUser,
+            $assigned,
+            'verified',
+            'Soil & pesticide residue clear',
+        );
+        $this->assertSame(ProductVerificationStatus::SubmittedVerified, $submitted->status);
+        $this->assertFalse($submitted->isQualifiedForCustomerDisplay());
+        $this->assertNull($product->fresh()->qualifiedAgronomistVerification());
+
+        // Admin approves submission -> ApprovedByAdmin qualifies for customer display
+        Livewire::actingAs($this->admin)
+            ->test(ProductVerificationsIndex::class)
+            ->call('openReviewModal', $submitted->id)
+            ->set('adminRemarks', 'Approved for storefront badge')
+            ->call('approveSubmission')
+            ->assertHasNoErrors()
+            ->assertDispatched('naati-toast', type: 'success', title: 'Verification Approved');
 
         $qualified = $product->fresh()->qualifiedAgronomistVerification();
         $this->assertNotNull($qualified);
+        $this->assertSame(ProductVerificationStatus::ApprovedByAdmin, $qualified->status);
         $this->assertSame('Dr. Kavitha Rao', $qualified->agronomist->name);
-        $this->assertSame(3, ProductVerification::query()->where('product_id', $product->id)->count());
         $this->assertSame(1, ProductVerification::query()->where('product_id', $product->id)->where('is_current', true)->count());
 
         // Deactivating agronomist immediately disqualifies customer-facing display
@@ -272,19 +286,15 @@ class Phase9ProductExperienceTest extends TestCase
 
         $this->assertNull($product->fresh()->qualifiedAgronomistVerification());
 
-        // Inactive agronomist cannot be newly recorded as Verified
+        // Inactive agronomist cannot be newly assigned
         try {
-            $verService->recordVerification($this->admin, [
-                'product_id' => $product->id,
-                'agronomist_id' => $agronomist->id,
-                'status' => ProductVerificationStatus::Verified->value,
-            ]);
+            $verService->assignProduct($this->admin, $product, $agronomist->fresh());
             $this->fail('Expected ValidationException for inactive agronomist.');
         } catch (ValidationException $e) {
             $this->assertArrayHasKey('agronomist_id', $e->errors());
         }
 
-        // Unauthorized role cannot create agronomist or record verification
+        // Unauthorized role cannot create agronomist or assign verification
         try {
             app(AgronomistService::class)->create($this->orderManager, ['name' => 'No', 'qualification' => 'None']);
             $this->fail('Expected AuthorizationException for unauthorized agronomist create.');

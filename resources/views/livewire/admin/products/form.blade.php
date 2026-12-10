@@ -267,7 +267,7 @@
                     @else
                         <div class="space-y-3">
                             @foreach ($highlights as $index => $highlight)
-                                <div wire:key="highlight-row-{{ $index }}" class="rounded-control border border-border-subtle bg-surface-subtle p-4 space-y-3">
+                                <div wire:key="{{ $highlight['row_key'] ?? 'highlight-row-'.$index }}" class="rounded-control border border-border-subtle bg-surface-subtle p-4 space-y-3">
                                     <div class="flex flex-wrap items-center justify-between gap-2">
                                         <span class="text-label-sm font-semibold text-primary">Highlight #{{ $index + 1 }}</span>
                                         <div class="flex items-center gap-1.5">
@@ -314,21 +314,87 @@
                                         </div>
 
                                         <div class="sm:col-span-2">
-                                            <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Optional Icon / Image</label>
-                                            <div class="flex flex-wrap items-center gap-3">
-                                                @if (! empty($highlight['icon_path']))
-                                                    <img
-                                                        src="{{ route('admin.catalogue.media', ['path' => $highlight['icon_path']]) }}"
-                                                        alt="{{ $highlight['title'] ?: 'Highlight icon' }}"
-                                                        class="h-10 w-10 rounded-control border border-border-subtle object-cover"
-                                                    />
-                                                @endif
-                                                <input
-                                                    type="file"
-                                                    accept="image/jpeg,image/png,image/webp"
-                                                    wire:model="highlightIconUploads.{{ $index }}"
-                                                    class="text-xs text-[var(--nb-text-secondary)]"
-                                                />
+                                            @php
+                                                $rowKey = $highlight['row_key'] ?? 'highlight-row-'.$index;
+                                                $tempIcon = $highlightIconUploads[$index] ?? null;
+                                                $hasTempIcon = $tempIcon instanceof \Illuminate\Http\UploadedFile;
+                                                $hasSavedIcon = ! empty($highlight['icon_path']) && empty($highlight['remove_icon']);
+                                                $pendingIconRemoval = ! empty($highlight['icon_path']) && ! empty($highlight['remove_icon']);
+                                            @endphp
+                                            <label class="mb-1.5 block text-xs font-medium text-[var(--nb-text-secondary)]">Optional Icon / Image</label>
+                                            <div class="flex flex-wrap items-center gap-3 rounded-control border border-border-subtle bg-card p-3">
+                                                <div class="h-12 w-12 shrink-0 overflow-hidden rounded-control border border-border-subtle bg-surface-subtle flex items-center justify-center">
+                                                    @if ($hasTempIcon)
+                                                        <img
+                                                            src="{{ $tempIcon->temporaryUrl() }}"
+                                                            alt="Selected highlight icon preview"
+                                                            class="h-full w-full object-cover"
+                                                        />
+                                                    @elseif ($hasSavedIcon)
+                                                        <img
+                                                            src="{{ route('admin.catalogue.media', ['path' => $highlight['icon_path']]) }}"
+                                                            alt="{{ $highlight['title'] ?: 'Highlight icon' }}"
+                                                            class="h-full w-full object-cover"
+                                                        />
+                                                    @else
+                                                        <x-admin.lucide name="image" class="h-5 w-5 text-outline" />
+                                                    @endif
+                                                </div>
+
+                                                <div class="min-w-0 flex-1 space-y-1">
+                                                    <div class="flex flex-wrap items-center gap-2">
+                                                        @if ($hasTempIcon)
+                                                            <x-admin.badge variant="info">New Icon</x-admin.badge>
+                                                            <span class="truncate text-xs text-outline">{{ $tempIcon->getClientOriginalName() }}</span>
+                                                        @elseif ($hasSavedIcon)
+                                                            <x-admin.badge variant="success">Saved Icon</x-admin.badge>
+                                                        @elseif ($pendingIconRemoval)
+                                                            <x-admin.badge variant="warning">Pending Removal</x-admin.badge>
+                                                        @else
+                                                            <span class="text-xs text-outline">No icon uploaded • JPEG, PNG, WebP (max 2 MB)</span>
+                                                        @endif
+                                                    </div>
+
+                                                    <div class="flex flex-wrap items-center gap-2">
+                                                        <label
+                                                            for="highlight-icon-input-{{ $rowKey }}"
+                                                            class="inline-flex items-center gap-1.5 rounded-control border border-border-strong bg-surface-subtle px-2.5 py-1.5 text-xs font-semibold text-primary hover:border-secondary hover:bg-card transition-colors cursor-pointer"
+                                                        >
+                                                            <x-admin.lucide name="upload" class="h-3.5 w-3.5 text-secondary" />
+                                                            <span>{{ ($hasTempIcon || $hasSavedIcon) ? 'Replace Icon' : 'Upload Icon' }}</span>
+                                                            <input
+                                                                id="highlight-icon-input-{{ $rowKey }}"
+                                                                type="file"
+                                                                accept="image/jpeg,image/png,image/webp"
+                                                                wire:model="highlightIconUploads.{{ $index }}"
+                                                                class="sr-only"
+                                                            />
+                                                        </label>
+
+                                                        @if ($hasTempIcon || $hasSavedIcon)
+                                                            <button
+                                                                type="button"
+                                                                wire:click="removeHighlightIcon({{ $index }})"
+                                                                class="inline-flex items-center gap-1.5 rounded-control border border-border-subtle bg-card px-2.5 py-1.5 text-xs font-semibold text-danger hover:bg-surface-subtle transition-colors cursor-pointer"
+                                                            >
+                                                                <x-admin.lucide name="trash-2" class="h-3.5 w-3.5" />
+                                                                <span>{{ $hasTempIcon ? 'Clear' : 'Remove' }}</span>
+                                                            </button>
+                                                        @elseif ($pendingIconRemoval)
+                                                            <button
+                                                                type="button"
+                                                                wire:click="restoreHighlightIcon({{ $index }})"
+                                                                class="inline-flex items-center gap-1.5 rounded-control border border-border-subtle bg-card px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-surface-subtle transition-colors cursor-pointer"
+                                                            >
+                                                                <x-admin.lucide name="refresh-cw" class="h-3.5 w-3.5" />
+                                                                <span>Keep Existing</span>
+                                                            </button>
+                                                        @endif
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div wire:loading wire:target="highlightIconUploads.{{ $index }}" class="mt-1 text-xs font-medium text-secondary">
+                                                Uploading icon preview...
                                             </div>
                                             @error("highlights.{$index}.icon") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
                                         </div>

@@ -18,8 +18,23 @@
         </div>
     </x-admin.page-header>
 
+    @if ($oneTimeSetupUrl)
+        <x-admin.alert variant="info" title="One-Time Portal Setup / Reset Link">
+            <div class="space-y-2 text-xs">
+                <p>Share this one-time link securely with {{ $agronomist->name }}. It is shown once and is never stored in audit logs.</p>
+                <div class="break-all rounded-md border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 font-mono text-[var(--nb-text-primary)]">
+                    {{ $oneTimeSetupUrl }}
+                </div>
+                <div>
+                    <x-admin.button type="button" size="sm" variant="secondary" wire:click="dismissSetupUrl">Dismiss</x-admin.button>
+                </div>
+            </div>
+        </x-admin.alert>
+    @endif
+
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <x-admin.card title="Profile Details">
+        <div class="space-y-6">
+            <x-admin.card title="Profile Details">
             <div class="space-y-4 text-sm">
                 <div class="flex items-center gap-4">
                     @if ($agronomist->photo_path)
@@ -49,6 +64,56 @@
                 @endif
             </div>
         </x-admin.card>
+
+        <x-admin.card title="Portal Login Account">
+            <div class="space-y-4 text-sm">
+                @if ($agronomist->user)
+                    <div class="space-y-2">
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Login Email</div>
+                            <div class="break-all font-medium text-[var(--nb-text-primary)]">{{ $agronomist->user->email }}</div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <x-admin.badge :variant="$agronomist->hasActivePortalAccount() ? 'success' : 'warning'">
+                                {{ $agronomist->hasActivePortalAccount() ? 'Portal Eligible' : 'Portal Inactive' }}
+                            </x-admin.badge>
+                            <x-admin.badge :variant="$agronomist->portal_access_enabled ? 'success' : 'danger'">
+                                Access: {{ $agronomist->portal_access_enabled ? 'Enabled' : 'Suspended' }}
+                            </x-admin.badge>
+                        </div>
+                        <div class="text-xs text-[var(--nb-text-secondary)]">
+                            Account Status: {{ $agronomist->user->account_status?->value ?? 'Active' }}
+                            @if ($agronomist->account_invited_at)
+                                • Invited {{ $agronomist->account_invited_at->format('d M Y') }}
+                            @endif
+                            @if ($agronomist->account_suspended_at)
+                                • Suspended {{ $agronomist->account_suspended_at->format('d M Y') }}
+                            @endif
+                        </div>
+                    </div>
+                    @can('agronomists.manage-account')
+                        <div class="flex flex-wrap gap-2 pt-2">
+                            <x-admin.button type="button" size="sm" variant="secondary" wire:click="togglePortalAccess">
+                                {{ $agronomist->portal_access_enabled ? 'Suspend Portal Access' : 'Activate Portal Access' }}
+                            </x-admin.button>
+                            <x-admin.button type="button" size="sm" variant="secondary" wire:click="initiatePasswordReset">
+                                Password Reset Link
+                            </x-admin.button>
+                        </div>
+                    @endcan
+                @else
+                    <p class="text-xs text-[var(--nb-text-secondary)]">
+                        No portal login account is linked yet. Create a portal account so this agronomist can sign in and review assigned products.
+                    </p>
+                    @can('agronomists.manage-account')
+                        <x-admin.button type="button" size="sm" variant="primary" wire:click="openCreatePortalModal">
+                            Create Portal Account
+                        </x-admin.button>
+                    @endcan
+                @endif
+            </div>
+        </x-admin.card>
+        </div>
 
         <div class="lg:col-span-2">
             <x-admin.card title="Product Verification History" :padding="false">
@@ -89,4 +154,32 @@
             </x-admin.card>
         </div>
     </div>
+
+    <x-admin.modal name="create-portal-account-modal" title="Create Agronomist Portal Account" maxWidth="lg">
+        <form wire:submit="createPortalAccount" class="space-y-4">
+            <x-admin.input
+                label="Login Email"
+                type="email"
+                wire:model="portalEmail"
+                required
+                :error="$errors->first('portalEmail')"
+            />
+            <x-admin.input
+                label="Mobile Number (Optional)"
+                type="text"
+                wire:model="portalMobileNumber"
+                :error="$errors->first('portalMobileNumber')"
+            />
+            <x-admin.input
+                label="Initial Password (Optional — leave blank to generate a one-time setup link)"
+                type="password"
+                wire:model="portalPassword"
+                :error="$errors->first('portalPassword')"
+            />
+            <div class="flex justify-end gap-2 pt-2">
+                <x-admin.button type="button" variant="secondary" x-on:click="$dispatch('close-modal', { name: 'create-portal-account-modal' })">Cancel</x-admin.button>
+                <x-admin.button type="submit" variant="primary">Create Portal Account</x-admin.button>
+            </div>
+        </form>
+    </x-admin.modal>
 </div>

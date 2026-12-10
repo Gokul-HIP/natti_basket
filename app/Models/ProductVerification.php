@@ -18,6 +18,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'document_path',
     'document_original_name',
     'is_current',
+    'assigned_by',
+    'assigned_at',
+    'assignment_instructions',
+    'submitted_by_agronomist_at',
+    'agronomist_decision',
+    'agronomist_remarks',
+    'reviewed_by',
+    'reviewed_at',
+    'admin_remarks',
     'created_by',
     'updated_by',
 ])]
@@ -34,9 +43,24 @@ class ProductVerification extends Model
             'status' => ProductVerificationStatus::class,
             'verified_at' => 'date',
             'is_current' => 'boolean',
+            'assigned_by' => 'integer',
+            'assigned_at' => 'datetime',
+            'submitted_by_agronomist_at' => 'datetime',
+            'reviewed_by' => 'integer',
+            'reviewed_at' => 'datetime',
             'created_by' => 'integer',
             'updated_by' => 'integer',
         ];
+    }
+
+    public function assignedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_by');
+    }
+
+    public function reviewedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
     }
 
     public function product(): BelongsTo
@@ -63,14 +87,14 @@ class ProductVerification extends Model
     {
         return $query
             ->where('product_verifications.is_current', true)
-            ->where('product_verifications.status', ProductVerificationStatus::Verified->value)
+            ->where('product_verifications.status', ProductVerificationStatus::ApprovedByAdmin->value)
             ->whereHas('agronomist', static fn (Builder $q): Builder => $q->where('agronomists.is_active', true));
     }
 
     public function isQualifiedForCustomerDisplay(): bool
     {
         return $this->is_current
-            && $this->status === ProductVerificationStatus::Verified
+            && $this->status === ProductVerificationStatus::ApprovedByAdmin
             && ($this->agronomist?->is_active ?? false);
     }
 }
