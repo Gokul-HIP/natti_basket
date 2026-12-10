@@ -8,10 +8,6 @@
         </x-slot:actions>
     </x-admin.page-header>
 
-    @if (session('status'))
-        <x-admin.alert variant="success">{{ session('status') }}</x-admin.alert>
-    @endif
-
     @if ($errors->any())
         <x-admin.alert variant="danger">
             <ul class="list-disc pl-4 text-xs">

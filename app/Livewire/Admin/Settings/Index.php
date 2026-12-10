@@ -41,7 +41,7 @@ class Index extends Component
         $paise = (int) round(((float) $this->minimumOrderValueRupees) * 100);
         $settings->updateMinimumOrderValuePaise(auth()->user(), $paise);
         $this->minimumOrderValueRupees = number_format($paise / 100, 2, '.', '');
-        session()->flash('status', 'Minimum Order Value updated.');
+        $this->dispatch('naati-toast', type: 'success', title: 'Settings Updated', message: 'Minimum Order Value updated.');
     }
 
     public function saveMaintenanceMode(SystemSettingService $settings): void
@@ -56,7 +56,12 @@ class Index extends Component
         $state = $settings->maintenanceState();
         $this->maintenanceUpdatedBy = $state['updated_by_name'];
         $this->maintenanceUpdatedAt = $state['updated_at'];
-        session()->flash('status', $this->maintenanceEnabled ? 'Maintenance mode enabled.' : 'Maintenance mode disabled.');
+        $this->dispatch(
+            'naati-toast',
+            type: $this->maintenanceEnabled ? 'warning' : 'success',
+            title: 'Maintenance Mode Updated',
+            message: $this->maintenanceEnabled ? 'Maintenance mode enabled.' : 'Maintenance mode disabled.',
+        );
     }
 
     public function render(): View

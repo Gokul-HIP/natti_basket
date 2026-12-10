@@ -4,10 +4,6 @@
         subtitle="Review, approve, process, reject, and reconcile customer refund requests."
     />
 
-    @if (session('status'))
-        <x-admin.alert variant="success">{{ session('status') }}</x-admin.alert>
-    @endif
-
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <x-admin.card>
             <div class="text-xs font-medium text-[var(--nb-text-secondary)]">Pending Approval</div>

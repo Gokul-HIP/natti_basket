@@ -40,7 +40,7 @@ class DeliveryRefundPolicies extends Component
             (bool) ($this->activeFlags[$policyId] ?? true),
             $this->notes[$policyId] ?? null,
         );
-        session()->flash('status', "Updated policy for {$policy->label}.");
+        $this->dispatch('naati-toast', type: 'success', title: 'Refund Policy Updated', message: "Updated policy for {$policy->label}.");
     }
 
     public function render(DeliveryFailureRefundPolicyService $service): View

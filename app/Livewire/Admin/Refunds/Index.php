@@ -52,7 +52,7 @@ class Index extends Component
     {
         $refund = OrderRefund::query()->with('order')->findOrFail($refundId);
         $refundService->approveAndProcessRefund(auth()->user(), $refund);
-        session()->flash('status', "Refund {$refund->refund_reference} processed.");
+        $this->dispatch('naati-toast', type: 'success', title: 'Refund Processed', message: "Refund {$refund->refund_reference} processed.");
     }
 
     public function rejectRefund(int $refundId, OrderRefundService $refundService): void
@@ -60,14 +60,14 @@ class Index extends Component
         $refund = OrderRefund::query()->with('order')->findOrFail($refundId);
         $refundService->rejectRefund(auth()->user(), $refund, $this->rejectReason ?: 'Rejected by Accounts Staff');
         $this->rejectReason = '';
-        session()->flash('status', "Refund {$refund->refund_reference} rejected.");
+        $this->dispatch('naati-toast', type: 'warning', title: 'Refund Rejected', message: "Refund {$refund->refund_reference} rejected.");
     }
 
     public function reconcile(int $refundId, OrderRefundService $refundService): void
     {
         $refund = OrderRefund::query()->with('order')->findOrFail($refundId);
         $refundService->reconcileUncertainRefund(auth()->user(), $refund);
-        session()->flash('status', "Refund {$refund->refund_reference} reconciled.");
+        $this->dispatch('naati-toast', type: 'success', title: 'Refund Reconciled', message: "Refund {$refund->refund_reference} reconciled.");
     }
 
     public function render(): View

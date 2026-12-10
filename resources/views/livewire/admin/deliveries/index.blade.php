@@ -4,14 +4,6 @@
         subtitle="Track dispatch readiness, store & partner assignments, failed deliveries, and returns."
     />
 
-    @if (session('status'))
-        <x-admin.alert variant="success">{{ session('status') }}</x-admin.alert>
-    @endif
-
-    @if (session('error'))
-        <x-admin.alert variant="danger">{{ session('error') }}</x-admin.alert>
-    @endif
-
     <x-admin.card>
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>

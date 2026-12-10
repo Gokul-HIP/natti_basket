@@ -8,10 +8,6 @@
         </x-slot:actions>
     </x-admin.page-header>
 
-    @if (session('status'))
-        <x-admin.alert variant="success">{{ session('status') }}</x-admin.alert>
-    @endif
-
     @if ($order === null)
         <x-admin.empty-state icon="local_shipping" title="Delivery not found" description="No assigned order matches this reference." />
     @else

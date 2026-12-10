@@ -59,8 +59,8 @@ class DeliveryShow extends Component
     {
         $order = $this->authorizeAssignedOrder();
         $service->dispatchOrder(auth()->user(), $order);
-        session()->flash('status', 'Order dispatched.');
         $this->order = $order->fresh();
+        $this->dispatch('naati-toast', type: 'info', title: 'Order Dispatched', message: 'Order dispatched.');
     }
 
     public function markDelivered(OrderDeliveryService $service): void
@@ -68,8 +68,8 @@ class DeliveryShow extends Component
         $order = $this->authorizeAssignedOrder();
         $service->markDelivered(auth()->user(), $order, $this->notes ?: null);
         $this->notes = '';
-        session()->flash('status', 'Order marked delivered.');
         $this->order = $order->fresh();
+        $this->dispatch('naati-toast', type: 'success', title: 'Order Delivered', message: 'Order marked delivered.');
     }
 
     public function markDeliveryFailed(OrderDeliveryService $service): void
@@ -77,8 +77,8 @@ class DeliveryShow extends Component
         $order = $this->authorizeAssignedOrder();
         $service->markDeliveryFailed(auth()->user(), $order, DeliveryFailureReason::from($this->failureReason), $this->notes ?: null);
         $this->notes = '';
-        session()->flash('status', 'Delivery failure recorded.');
         $this->order = $order->fresh();
+        $this->dispatch('naati-toast', type: 'warning', title: 'Delivery Failed', message: 'Delivery failure recorded.');
     }
 
     public function reattemptDelivery(OrderDeliveryService $service): void
@@ -86,8 +86,8 @@ class DeliveryShow extends Component
         $order = $this->authorizeAssignedOrder();
         $service->reattemptDelivery(auth()->user(), $order, $this->notes ?: null);
         $this->notes = '';
-        session()->flash('status', 'Delivery reattempt started.');
         $this->order = $order->fresh();
+        $this->dispatch('naati-toast', type: 'info', title: 'Delivery Reattempt', message: 'Delivery reattempt started.');
     }
 
     public function initiateReturnToStore(OrderDeliveryService $service): void
@@ -95,8 +95,8 @@ class DeliveryShow extends Component
         $order = $this->authorizeAssignedOrder();
         $service->initiateReturnToStore(auth()->user(), $order, $this->notes ?: null);
         $this->notes = '';
-        session()->flash('status', 'Return to store initiated.');
         $this->order = $order->fresh();
+        $this->dispatch('naati-toast', type: 'warning', title: 'Return Initiated', message: 'Return to store initiated.');
     }
 
     public function render(): View

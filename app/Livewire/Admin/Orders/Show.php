@@ -18,6 +18,7 @@ use App\Services\OrderReturnService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 class Show extends Component
@@ -63,122 +64,161 @@ class Show extends Component
 
     public function processSandboxPayment(OrderPaymentService $paymentService): void
     {
-        $method = OrderPaymentMethod::from($this->paymentMethod);
-        $paymentService->processPayment(
-            auth()->user(),
-            $this->order->fresh(),
-            $method,
-            'ui-pay-'.Str::uuid()->toString(),
-            ['simulate' => $this->paymentSimulate],
-        );
-        session()->flash('status', 'Sandbox payment processed.');
-        $this->syncOrderState($this->order);
+        $this->runOrderAction(function () use ($paymentService): string {
+            $method = OrderPaymentMethod::from($this->paymentMethod);
+            $paymentService->processPayment(
+                auth()->user(),
+                $this->order->fresh(),
+                $method,
+                'ui-pay-'.Str::uuid()->toString(),
+                ['simulate' => $this->paymentSimulate],
+            );
+            $this->syncOrderState($this->order);
+
+            return 'Sandbox payment processed.';
+        }, 'Payment Updated');
     }
 
     public function reconcilePayment(int $paymentId, string $resolution, OrderPaymentService $paymentService): void
     {
-        $payment = OrderPayment::query()->where('order_id', $this->order->id)->findOrFail($paymentId);
-        $paymentService->reconcilePaymentMismatch(auth()->user(), $payment, $resolution, $this->reconcileNotes ?: 'Reconciled via admin UI');
-        $this->reconcileNotes = '';
-        session()->flash('status', 'Payment mismatch reconciled.');
-        $this->syncOrderState($this->order);
+        $this->runOrderAction(function () use ($paymentId, $resolution, $paymentService): string {
+            $payment = OrderPayment::query()->where('order_id', $this->order->id)->findOrFail($paymentId);
+            $paymentService->reconcilePaymentMismatch(auth()->user(), $payment, $resolution, $this->reconcileNotes ?: 'Reconciled via admin UI');
+            $this->reconcileNotes = '';
+            $this->syncOrderState($this->order);
+
+            return 'Payment mismatch reconciled.';
+        }, 'Payment Reconciled');
     }
 
     public function assignStore(OrderFulfillmentService $fulfillmentService, bool $auto = false): void
     {
-        $store = (! $auto && $this->selectedStoreId) ? LocalStore::query()->findOrFail((int) $this->selectedStoreId) : null;
-        $updated = $fulfillmentService->assignStore(auth()->user(), $this->order->fresh(), $store, $auto ? 'Automatic store assignment' : 'Manual store assignment');
-        session()->flash('status', "Store assigned: {$updated->assignedStore?->name}.");
-        $this->syncOrderState($updated);
+        $this->runOrderAction(function () use ($fulfillmentService, $auto): string {
+            $store = (! $auto && $this->selectedStoreId) ? LocalStore::query()->findOrFail((int) $this->selectedStoreId) : null;
+            $updated = $fulfillmentService->assignStore(auth()->user(), $this->order->fresh(), $store, $auto ? 'Automatic store assignment' : 'Manual store assignment');
+            $this->syncOrderState($updated);
+
+            return "Store assigned: {$updated->assignedStore?->name}.";
+        }, 'Store Assigned');
     }
 
     public function assignPartner(OrderDeliveryService $deliveryService, bool $auto = false): void
     {
-        $partner = (! $auto && $this->selectedPartnerId) ? DeliveryPartner::query()->findOrFail((int) $this->selectedPartnerId) : null;
-        $updated = $deliveryService->assignPartner(auth()->user(), $this->order->fresh(), $partner, $auto ? 'Automatic partner assignment' : 'Manual partner assignment');
-        $partnerName = $updated->assignedDeliveryPartner?->user?->name ?? 'Assigned partner';
-        session()->flash('status', "Delivery partner assigned: {$partnerName}.");
-        $this->syncOrderState($updated);
+        $this->runOrderAction(function () use ($deliveryService, $auto): string {
+            $partner = (! $auto && $this->selectedPartnerId) ? DeliveryPartner::query()->findOrFail((int) $this->selectedPartnerId) : null;
+            $updated = $deliveryService->assignPartner(auth()->user(), $this->order->fresh(), $partner, $auto ? 'Automatic partner assignment' : 'Manual partner assignment');
+            $partnerName = $updated->assignedDeliveryPartner?->user?->name ?? 'Assigned partner';
+            $this->syncOrderState($updated);
+
+            return "Delivery partner assigned: {$partnerName}.";
+        }, 'Partner Assigned');
     }
 
     public function confirmOrder(OrderFulfillmentService $fulfillmentService): void
     {
-        $fulfillmentService->confirmOrder(auth()->user(), $this->order->fresh());
-        session()->flash('status', 'Order confirmed and inventory reserved.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($fulfillmentService): string {
+            $fulfillmentService->confirmOrder(auth()->user(), $this->order->fresh());
+            $this->order->refresh();
+
+            return 'Order confirmed and inventory reserved.';
+        }, 'Order Confirmed');
     }
 
     public function startPacking(OrderFulfillmentService $fulfillmentService): void
     {
-        $fulfillmentService->startPacking(auth()->user(), $this->order->fresh());
-        session()->flash('status', 'Order moved to packing.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($fulfillmentService): string {
+            $fulfillmentService->startPacking(auth()->user(), $this->order->fresh());
+            $this->order->refresh();
+
+            return 'Order moved to packing.';
+        }, 'Packing Started', 'info');
     }
 
     public function markReadyForDispatch(OrderFulfillmentService $fulfillmentService): void
     {
-        $fulfillmentService->markReadyForDispatch(auth()->user(), $this->order->fresh());
-        session()->flash('status', 'Order marked ready for dispatch.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($fulfillmentService): string {
+            $fulfillmentService->markReadyForDispatch(auth()->user(), $this->order->fresh());
+            $this->order->refresh();
+
+            return 'Order marked ready for dispatch.';
+        }, 'Ready for Dispatch');
     }
 
     public function dispatchOrder(OrderDeliveryService $deliveryService): void
     {
-        $deliveryService->dispatchOrder(auth()->user(), $this->order->fresh());
-        session()->flash('status', 'Order dispatched and inventory deducted.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($deliveryService): string {
+            $deliveryService->dispatchOrder(auth()->user(), $this->order->fresh());
+            $this->order->refresh();
+
+            return 'Order dispatched and inventory deducted.';
+        }, 'Order Dispatched', 'info');
     }
 
     public function markDelivered(OrderDeliveryService $deliveryService): void
     {
-        $deliveryService->markDelivered(auth()->user(), $this->order->fresh(), $this->deliveryNotes ?: null);
-        $this->deliveryNotes = '';
-        session()->flash('status', 'Order marked delivered and completed.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($deliveryService): string {
+            $deliveryService->markDelivered(auth()->user(), $this->order->fresh(), $this->deliveryNotes ?: null);
+            $this->deliveryNotes = '';
+            $this->order->refresh();
+
+            return 'Order marked delivered and completed.';
+        }, 'Order Delivered');
     }
 
     public function markDeliveryFailed(OrderDeliveryService $deliveryService): void
     {
-        $deliveryService->markDeliveryFailed(
-            auth()->user(),
-            $this->order->fresh(),
-            DeliveryFailureReason::from($this->failureReason),
-            $this->deliveryNotes ?: null,
-        );
-        $this->deliveryNotes = '';
-        session()->flash('status', 'Delivery failure recorded.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($deliveryService): string {
+            $deliveryService->markDeliveryFailed(
+                auth()->user(),
+                $this->order->fresh(),
+                DeliveryFailureReason::from($this->failureReason),
+                $this->deliveryNotes ?: null,
+            );
+            $this->deliveryNotes = '';
+            $this->order->refresh();
+
+            return 'Delivery failure recorded.';
+        }, 'Delivery Failed', 'warning');
     }
 
     public function reattemptDelivery(OrderDeliveryService $deliveryService): void
     {
-        $deliveryService->reattemptDelivery(auth()->user(), $this->order->fresh(), $this->deliveryNotes ?: null);
-        $this->deliveryNotes = '';
-        session()->flash('status', 'Delivery reattempt started.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($deliveryService): string {
+            $deliveryService->reattemptDelivery(auth()->user(), $this->order->fresh(), $this->deliveryNotes ?: null);
+            $this->deliveryNotes = '';
+            $this->order->refresh();
+
+            return 'Delivery reattempt started.';
+        }, 'Delivery Reattempt', 'info');
     }
 
     public function initiateReturnToStore(OrderDeliveryService $deliveryService): void
     {
-        $deliveryService->initiateReturnToStore(auth()->user(), $this->order->fresh(), $this->deliveryNotes ?: null);
-        $this->deliveryNotes = '';
-        session()->flash('status', 'Return-to-store case initiated.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($deliveryService): string {
+            $deliveryService->initiateReturnToStore(auth()->user(), $this->order->fresh(), $this->deliveryNotes ?: null);
+            $this->deliveryNotes = '';
+            $this->order->refresh();
+
+            return 'Return-to-store case initiated.';
+        }, 'Return Initiated', 'warning');
     }
 
     public function receiveReturnBatch(OrderReturnService $returnService): void
     {
-        $lines = [];
-        foreach ($this->receiveQuantities as $orderItemId => $qty) {
-            if (is_numeric($qty) && (float) $qty > 0) {
-                $lines[] = ['order_item_id' => (int) $orderItemId, 'received_quantity' => (string) $qty];
+        $this->runOrderAction(function () use ($returnService): string {
+            $lines = [];
+            foreach ($this->receiveQuantities as $orderItemId => $qty) {
+                if (is_numeric($qty) && (float) $qty > 0) {
+                    $lines[] = ['order_item_id' => (int) $orderItemId, 'received_quantity' => (string) $qty];
+                }
             }
-        }
-        $returnService->receiveReturn(auth()->user(), $this->order->fresh(), $lines, 'ui-rec-'.Str::uuid()->toString(), $this->returnNotes ?: null);
-        $this->receiveQuantities = [];
-        $this->returnNotes = '';
-        session()->flash('status', 'Return receipt batch recorded.');
-        $this->order->refresh();
+            $returnService->receiveReturn(auth()->user(), $this->order->fresh(), $lines, 'ui-rec-'.Str::uuid()->toString(), $this->returnNotes ?: null);
+            $this->receiveQuantities = [];
+            $this->returnNotes = '';
+            $this->order->refresh();
+
+            return 'Return receipt batch recorded.';
+        }, 'Return Received');
     }
 
     public function inspectReturnBatch(OrderReturnService $returnService): void
@@ -187,57 +227,87 @@ class Show extends Component
         if ($orderReturn === null) {
             return;
         }
-        $lines = [];
-        foreach ($orderReturn->items as $item) {
-            $sellable = $this->inspectSellableQuantities[$item->order_item_id] ?? '0';
-            $damaged = $this->inspectDamagedQuantities[$item->order_item_id] ?? '0';
-            if ((float) $sellable > 0 || (float) $damaged > 0) {
-                $lines[] = [
-                    'order_item_id' => $item->order_item_id,
-                    'sellable_quantity' => (string) $sellable,
-                    'damaged_quantity' => (string) $damaged,
-                ];
+        $this->runOrderAction(function () use ($returnService, $orderReturn): string {
+            $lines = [];
+            foreach ($orderReturn->items as $item) {
+                $sellable = $this->inspectSellableQuantities[$item->order_item_id] ?? '0';
+                $damaged = $this->inspectDamagedQuantities[$item->order_item_id] ?? '0';
+                if ((float) $sellable > 0 || (float) $damaged > 0) {
+                    $lines[] = [
+                        'order_item_id' => $item->order_item_id,
+                        'sellable_quantity' => (string) $sellable,
+                        'damaged_quantity' => (string) $damaged,
+                    ];
+                }
             }
-        }
-        $returnService->inspectReturn(auth()->user(), $this->order->fresh(), $lines, 'ui-insp-'.Str::uuid()->toString(), $this->returnNotes ?: null);
-        $this->inspectSellableQuantities = [];
-        $this->inspectDamagedQuantities = [];
-        $this->returnNotes = '';
-        session()->flash('status', 'Return inspection recorded.');
-        $this->order->refresh();
+            $returnService->inspectReturn(auth()->user(), $this->order->fresh(), $lines, 'ui-insp-'.Str::uuid()->toString(), $this->returnNotes ?: null);
+            $this->inspectSellableQuantities = [];
+            $this->inspectDamagedQuantities = [];
+            $this->returnNotes = '';
+            $this->order->refresh();
+
+            return 'Return inspection recorded.';
+        }, 'Return Inspected');
     }
 
     public function cancelOrder(OrderFulfillmentService $fulfillmentService): void
     {
-        $fulfillmentService->cancelOrder(auth()->user(), $this->order->fresh(), $this->cancelReason);
-        $this->cancelReason = '';
-        session()->flash('status', 'Order cancelled.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($fulfillmentService): string {
+            $fulfillmentService->cancelOrder(auth()->user(), $this->order->fresh(), $this->cancelReason);
+            $this->cancelReason = '';
+            $this->order->refresh();
+
+            return 'Order cancelled.';
+        }, 'Order Cancelled', 'warning');
     }
 
     public function requestRefund(OrderRefundService $refundService): void
     {
-        $amountPaise = (int) round(((float) ($this->refundAmountRupees ?: 0)) * 100);
-        $refundService->requestRefund(
-            auth()->user(),
-            $this->order->fresh(),
-            $amountPaise,
-            $this->refundReason,
-            'manual',
-            'ui-ref-'.Str::uuid()->toString(),
-        );
-        $this->refundAmountRupees = '';
-        $this->refundReason = '';
-        session()->flash('status', 'Refund request submitted.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($refundService): string {
+            $amountPaise = (int) round(((float) ($this->refundAmountRupees ?: 0)) * 100);
+            $refundService->requestRefund(
+                auth()->user(),
+                $this->order->fresh(),
+                $amountPaise,
+                $this->refundReason,
+                'manual',
+                'ui-ref-'.Str::uuid()->toString(),
+            );
+            $this->refundAmountRupees = '';
+            $this->refundReason = '';
+            $this->order->refresh();
+
+            return 'Refund request submitted.';
+        }, 'Refund Requested');
     }
 
     public function approveRefund(int $refundId, OrderRefundService $refundService): void
     {
-        $refund = OrderRefund::query()->where('order_id', $this->order->id)->findOrFail($refundId);
-        $refundService->approveAndProcessRefund(auth()->user(), $refund);
-        session()->flash('status', 'Refund approved and processed.');
-        $this->order->refresh();
+        $this->runOrderAction(function () use ($refundId, $refundService): string {
+            $refund = OrderRefund::query()->where('order_id', $this->order->id)->findOrFail($refundId);
+            $refundService->approveAndProcessRefund(auth()->user(), $refund);
+            $this->order->refresh();
+
+            return 'Refund approved and processed.';
+        }, 'Refund Processed');
+    }
+
+    private function runOrderAction(callable $action, string $title, string $type = 'success'): void
+    {
+        try {
+            $message = $action();
+            $this->dispatch('naati-toast', type: $type, title: $title, message: $message);
+        } catch (ValidationException $e) {
+            $firstError = collect($e->errors())->flatten()->first();
+            $this->dispatch(
+                'naati-toast',
+                type: 'error',
+                title: 'Action Failed',
+                message: is_string($firstError) && $firstError !== '' ? $firstError : 'Please check the highlighted validation errors.',
+            );
+
+            throw $e;
+        }
     }
 
     public function render(AssignmentEligibilityService $eligibility): View

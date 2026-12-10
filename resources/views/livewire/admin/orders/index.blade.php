@@ -12,14 +12,6 @@
         </x-slot:actions>
     </x-admin.page-header>
 
-    @if (session('status'))
-        <x-admin.alert variant="success">{{ session('status') }}</x-admin.alert>
-    @endif
-
-    @if (session('error'))
-        <x-admin.alert variant="danger">{{ session('error') }}</x-admin.alert>
-    @endif
-
     {{-- Global Automatic Order Assignment Master Controls --}}
     <x-admin.card title="Automatic Order Assignment" subtitle="Global master settings applied when future eligible orders enter payment confirmation">
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">

@@ -55,7 +55,12 @@ class Index extends Component
         abort_unless(auth()->user()?->can('settings.update'), 403);
         $next = ! $settings->isAutoAssignStoreEnabled();
         $settings->updateAutoAssignStore(auth()->user(), $next);
-        session()->flash('status', $next ? 'Automatic store assignment enabled for future eligible orders.' : 'Automatic store assignment disabled.');
+        $this->dispatch(
+            'naati-toast',
+            type: $next ? 'success' : 'info',
+            title: 'Auto-Assignment Updated',
+            message: $next ? 'Automatic store assignment enabled for future eligible orders.' : 'Automatic store assignment disabled.',
+        );
     }
 
     public function toggleAutoAssignDeliveryPartner(SystemSettingService $settings): void
@@ -63,7 +68,12 @@ class Index extends Component
         abort_unless(auth()->user()?->can('settings.update'), 403);
         $next = ! $settings->isAutoAssignDeliveryPartnerEnabled();
         $settings->updateAutoAssignDeliveryPartner(auth()->user(), $next);
-        session()->flash('status', $next ? 'Automatic delivery partner assignment enabled for future eligible orders.' : 'Automatic delivery partner assignment disabled.');
+        $this->dispatch(
+            'naati-toast',
+            type: $next ? 'success' : 'info',
+            title: 'Auto-Assignment Updated',
+            message: $next ? 'Automatic delivery partner assignment enabled for future eligible orders.' : 'Automatic delivery partner assignment disabled.',
+        );
     }
 
     public function render(SystemSettingService $settings): View

@@ -8,10 +8,6 @@
         </x-slot:actions>
     </x-admin.page-header>
 
-    @if (session('status'))
-        <x-admin.alert variant="success">{{ session('status') }}</x-admin.alert>
-    @endif
-
     @php
         $nonRefundableKeys = ['customer_unavailable', 'customer_refused', 'address_issue'];
         $nonRefundable = $policies->filter(fn ($p) => in_array($p->failure_reason->value, $nonRefundableKeys, true));

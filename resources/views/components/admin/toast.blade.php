@@ -16,8 +16,8 @@
         }
     }"
     x-on:naati-toast.window="add($event.detail || {})"
-    @if (session('toast'))
-        x-init="add(@js(session('toast')))"
+    @if (session('toast') || session('naati_toast'))
+        x-init="add(@js(session('toast') ?? session('naati_toast')))"
     @endif
     class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-full max-w-sm pointer-events-none px-4 sm:px-0"
     aria-live="polite"

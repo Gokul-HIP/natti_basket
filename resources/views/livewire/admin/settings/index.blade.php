@@ -4,10 +4,6 @@
         subtitle="Control admin operations, order minimum thresholds, and application-level maintenance mode."
     />
 
-    @if (session('status'))
-        <x-admin.alert variant="success">{{ session('status') }}</x-admin.alert>
-    @endif
-
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {{-- Section 1: Order Settings --}}
         <x-admin.card title="1. Order Settings" subtitle="Minimum order value applies after discounts and excludes delivery charges">

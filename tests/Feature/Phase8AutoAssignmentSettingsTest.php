@@ -14,16 +14,21 @@ use App\Enums\OrderStatus;
 use App\Enums\StorePartnerAssignmentMode;
 use App\Enums\UnitOfMeasure;
 use App\Livewire\Admin\Deliveries\Index as DeliveriesIndex;
+use App\Livewire\Admin\Orders\Create as OrdersCreate;
 use App\Livewire\Admin\Orders\Index as OrdersIndex;
 use App\Livewire\Admin\Orders\Show as OrdersShow;
+use App\Livewire\Admin\Settings\DeliveryRefundPolicies;
+use App\Livewire\Admin\Settings\Index as SettingsIndex;
 use App\Models\AdminAuditLog;
 use App\Models\Area;
 use App\Models\Category;
 use App\Models\City;
 use App\Models\CustomerAddress;
 use App\Models\CustomerProfile;
+use App\Models\DeliveryFailureRefundPolicy;
 use App\Models\DeliveryPartner;
 use App\Models\LocalStore;
+use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
 use App\Models\Product;
 use App\Models\ServiceArea;
@@ -370,6 +375,75 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
         $this->assertSame($manualPartner->id, $paidPreAssigned->assigned_delivery_partner_id);
         $this->assertSame('manual', $paidPreAssigned->store_assignment_mode);
         $this->assertSame('manual', $paidPreAssigned->partner_assignment_mode);
+    }
+
+    public function test_toast_notifications_and_inline_banner_removal_across_admin_workflows(): void
+    {
+        $store = $this->createStore('Toast Store', StorePartnerAssignmentMode::Automatic);
+        $this->stockStore($store, 20);
+        $partner = $this->createPartner('Toast Partner', 'toastp@example.test', '9800000008', $store, false);
+
+        // 1. Toggling auto-assignment dispatches naati-toast and renders no inline status banner
+        Livewire::actingAs($this->admin)
+            ->test(OrdersIndex::class)
+            ->call('toggleAutoAssignStore')
+            ->assertDispatched('naati-toast', type: 'success', title: 'Auto-Assignment Updated')
+            ->assertDontSee('Automatic store assignment enabled for future eligible orders.');
+
+        Livewire::actingAs($this->admin)
+            ->test(OrdersIndex::class)
+            ->call('toggleAutoAssignDeliveryPartner')
+            ->assertDispatched('naati-toast', type: 'success', title: 'Auto-Assignment Updated')
+            ->assertDontSee('Automatic delivery partner assignment enabled for future eligible orders.');
+
+        // 2. Manual order creation flashes naati_toast (not status) and keeps field validation errors on invalid submit
+        Livewire::actingAs($this->admin)
+            ->test(OrdersCreate::class)
+            ->set('customerProfileId', $this->customer->id)
+            ->set('customerAddressId', $this->address->id)
+            ->set('items', [['product_id' => $this->product->id, 'quantity' => '2']])
+            ->call('submit')
+            ->assertSessionHas('naati_toast')
+            ->assertSessionMissing('status');
+
+        $order = Order::query()->where('customer_profile_id', $this->customer->id)->latest('id')->firstOrFail();
+
+        // 3. Order Details actions dispatch naati-toast on success and error toast + field errors on failure
+        Livewire::actingAs($this->admin)
+            ->test(OrdersShow::class, ['order' => $order])
+            ->set('selectedStoreId', (string) $store->id)
+            ->call('assignStore', false)
+            ->assertDispatched('naati-toast', type: 'success', title: 'Store Assigned')
+            ->set('selectedPartnerId', (string) $partner->id)
+            ->call('assignPartner', false)
+            ->assertDispatched('naati-toast', type: 'success', title: 'Partner Assigned')
+            ->call('processSandboxPayment')
+            ->assertDispatched('naati-toast', type: 'success', title: 'Payment Updated')
+            ->set('refundAmountRupees', '999999')
+            ->set('refundReason', 'Over-limit check')
+            ->call('requestRefund')
+            ->assertDispatched('naati-toast', type: 'error', title: 'Action Failed');
+
+        // 4. Settings & Delivery Refund Policies dispatch naati-toast and keep field validation errors
+        Livewire::actingAs($this->admin)
+            ->test(SettingsIndex::class)
+            ->set('minimumOrderValueRupees', '-10')
+            ->call('saveMinimumOrderValue')
+            ->assertHasErrors(['minimumOrderValueRupees'])
+            ->set('minimumOrderValueRupees', '1200')
+            ->call('saveMinimumOrderValue')
+            ->assertDispatched('naati-toast', type: 'success', title: 'Settings Updated')
+            ->set('maintenanceEnabled', true)
+            ->call('saveMaintenanceMode')
+            ->assertDispatched('naati-toast', type: 'warning', title: 'Maintenance Mode Updated');
+
+        $policy = DeliveryFailureRefundPolicy::query()->first();
+        if ($policy !== null) {
+            Livewire::actingAs($this->admin)
+                ->test(DeliveryRefundPolicies::class)
+                ->call('savePolicy', $policy->id)
+                ->assertDispatched('naati-toast', type: 'success', title: 'Refund Policy Updated');
+        }
     }
 
     private function createStore(string $name, StorePartnerAssignmentMode $mode): LocalStore

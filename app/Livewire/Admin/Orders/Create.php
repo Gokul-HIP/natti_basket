@@ -104,7 +104,11 @@ class Create extends Component
             'source_channel' => 'admin',
         ]);
 
-        session()->flash('status', "Order {$order->order_code} created.");
+        session()->flash('naati_toast', [
+            'type' => 'success',
+            'title' => 'Order Created',
+            'message' => "Order {$order->order_code} created.",
+        ]);
         $this->redirectRoute('admin.orders.show', ['order' => $order->id]);
     }
 
