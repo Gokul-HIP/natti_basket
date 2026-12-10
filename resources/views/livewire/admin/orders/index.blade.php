@@ -133,7 +133,6 @@
                         <tr>
                             <th class="px-4 py-3">Order</th>
                             <th class="px-4 py-3">Customer</th>
-                            <th class="px-4 py-3">Store / Partner</th>
                             <th class="px-4 py-3">Payable</th>
                             <th class="px-4 py-3">Order</th>
                             <th class="px-4 py-3">Payment</th>
@@ -145,7 +144,7 @@
                         @foreach ($orders as $order)
                             <tr class="hover:bg-[var(--nb-surface-muted)]">
                                 <td class="px-4 py-3 font-medium text-[var(--nb-text-primary)]">
-                                    <a href="{{ route('admin.orders.show', $order) }}" class="text-[var(--nb-primary)] hover:underline">
+                                    <a href="{{ route('admin.orders.show', $order) }}" class="text-[var(--nb-brand-secondary)] hover:underline">
                                         {{ $order->order_code }}
                                     </a>
                                     <div class="text-xs text-[var(--nb-text-secondary)]">
@@ -155,10 +154,6 @@
                                 <td class="px-4 py-3">
                                     <div class="font-medium text-[var(--nb-text-primary)]">{{ $order->customerProfile?->user?->name ?? 'Customer' }}</div>
                                     <div class="text-xs text-[var(--nb-text-secondary)]">{{ $order->serviceArea?->area?->name }}</div>
-                                </td>
-                                <td class="px-4 py-3 text-xs text-[var(--nb-text-secondary)]">
-                                    <div>Store: {{ $order->assignedStore?->name ?? 'Unassigned' }}</div>
-                                    <div>Partner: {{ $order->assignedDeliveryPartner?->user?->name ?? 'Unassigned' }}</div>
                                 </td>
                                 <td class="px-4 py-3 font-semibold text-[var(--nb-text-primary)]">
                                     ₹{{ number_format($order->payable_amount_paise / 100, 2) }}
@@ -170,7 +165,46 @@
                                     <x-admin.badge :variant="$order->payment_status->badgeColor()">{{ $order->payment_status->label() }}</x-admin.badge>
                                 </td>
                                 <td class="px-4 py-3">
-                                    <x-admin.badge :variant="$order->delivery_status->badgeColor()">{{ $order->delivery_status->label() }}</x-admin.badge>
+                                    <div class="flex flex-wrap items-center gap-1 text-xs">
+                                        @if ($order->assignedStore && $order->assignedDeliveryPartner)
+                                            <button
+                                                type="button"
+                                                wire:click="inspectStore({{ $order->id }})"
+                                                class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
+                                            >
+                                                {{ $order->assignedStore->name }}
+                                            </button>
+                                            <span class="text-[var(--nb-text-secondary)]" aria-hidden="true">→</span>
+                                            <button
+                                                type="button"
+                                                wire:click="inspectPartner({{ $order->id }})"
+                                                class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
+                                            >
+                                                {{ $order->assignedDeliveryPartner->user?->name ?? $order->assignedDeliveryPartner->partner_code }}
+                                            </button>
+                                        @elseif ($order->assignedStore)
+                                            <button
+                                                type="button"
+                                                wire:click="inspectStore({{ $order->id }})"
+                                                class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
+                                            >
+                                                {{ $order->assignedStore->name }}
+                                            </button>
+                                        @elseif ($order->assignedDeliveryPartner)
+                                            <button
+                                                type="button"
+                                                wire:click="inspectPartner({{ $order->id }})"
+                                                class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
+                                            >
+                                                {{ $order->assignedDeliveryPartner->user?->name ?? $order->assignedDeliveryPartner->partner_code }}
+                                            </button>
+                                        @else
+                                            <span class="font-semibold text-danger">Unassigned</span>
+                                        @endif
+                                    </div>
+                                    <div class="mt-1">
+                                        <x-admin.badge :variant="$order->delivery_status->badgeColor()">{{ $order->delivery_status->label() }}</x-admin.badge>
+                                    </div>
                                 </td>
                                 <td class="px-4 py-3 text-right">
                                     <x-admin.button href="{{ route('admin.orders.show', $order) }}" variant="primary" size="sm">
@@ -187,4 +221,229 @@
             </div>
         @endif
     </x-admin.card>
+
+    {{-- Store Details Modal --}}
+    <x-admin.modal name="order-store-details-modal" title="Store Details" maxWidth="xl">
+        @if ($inspectedStore !== null)
+            <div class="space-y-5 text-sm">
+                <div>
+                    <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">Store Information</h4>
+                    <div class="grid grid-cols-1 gap-3 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-4 sm:grid-cols-2">
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Store Name & Code</div>
+                            <div class="font-semibold text-[var(--nb-text-primary)]">{{ $inspectedStore['name'] }} ({{ $inspectedStore['store_code'] }})</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Status</div>
+                            <x-admin.badge :variant="$inspectedStore['is_active'] ? 'success' : 'danger'">
+                                {{ $inspectedStore['is_active'] ? 'Active' : 'Inactive' }}
+                            </x-admin.badge>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Contact</div>
+                            <div class="text-[var(--nb-text-primary)]">
+                                {{ $inspectedStore['contact_person'] }} • {{ $inspectedStore['mobile_number'] }}
+                                @if (! empty($inspectedStore['email']))
+                                    <div class="text-xs text-[var(--nb-text-secondary)]">{{ $inspectedStore['email'] }}</div>
+                                @endif
+                            </div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Assigned Store Manager</div>
+                            <div class="text-[var(--nb-text-primary)]">
+                                {{ ! empty($inspectedStore['managers']) ? implode(', ', $inspectedStore['managers']) : 'No manager assigned' }}
+                            </div>
+                        </div>
+                        <div class="sm:col-span-2">
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Address</div>
+                            <div class="text-[var(--nb-text-primary)]">{{ $inspectedStore['address'] ?: 'N/A' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Partner Selection Mode</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedStore['partner_assignment_mode'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Store Auto-Assignment</div>
+                            <x-admin.badge :variant="$inspectedStore['auto_assign_enabled'] ? 'success' : 'neutral'">
+                                {{ $inspectedStore['auto_assign_enabled'] ? 'Enabled' : 'Disabled' }}
+                            </x-admin.badge>
+                        </div>
+                        <div class="sm:col-span-2">
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Active Service Areas</div>
+                            @if (! empty($inspectedStore['service_areas']))
+                                <div class="mt-1 flex flex-wrap gap-1.5">
+                                    @foreach ($inspectedStore['service_areas'] as $sa)
+                                        <x-admin.badge variant="neutral">{{ $sa }}</x-admin.badge>
+                                    @endforeach
+                                </div>
+                            @else
+                                <div class="text-xs text-[var(--nb-text-secondary)]">No active service areas</div>
+                            @endif
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">Related Order Information</h4>
+                    <div class="grid grid-cols-2 gap-3 rounded-xl border border-[var(--nb-border)] p-4 sm:grid-cols-3">
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Order Code</div>
+                            <div class="font-semibold text-[var(--nb-text-primary)]">{{ $inspectedStore['order']['order_code'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Customer</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedStore['order']['customer_name'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Payable Amount</div>
+                            <div class="font-semibold text-[var(--nb-text-primary)]">{{ $inspectedStore['order']['payable_amount'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Order Status</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedStore['order']['order_status'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Payment Status</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedStore['order']['payment_status'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Delivery Status</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedStore['order']['delivery_status'] }}</div>
+                        </div>
+                        <div class="col-span-2 sm:col-span-3">
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Assigned Delivery Partner</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedStore['order']['assigned_partner'] }}</div>
+                        </div>
+                    </div>
+                </div>
+
+                @if (! empty($inspectedStore['other_orders']))
+                    <div>
+                        <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">Other Assigned Orders</h4>
+                        <div class="divide-y divide-[var(--nb-border)] rounded-xl border border-[var(--nb-border)]">
+                            @foreach ($inspectedStore['other_orders'] as $other)
+                                <div class="flex items-center justify-between px-3 py-2 text-xs">
+                                    <span class="font-semibold text-[var(--nb-text-primary)]">{{ $other['order_code'] }}</span>
+                                    <span class="text-[var(--nb-text-secondary)]">{{ $other['order_status'] }} • {{ $other['delivery_status'] }}</span>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+            </div>
+        @endif
+
+        <x-slot:footer>
+            <x-admin.button type="button" variant="secondary" size="sm" wire:click="closeDetailsModal">Close</x-admin.button>
+        </x-slot:footer>
+    </x-admin.modal>
+
+    {{-- Delivery Partner Details Modal --}}
+    <x-admin.modal name="order-partner-details-modal" title="Delivery Partner Details" maxWidth="xl">
+        @if ($inspectedPartner !== null)
+            <div class="space-y-5 text-sm">
+                <div>
+                    <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">Partner Information</h4>
+                    <div class="grid grid-cols-1 gap-3 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-4 sm:grid-cols-2">
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Partner Name & Code</div>
+                            <div class="font-semibold text-[var(--nb-text-primary)]">{{ $inspectedPartner['name'] }} ({{ $inspectedPartner['partner_code'] }})</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Contact Number</div>
+                            <div class="text-[var(--nb-text-primary)]">{{ $inspectedPartner['mobile_number'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Profile Status</div>
+                            <x-admin.badge :variant="$inspectedPartner['is_active'] ? 'success' : 'danger'">
+                                {{ $inspectedPartner['is_active'] ? 'Active' : 'Inactive' }}
+                            </x-admin.badge>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Availability</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedPartner['availability_status'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Linked Store</div>
+                            <div class="text-[var(--nb-text-primary)]">
+                                {{ $inspectedPartner['linked_store'] ?? 'Independent (No linked store)' }}
+                            </div>
+                        </div>
+                        @if ($inspectedPartner['auto_assign_enabled'] !== null)
+                            <div>
+                                <div class="text-xs text-[var(--nb-text-secondary)]">Independent Auto-Assign</div>
+                                <x-admin.badge :variant="$inspectedPartner['auto_assign_enabled'] ? 'success' : 'neutral'">
+                                    {{ $inspectedPartner['auto_assign_enabled'] ? 'Enabled' : 'Disabled' }}
+                                </x-admin.badge>
+                            </div>
+                        @endif
+                        <div class="sm:col-span-2">
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Active Service Areas</div>
+                            @if (! empty($inspectedPartner['service_areas']))
+                                <div class="mt-1 flex flex-wrap gap-1.5">
+                                    @foreach ($inspectedPartner['service_areas'] as $sa)
+                                        <x-admin.badge variant="neutral">{{ $sa }}</x-admin.badge>
+                                    @endforeach
+                                </div>
+                            @else
+                                <div class="text-xs text-[var(--nb-text-secondary)]">No active service areas</div>
+                            @endif
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">Related Order Information</h4>
+                    <div class="grid grid-cols-2 gap-3 rounded-xl border border-[var(--nb-border)] p-4 sm:grid-cols-3">
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Order Code</div>
+                            <div class="font-semibold text-[var(--nb-text-primary)]">{{ $inspectedPartner['order']['order_code'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Customer</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedPartner['order']['customer_name'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Payable Amount</div>
+                            <div class="font-semibold text-[var(--nb-text-primary)]">{{ $inspectedPartner['order']['payable_amount'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Order Status</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedPartner['order']['order_status'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Payment Status</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedPartner['order']['payment_status'] }}</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Delivery Status</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedPartner['order']['delivery_status'] }}</div>
+                        </div>
+                        <div class="col-span-2 sm:col-span-3">
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Assigned Store</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedPartner['order']['assigned_store'] }}</div>
+                        </div>
+                    </div>
+                </div>
+
+                @if (! empty($inspectedPartner['other_orders']))
+                    <div>
+                        <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">Other Assigned Orders</h4>
+                        <div class="divide-y divide-[var(--nb-border)] rounded-xl border border-[var(--nb-border)]">
+                            @foreach ($inspectedPartner['other_orders'] as $other)
+                                <div class="flex items-center justify-between px-3 py-2 text-xs">
+                                    <span class="font-semibold text-[var(--nb-text-primary)]">{{ $other['order_code'] }}</span>
+                                    <span class="text-[var(--nb-text-secondary)]">{{ $other['order_status'] }} • {{ $other['delivery_status'] }}</span>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+            </div>
+        @endif
+
+        <x-slot:footer>
+            <x-admin.button type="button" variant="secondary" size="sm" wire:click="closeDetailsModal">Close</x-admin.button>
+        </x-slot:footer>
+    </x-admin.modal>
 </div>

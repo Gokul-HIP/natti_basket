@@ -446,6 +446,109 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
         }
     }
 
+    public function test_orders_table_delivery_column_displays_four_cases_and_opens_store_and_partner_modals(): void
+    {
+        $store = $this->createStore('Indiranagar Fresh Hub', StorePartnerAssignmentMode::Automatic);
+        $otherStore = $this->createStore('Koramangala Store', StorePartnerAssignmentMode::Manual);
+        $linkedPartner = $this->createPartner('Abhishek', 'abhishek@example.test', '9800000011', $store, false);
+        $independentPartner = $this->createPartner('Ramesh Independent', 'ramesh@example.test', '9800000012', null, true);
+
+        $orderService = app(OrderService::class);
+
+        // Case 1: Unassigned (no store, no partner)
+        $unassignedOrder = $orderService->createManualOrder($this->admin, [
+            'customer_profile_id' => $this->customer->id,
+            'customer_address_id' => $this->address->id,
+            'items' => [['product_id' => $this->product->id, 'quantity' => '2']],
+        ]);
+
+        // Case 2: Store only
+        $storeOnlyOrder = $orderService->createManualOrder($this->admin, [
+            'customer_profile_id' => $this->customer->id,
+            'customer_address_id' => $this->address->id,
+            'assigned_store_id' => $store->id,
+            'items' => [['product_id' => $this->product->id, 'quantity' => '2']],
+        ]);
+
+        // Case 3: Independent partner only
+        $indepPartnerOrder = $orderService->createManualOrder($this->admin, [
+            'customer_profile_id' => $this->customer->id,
+            'customer_address_id' => $this->address->id,
+            'items' => [['product_id' => $this->product->id, 'quantity' => '2']],
+        ]);
+        $indepPartnerOrder->update([
+            'assigned_delivery_partner_id' => $independentPartner->id,
+            'partner_assignment_mode' => 'manual',
+            'delivery_status' => OrderDeliveryStatus::PartnerAssigned,
+        ]);
+
+        // Case 4: Store + linked partner
+        $storeAndPartnerOrder = $orderService->createManualOrder($this->admin, [
+            'customer_profile_id' => $this->customer->id,
+            'customer_address_id' => $this->address->id,
+            'assigned_store_id' => $store->id,
+            'items' => [['product_id' => $this->product->id, 'quantity' => '2']],
+        ]);
+        $storeAndPartnerOrder->update([
+            'assigned_delivery_partner_id' => $linkedPartner->id,
+            'partner_assignment_mode' => 'automatic',
+            'delivery_status' => OrderDeliveryStatus::PartnerAssigned,
+        ]);
+
+        // Verify all 4 display cases and independent store & partner modals
+        Livewire::actingAs($this->admin)
+            ->test(OrdersIndex::class)
+            ->assertSee('Unassigned')
+            ->assertSee('Indiranagar Fresh Hub')
+            ->assertSee('Ramesh Independent')
+            ->assertSee('Abhishek')
+            ->assertSee('Partner Assigned')
+            ->assertSeeHtml("wire:click=\"inspectStore({$storeOnlyOrder->id})\"")
+            ->assertSeeHtml("wire:click=\"inspectPartner({$indepPartnerOrder->id})\"")
+            ->assertSeeHtml("wire:click=\"inspectStore({$storeAndPartnerOrder->id})\"")
+            ->assertSeeHtml("wire:click=\"inspectPartner({$storeAndPartnerOrder->id})\"")
+            ->call('inspectStore', $storeAndPartnerOrder->id)
+            ->assertDispatched('open-modal', name: 'order-store-details-modal')
+            ->assertSet('inspectedStore.name', 'Indiranagar Fresh Hub')
+            ->assertSet('inspectedStore.order.order_code', $storeAndPartnerOrder->order_code)
+            ->assertSet('inspectedStore.order.assigned_partner', 'Abhishek')
+            ->call('inspectPartner', $storeAndPartnerOrder->id)
+            ->assertDispatched('open-modal', name: 'order-partner-details-modal')
+            ->assertSet('inspectedPartner.name', 'Abhishek')
+            ->assertSet('inspectedPartner.linked_store', "Indiranagar Fresh Hub ({$store->store_code})")
+            ->assertSet('inspectedPartner.order.assigned_store', 'Indiranagar Fresh Hub')
+            ->call('inspectPartner', $indepPartnerOrder->id)
+            ->assertDispatched('open-modal', name: 'order-partner-details-modal')
+            ->assertSet('inspectedPartner.name', 'Ramesh Independent')
+            ->assertSet('inspectedPartner.linked_store', null)
+            ->assertSet('inspectedPartner.auto_assign_enabled', true)
+            ->call('closeDetailsModal')
+            ->assertSet('inspectedStore', null)
+            ->assertSet('inspectedPartner', null);
+
+        // Missing store on unassigned order warns gracefully without opening modal
+        Livewire::actingAs($this->admin)
+            ->test(OrdersIndex::class)
+            ->call('inspectStore', $unassignedOrder->id)
+            ->assertSet('inspectedStore', null)
+            ->assertDispatched('naati-toast', type: 'warning', title: 'Store Unavailable');
+
+        // Store manager scoped strictly to own store cannot inspect another store's order
+        $otherManager = User::factory()->create(['account_status' => AccountStatus::Active]);
+        $otherManager->assignRole(AdminRole::LocalStoreManager->value);
+        $otherManager->staffProfile()->create([
+            'employee_code' => 'EMP-MGR-OTHER',
+            'designation' => 'Store Manager',
+            'department' => 'Store Operations',
+            'assigned_store_id' => $otherStore->id,
+        ]);
+
+        Livewire::actingAs($otherManager)
+            ->test(OrdersIndex::class)
+            ->call('inspectStore', $storeAndPartnerOrder->id)
+            ->assertForbidden();
+    }
+
     private function createStore(string $name, StorePartnerAssignmentMode $mode): LocalStore
     {
         return app(LocalStoreService::class)->create($this->admin, [

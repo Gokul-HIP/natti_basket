@@ -25,6 +25,12 @@ class Index extends Component
 
     public string $deliveryStatus = '';
 
+    /** @var array<string, mixed>|null */
+    public ?array $inspectedStore = null;
+
+    /** @var array<string, mixed>|null */
+    public ?array $inspectedPartner = null;
+
     public function mount(): void
     {
         Gate::authorize('viewAny', Order::class);
@@ -74,6 +80,156 @@ class Index extends Component
             title: 'Auto-Assignment Updated',
             message: $next ? 'Automatic delivery partner assignment enabled for future eligible orders.' : 'Automatic delivery partner assignment disabled.',
         );
+    }
+
+    public function inspectStore(int $orderId): void
+    {
+        $this->inspectedPartner = null;
+        $order = $this->authorizeAndLoadOrder($orderId);
+        $store = $order->assignedStore;
+
+        if ($store === null) {
+            $this->inspectedStore = null;
+            $this->dispatch('naati-toast', type: 'warning', title: 'Store Unavailable', message: 'No store is currently assigned to this order.');
+
+            return;
+        }
+
+        $store->loadMissing(['city', 'area', 'staffProfiles.user.roles', 'serviceAreas.area']);
+
+        $managers = $store->staffProfiles
+            ->filter(fn ($sp): bool => $sp->user?->hasRole(AdminRole::LocalStoreManager->value) ?? false)
+            ->map(fn ($sp): string => $sp->user->name)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $serviceAreas = $store->serviceAreas
+            ->where('is_active', true)
+            ->map(fn ($sa): string => trim(($sa->area?->name ? $sa->area->name.' — ' : '').$sa->name.' ('.$sa->pincode.')'))
+            ->values()
+            ->all();
+
+        $otherOrders = Order::query()
+            ->where('assigned_store_id', $store->id)
+            ->where('id', '!=', $order->id)
+            ->latest('id')
+            ->limit(5)
+            ->get(['id', 'order_code', 'order_status', 'delivery_status'])
+            ->map(fn (Order $other): array => [
+                'id' => $other->id,
+                'order_code' => $other->order_code,
+                'order_status' => $other->order_status->label(),
+                'delivery_status' => $other->delivery_status->label(),
+            ])
+            ->all();
+
+        $this->inspectedStore = [
+            'name' => $store->name,
+            'store_code' => $store->store_code,
+            'is_active' => $store->is_active,
+            'contact_person' => $store->contact_person,
+            'mobile_number' => $store->mobile_number,
+            'email' => $store->email,
+            'address' => collect([$store->address, $store->area?->name, $store->city?->name])->filter()->implode(', '),
+            'managers' => $managers,
+            'service_areas' => $serviceAreas,
+            'partner_assignment_mode' => $store->partner_assignment_mode?->label() ?? 'Manual',
+            'auto_assign_enabled' => $store->auto_assign_enabled,
+            'order' => [
+                'id' => $order->id,
+                'order_code' => $order->order_code,
+                'customer_name' => $order->customerProfile?->user?->name ?? 'Customer',
+                'payable_amount' => '₹'.number_format($order->payable_amount_paise / 100, 2),
+                'order_status' => $order->order_status->label(),
+                'payment_status' => $order->payment_status->label(),
+                'delivery_status' => $order->delivery_status->label(),
+                'assigned_partner' => $order->assignedDeliveryPartner?->user?->name ?? 'Unassigned',
+            ],
+            'other_orders' => $otherOrders,
+        ];
+
+        $this->dispatch('open-modal', name: 'order-store-details-modal');
+    }
+
+    public function inspectPartner(int $orderId): void
+    {
+        $this->inspectedStore = null;
+        $order = $this->authorizeAndLoadOrder($orderId);
+        $partner = $order->assignedDeliveryPartner;
+
+        if ($partner === null) {
+            $this->inspectedPartner = null;
+            $this->dispatch('naati-toast', type: 'warning', title: 'Partner Unavailable', message: 'No delivery partner is currently assigned to this order.');
+
+            return;
+        }
+
+        $partner->loadMissing(['user', 'activeStoreLink.localStore', 'serviceAreas.area']);
+        $linkedStore = $partner->activeStoreLink?->localStore;
+
+        $serviceAreas = $partner->serviceAreas
+            ->where('is_active', true)
+            ->map(fn ($sa): string => trim(($sa->area?->name ? $sa->area->name.' — ' : '').$sa->name.' ('.$sa->pincode.')'))
+            ->values()
+            ->all();
+
+        $otherOrders = Order::query()
+            ->where('assigned_delivery_partner_id', $partner->id)
+            ->where('id', '!=', $order->id)
+            ->latest('id')
+            ->limit(5)
+            ->get(['id', 'order_code', 'order_status', 'delivery_status'])
+            ->map(fn (Order $other): array => [
+                'id' => $other->id,
+                'order_code' => $other->order_code,
+                'order_status' => $other->order_status->label(),
+                'delivery_status' => $other->delivery_status->label(),
+            ])
+            ->all();
+
+        $this->inspectedPartner = [
+            'name' => $partner->user?->name ?? $partner->partner_code,
+            'partner_code' => $partner->partner_code,
+            'mobile_number' => $partner->user?->mobile_number ?? 'N/A',
+            'is_active' => $partner->is_active,
+            'availability_status' => $partner->availability_status?->label() ?? 'Unknown',
+            'linked_store' => $linkedStore !== null ? "{$linkedStore->name} ({$linkedStore->store_code})" : null,
+            'auto_assign_enabled' => $linkedStore === null ? $partner->auto_assign_enabled : null,
+            'service_areas' => $serviceAreas,
+            'order' => [
+                'id' => $order->id,
+                'order_code' => $order->order_code,
+                'customer_name' => $order->customerProfile?->user?->name ?? 'Customer',
+                'payable_amount' => '₹'.number_format($order->payable_amount_paise / 100, 2),
+                'order_status' => $order->order_status->label(),
+                'payment_status' => $order->payment_status->label(),
+                'delivery_status' => $order->delivery_status->label(),
+                'assigned_store' => $order->assignedStore?->name ?? 'Unassigned',
+            ],
+            'other_orders' => $otherOrders,
+        ];
+
+        $this->dispatch('open-modal', name: 'order-partner-details-modal');
+    }
+
+    public function closeDetailsModal(): void
+    {
+        $this->inspectedStore = null;
+        $this->inspectedPartner = null;
+        $this->dispatch('close-modal');
+    }
+
+    private function authorizeAndLoadOrder(int $orderId): Order
+    {
+        $order = Order::query()
+            ->with(['customerProfile.user', 'assignedStore', 'assignedDeliveryPartner.user'])
+            ->findOrFail($orderId);
+
+        Gate::authorize('view', $order);
+
+        return $order;
     }
 
     public function render(SystemSettingService $settings): View
