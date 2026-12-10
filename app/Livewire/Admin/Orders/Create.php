@@ -8,6 +8,7 @@ use App\Models\LocalStore;
 use App\Models\Order;
 use App\Models\Product;
 use App\Services\OrderService;
+use App\Services\SystemSettingService;
 use App\Support\QuantityScale;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
@@ -107,7 +108,7 @@ class Create extends Component
         $this->redirectRoute('admin.orders.show', ['order' => $order->id]);
     }
 
-    public function render(): View
+    public function render(SystemSettingService $settings): View
     {
         $customers = CustomerProfile::query()->with('user')->orderBy('id')->get();
         $addresses = $this->customerProfileId !== null
@@ -134,6 +135,8 @@ class Create extends Component
         $discountedSubtotal = max(0, $estimatedSubtotalPaise - $discountPaise);
         $payablePaise = $discountedSubtotal + $deliveryPaise;
 
+        $minimumOrderValuePaise = $settings->minimumOrderValuePaise();
+
         return view('livewire.admin.orders.create', [
             'customers' => $customers,
             'addresses' => $addresses,
@@ -142,6 +145,7 @@ class Create extends Component
             'estimatedSubtotalPaise' => $estimatedSubtotalPaise,
             'discountedSubtotalPaise' => $discountedSubtotal,
             'payablePaise' => $payablePaise,
+            'minimumOrderValuePaise' => $minimumOrderValuePaise,
         ])->layout('layouts.admin', [
             'title' => 'Create Manual Order',
             'breadcrumbs' => [

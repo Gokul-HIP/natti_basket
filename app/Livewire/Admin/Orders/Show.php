@@ -58,9 +58,7 @@ class Show extends Component
     public function mount(Order $order): void
     {
         Gate::authorize('view', $order);
-        $this->order = $order;
-        $this->selectedStoreId = $order->assigned_store_id ? (string) $order->assigned_store_id : null;
-        $this->selectedPartnerId = $order->assigned_delivery_partner_id ? (string) $order->assigned_delivery_partner_id : null;
+        $this->syncOrderState($order);
     }
 
     public function processSandboxPayment(OrderPaymentService $paymentService): void
@@ -74,7 +72,7 @@ class Show extends Component
             ['simulate' => $this->paymentSimulate],
         );
         session()->flash('status', 'Sandbox payment processed.');
-        $this->order->refresh();
+        $this->syncOrderState($this->order);
     }
 
     public function reconcilePayment(int $paymentId, string $resolution, OrderPaymentService $paymentService): void
@@ -83,23 +81,24 @@ class Show extends Component
         $paymentService->reconcilePaymentMismatch(auth()->user(), $payment, $resolution, $this->reconcileNotes ?: 'Reconciled via admin UI');
         $this->reconcileNotes = '';
         session()->flash('status', 'Payment mismatch reconciled.');
-        $this->order->refresh();
+        $this->syncOrderState($this->order);
     }
 
     public function assignStore(OrderFulfillmentService $fulfillmentService, bool $auto = false): void
     {
         $store = (! $auto && $this->selectedStoreId) ? LocalStore::query()->findOrFail((int) $this->selectedStoreId) : null;
-        $fulfillmentService->assignStore(auth()->user(), $this->order->fresh(), $store, $auto ? 'Automatic store assignment' : 'Manual store assignment');
-        session()->flash('status', 'Store assignment updated.');
-        $this->order->refresh();
+        $updated = $fulfillmentService->assignStore(auth()->user(), $this->order->fresh(), $store, $auto ? 'Automatic store assignment' : 'Manual store assignment');
+        session()->flash('status', "Store assigned: {$updated->assignedStore?->name}.");
+        $this->syncOrderState($updated);
     }
 
     public function assignPartner(OrderDeliveryService $deliveryService, bool $auto = false): void
     {
         $partner = (! $auto && $this->selectedPartnerId) ? DeliveryPartner::query()->findOrFail((int) $this->selectedPartnerId) : null;
-        $deliveryService->assignPartner(auth()->user(), $this->order->fresh(), $partner, $auto ? 'Automatic partner assignment' : 'Manual partner assignment');
-        session()->flash('status', 'Delivery partner assigned.');
-        $this->order->refresh();
+        $updated = $deliveryService->assignPartner(auth()->user(), $this->order->fresh(), $partner, $auto ? 'Automatic partner assignment' : 'Manual partner assignment');
+        $partnerName = $updated->assignedDeliveryPartner?->user?->name ?? 'Assigned partner';
+        session()->flash('status', "Delivery partner assigned: {$partnerName}.");
+        $this->syncOrderState($updated);
     }
 
     public function confirmOrder(OrderFulfillmentService $fulfillmentService): void
@@ -263,9 +262,18 @@ class Show extends Component
         ]);
 
         $stores = LocalStore::query()->where('is_active', true)->orderBy('name')->get();
-        $partners = $order->assignedStore !== null
-            ? $eligibility->eligiblePartnersForStore($order->assignedStore, $order->serviceArea)
-            : collect();
+        $partners = collect();
+        if ($order->assignedStore !== null && $order->serviceArea !== null) {
+            $partners = $eligibility->eligiblePartnersForStore($order->assignedStore, $order->serviceArea)
+                ->merge($eligibility->eligibleIndependentPartnersForAutoAssign($order->serviceArea));
+        } elseif ($order->serviceArea !== null) {
+            $partners = $eligibility->eligibleIndependentPartnersForAutoAssign($order->serviceArea);
+        }
+
+        if ($order->assignedDeliveryPartner !== null && ! $partners->contains('id', $order->assignedDeliveryPartner->id)) {
+            $partners->push($order->assignedDeliveryPartner);
+        }
+        $partners = $partners->unique('id')->values();
 
         return view('livewire.admin.orders.show', [
             'order' => $order,
@@ -280,5 +288,13 @@ class Show extends Component
                 ['label' => $order->order_code],
             ],
         ]);
+    }
+
+    private function syncOrderState(Order $order): void
+    {
+        $fresh = $order->fresh(['assignedStore', 'assignedDeliveryPartner.user']);
+        $this->order = $fresh ?? $order;
+        $this->selectedStoreId = $this->order->assigned_store_id ? (string) $this->order->assigned_store_id : null;
+        $this->selectedPartnerId = $this->order->assigned_delivery_partner_id ? (string) $this->order->assigned_delivery_partner_id : null;
     }
 }

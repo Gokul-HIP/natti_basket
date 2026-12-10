@@ -32,6 +32,12 @@ class Index extends Component
 
         if (
             $user !== null
+            && $user->hasRole(AdminRole::DeliveryPartner->value)
+            && ! $user->hasAnyRole([AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::DeliveryManager->value])
+        ) {
+            $query->where('assigned_delivery_partner_id', $user->deliveryPartnerProfile?->id ?? 0);
+        } elseif (
+            $user !== null
             && $user->hasRole(AdminRole::LocalStoreManager->value)
             && ! $user->hasAnyRole([AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::DeliveryManager->value])
         ) {
@@ -50,6 +56,8 @@ class Index extends Component
         return view('livewire.admin.deliveries.index', [
             'orders' => $query->paginate(15),
             'deliveryStatuses' => OrderDeliveryStatus::options(),
+            'isDeliveryPartner' => $user !== null && $user->hasRole(AdminRole::DeliveryPartner->value)
+                && ! $user->hasAnyRole([AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::DeliveryManager->value]),
         ])->layout('layouts.admin', [
             'title' => 'Delivery Management',
             'breadcrumbs' => [

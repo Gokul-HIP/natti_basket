@@ -544,6 +544,23 @@ class PermissionRegistry
                     ],
                 ],
             ],
+            [
+                'module' => 'System Settings',
+                'key' => 'settings',
+                'permissions' => [
+                    [
+                        'name' => 'settings.view',
+                        'label' => 'View System Settings',
+                        'description' => 'Inspect configurable order and maintenance settings.',
+                    ],
+                    [
+                        'name' => 'settings.update',
+                        'label' => 'Update System Settings',
+                        'description' => 'Modify minimum order value and toggle system maintenance mode.',
+                        'critical' => true,
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -669,6 +686,8 @@ class PermissionRegistry
                 'support.resolve',
                 'reports.view',
                 'reports.export',
+                'settings.view',
+                'settings.update',
             ],
             AdminRole::OrderManager->value => [
                 'dashboard.view',

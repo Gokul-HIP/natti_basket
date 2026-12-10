@@ -8,6 +8,7 @@ use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderRefundStatus;
 use App\Enums\OrderReturnStatus;
 use App\Enums\OrderStatus;
+use App\Enums\StorePartnerAssignmentMode;
 use App\Models\DeliveryPartner;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
@@ -48,17 +49,38 @@ class OrderDeliveryService
             ]);
         }
 
+        if (
+            $order->payment_status === OrderPaymentStatus::Refunded
+            || in_array($order->order_status, [
+                OrderStatus::Cancelled,
+                OrderStatus::Completed,
+                OrderStatus::ReturnPending,
+                OrderStatus::ReturnedToStore,
+            ], true)
+        ) {
+            throw ValidationException::withMessages([
+                'assigned_delivery_partner_id' => 'Cannot assign a delivery partner to a cancelled, completed, or refunded order.',
+            ]);
+        }
+
         $store = $order->assignedStore;
         $serviceArea = $order->serviceArea;
         $targetPartner = $partner;
         $mode = 'manual';
 
         if ($targetPartner === null) {
-            $targetPartner = $this->eligibility->selectAutomaticPartnerForStore($store, $serviceArea);
+            if ($store->partner_assignment_mode !== StorePartnerAssignmentMode::Automatic) {
+                throw ValidationException::withMessages([
+                    'assigned_delivery_partner_id' => "Store {$store->name} is configured for manual partner selection.",
+                ]);
+            }
+
+            $targetPartner = $this->eligibility->selectAutomaticPartnerForStore($store, $serviceArea)
+                ?? $this->eligibility->eligibleIndependentPartnersForAutoAssign($serviceArea)->first();
             $mode = 'automatic';
             if ($targetPartner === null) {
                 throw ValidationException::withMessages([
-                    'assigned_delivery_partner_id' => 'No eligible available delivery partner found for automatic selection.',
+                    'assigned_delivery_partner_id' => 'No eligible available delivery partner found. Order remains pending manual assignment.',
                 ]);
             }
         } else {
@@ -70,8 +92,22 @@ class OrderDeliveryService
             }
         }
 
-        $updated = DB::transaction(function () use ($actor, $order, $targetPartner, $mode, $reason): Order {
+        $updated = DB::transaction(function () use ($actor, $order, $targetPartner, $mode, $reason): array {
             $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if (
+                $lockedOrder->payment_status === OrderPaymentStatus::Refunded
+                || in_array($lockedOrder->order_status, [
+                    OrderStatus::Cancelled,
+                    OrderStatus::Completed,
+                    OrderStatus::ReturnPending,
+                    OrderStatus::ReturnedToStore,
+                ], true)
+            ) {
+                throw ValidationException::withMessages([
+                    'assigned_delivery_partner_id' => 'Cannot assign a delivery partner to a cancelled, completed, or refunded order.',
+                ]);
+            }
 
             if (! in_array($lockedOrder->delivery_status, [
                 OrderDeliveryStatus::StoreAssigned,
@@ -84,6 +120,10 @@ class OrderDeliveryService
             }
 
             $previousPartnerId = $lockedOrder->assigned_delivery_partner_id;
+            if ($previousPartnerId === $targetPartner->id && $lockedOrder->delivery_status === OrderDeliveryStatus::PartnerAssigned) {
+                return ['order' => $lockedOrder->fresh(['assignedDeliveryPartner.user']), 'changed' => false];
+            }
+
             $prevDeliveryStatus = $lockedOrder->delivery_status->value;
             $nextDeliveryStatus = $lockedOrder->delivery_status === OrderDeliveryStatus::DeliveryFailed
                 ? OrderDeliveryStatus::DeliveryFailed
@@ -110,18 +150,20 @@ class OrderDeliveryService
                 'actor_user_id' => $actor->id,
             ]);
 
-            return $lockedOrder->fresh(['assignedDeliveryPartner.user']);
+            return ['order' => $lockedOrder->fresh(['assignedDeliveryPartner.user']), 'changed' => true];
         }, 5);
 
-        $this->auditLogger->log(
-            action: 'orders.partner_assigned',
-            subject: $updated,
-            targetLabel: $updated->order_code,
-            newState: ['assigned_delivery_partner_id' => $updated->assigned_delivery_partner_id, 'mode' => $mode],
-            reason: $reason,
-        );
+        if ($updated['changed']) {
+            $this->auditLogger->log(
+                action: 'orders.partner_assigned',
+                subject: $updated['order'],
+                targetLabel: $updated['order']->order_code,
+                newState: ['assigned_delivery_partner_id' => $updated['order']->assigned_delivery_partner_id, 'mode' => $mode],
+                reason: $reason,
+            );
+        }
 
-        return $updated;
+        return $updated['order'];
     }
 
     public function dispatchOrder(User $actor, Order $order): Order

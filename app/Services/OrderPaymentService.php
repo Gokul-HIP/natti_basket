@@ -8,6 +8,7 @@ use App\Enums\OrderPaymentMethod;
 use App\Enums\OrderPaymentRecordStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
+use App\Enums\StorePartnerAssignmentMode;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
 use App\Models\OrderPayment;
@@ -26,6 +27,7 @@ class OrderPaymentService
         private readonly AssignmentEligibilityService $eligibility,
         private readonly OrderLifecycleService $lifecycle,
         private readonly OrderRefundService $refundService,
+        private readonly SystemSettingService $settings,
         private readonly AuditLogger $auditLogger,
     ) {}
 
@@ -75,41 +77,86 @@ class OrderPaymentService
                 return ['payment' => $existing, 'replayed' => true, 'order' => $lockedOrder, 'auto_refund' => false];
             }
 
-            if ($lockedOrder->payment_status === OrderPaymentStatus::Paid) {
+            if (
+                in_array($lockedOrder->payment_status, [
+                    OrderPaymentStatus::Paid,
+                    OrderPaymentStatus::PartiallyRefunded,
+                    OrderPaymentStatus::Refunded,
+                ], true)
+                || OrderPayment::query()
+                    ->where('order_id', $lockedOrder->id)
+                    ->where('status', OrderPaymentRecordStatus::Paid->value)
+                    ->lockForUpdate()
+                    ->exists()
+            ) {
                 throw ValidationException::withMessages([
-                    'payment' => 'Order already has a settled paid payment.',
+                    'payment' => 'Order already has a captured payment and cannot be charged again.',
                 ]);
             }
 
-            if ($lockedOrder->order_status === OrderStatus::Cancelled) {
+            if (in_array($lockedOrder->order_status, [
+                OrderStatus::Cancelled,
+                OrderStatus::Completed,
+                OrderStatus::ReturnPending,
+                OrderStatus::ReturnedToStore,
+            ], true)) {
                 throw ValidationException::withMessages([
-                    'payment' => 'Cannot accept payment for a cancelled order.',
+                    'payment' => 'Cannot accept payment for a cancelled or terminal order.',
                 ]);
             }
 
-            $paymentReference = $this->sequences->nextCode('payment_reference', 'NB-PAY-', 5);
-            $payment = OrderPayment::query()->create([
-                'payment_reference' => $paymentReference,
-                'order_id' => $lockedOrder->id,
-                'payment_method' => $method,
-                'gateway' => $this->gateway->gatewayName(),
-                'is_sandbox' => $this->gateway->isSandbox(),
-                'status' => OrderPaymentRecordStatus::Initiated,
-                'expected_amount_paise' => $lockedOrder->payable_amount_paise,
-                'captured_amount_paise' => 0,
-                'idempotency_key' => $cleanKey,
-                'payload_hash' => $payloadHash,
-                'created_by' => $actor->id,
-            ]);
+            $resumable = OrderPayment::query()
+                ->where('order_id', $lockedOrder->id)
+                ->whereIn('status', [
+                    OrderPaymentRecordStatus::Initiated->value,
+                    OrderPaymentRecordStatus::Pending->value,
+                ])
+                ->orderByDesc('id')
+                ->lockForUpdate()
+                ->first();
 
-            OrderPaymentEvent::query()->create([
-                'order_payment_id' => $payment->id,
-                'event_type' => 'initiated',
-                'from_status' => null,
-                'to_status' => OrderPaymentRecordStatus::Initiated->value,
-                'notes' => 'Payment initiated via '.$method->label(),
-                'actor_user_id' => $actor->id,
-            ]);
+            if ($resumable !== null) {
+                $payment = $resumable;
+                $resumableFromStatus = $resumable->status->value;
+                $payment->update([
+                    'payment_method' => $method,
+                    'idempotency_key' => $cleanKey,
+                    'payload_hash' => $payloadHash,
+                ]);
+                OrderPaymentEvent::query()->create([
+                    'order_payment_id' => $payment->id,
+                    'event_type' => 'resumed',
+                    'from_status' => $resumableFromStatus,
+                    'to_status' => OrderPaymentRecordStatus::Initiated->value,
+                    'notes' => 'Resumed payment attempt via '.$method->label(),
+                    'actor_user_id' => $actor->id,
+                ]);
+                $payment->update(['status' => OrderPaymentRecordStatus::Initiated]);
+            } else {
+                $paymentReference = $this->sequences->nextCode('payment_reference', 'NB-PAY-', 5);
+                $payment = OrderPayment::query()->create([
+                    'payment_reference' => $paymentReference,
+                    'order_id' => $lockedOrder->id,
+                    'payment_method' => $method,
+                    'gateway' => $this->gateway->gatewayName(),
+                    'is_sandbox' => $this->gateway->isSandbox(),
+                    'status' => OrderPaymentRecordStatus::Initiated,
+                    'expected_amount_paise' => $lockedOrder->payable_amount_paise,
+                    'captured_amount_paise' => 0,
+                    'idempotency_key' => $cleanKey,
+                    'payload_hash' => $payloadHash,
+                    'created_by' => $actor->id,
+                ]);
+
+                OrderPaymentEvent::query()->create([
+                    'order_payment_id' => $payment->id,
+                    'event_type' => 'initiated',
+                    'from_status' => null,
+                    'to_status' => OrderPaymentRecordStatus::Initiated->value,
+                    'notes' => 'Payment initiated via '.$method->label(),
+                    'actor_user_id' => $actor->id,
+                ]);
+            }
 
             $gatewayResponse = $this->gateway->chargeOrder(
                 $lockedOrder,
@@ -155,7 +202,7 @@ class OrderPaymentService
                 $this->lifecycle->recordTransition($lockedOrder, 'payment', $previousOrderPaymentStatus, OrderPaymentStatus::Paid->value, $actor, 'Payment captured');
                 $this->lifecycle->recordTransition($lockedOrder, 'order', $prevOrderStatus, OrderStatus::Placed->value, $actor, 'Payment captured');
 
-                if ($lockedOrder->assigned_store_id === null) {
+                if ($lockedOrder->assigned_store_id === null && $this->settings->isAutoAssignStoreEnabled()) {
                     $autoStore = $this->eligibility->eligibleStoresForAutoAssign($lockedOrder->serviceArea)->first();
                     if ($autoStore !== null) {
                         $prevDelStatus = $lockedOrder->delivery_status->value;
@@ -189,6 +236,39 @@ class OrderPaymentService
                         $this->lifecycle->syncReservationStatus($lockedOrder, $actor, 'Inventory reserved at confirmation');
                     } else {
                         $needsAutoRefund = true;
+                    }
+                }
+
+                if (! $needsAutoRefund && $lockedOrder->assigned_delivery_partner_id === null && $this->settings->isAutoAssignDeliveryPartnerEnabled()) {
+                    $autoPartner = null;
+
+                    if ($lockedOrder->assigned_store_id !== null) {
+                        $assignedStore = $lockedOrder->assignedStore()->first();
+                        if ($assignedStore !== null && $assignedStore->partner_assignment_mode === StorePartnerAssignmentMode::Automatic) {
+                            $autoPartner = $this->eligibility->selectAutomaticPartnerForStore($assignedStore, $lockedOrder->serviceArea)
+                                ?? $this->eligibility->eligibleIndependentPartnersForAutoAssign($lockedOrder->serviceArea)->first();
+                        }
+                    } else {
+                        $autoPartner = $this->eligibility->eligibleIndependentPartnersForAutoAssign($lockedOrder->serviceArea)->first();
+                    }
+
+                    if ($autoPartner !== null) {
+                        $prevDelStatus = $lockedOrder->delivery_status->value;
+                        $lockedOrder->update([
+                            'assigned_delivery_partner_id' => $autoPartner->id,
+                            'partner_assignment_mode' => 'automatic',
+                            'delivery_status' => OrderDeliveryStatus::PartnerAssigned,
+                        ]);
+                        $this->lifecycle->recordTransition($lockedOrder, 'delivery', $prevDelStatus, OrderDeliveryStatus::PartnerAssigned->value, $actor, 'Automatic partner assignment at confirmation');
+                        OrderAssignmentHistory::query()->create([
+                            'order_id' => $lockedOrder->id,
+                            'assignment_type' => 'partner',
+                            'previous_partner_id' => null,
+                            'new_partner_id' => $autoPartner->id,
+                            'selection_mode' => 'automatic',
+                            'reason' => 'Auto-assigned partner upon payment confirmation',
+                            'actor_user_id' => $actor->id,
+                        ]);
                     }
                 }
             } elseif ($gatewayStatus === 'paid' && $capturedPaise !== (int) $lockedOrder->payable_amount_paise) {

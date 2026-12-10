@@ -35,61 +35,68 @@ class DeliveryShow extends Component
         $this->partner = $partner;
         $this->delivery = $delivery;
 
-        $orderQuery = Order::query()->with(['customerProfile.user', 'assignedStore', 'items', 'deliveryHistories']);
+        $orderQuery = Order::query()->with(['assignedStore', 'items', 'deliveryHistories']);
         $found = is_numeric($delivery)
             ? $orderQuery->find((int) $delivery)
             : $orderQuery->where('order_code', $delivery)->first();
 
-        if ($found !== null) {
-            if ($partner !== null && (int) $found->assigned_delivery_partner_id !== (int) $partner->id) {
+        if ($partner !== null) {
+            if ($found !== null && (int) $found->assigned_delivery_partner_id !== (int) $partner->id) {
                 abort(403);
             }
-            $this->order = $found;
+
+            if ($found === null && (is_numeric($delivery) || str_starts_with(strtoupper($delivery), 'NB-ORD-'))) {
+                abort(403);
+            }
+        } elseif ($found === null && (is_numeric($delivery) || str_starts_with(strtoupper($delivery), 'NB-ORD-'))) {
+            abort(404);
         }
+
+        $this->order = $found;
     }
 
     public function dispatchOrder(OrderDeliveryService $service): void
     {
-        abort_unless($this->order !== null, 404);
-        $service->dispatchOrder(auth()->user(), $this->order->fresh());
+        $order = $this->authorizeAssignedOrder();
+        $service->dispatchOrder(auth()->user(), $order);
         session()->flash('status', 'Order dispatched.');
-        $this->order->refresh();
+        $this->order = $order->fresh();
     }
 
     public function markDelivered(OrderDeliveryService $service): void
     {
-        abort_unless($this->order !== null, 404);
-        $service->markDelivered(auth()->user(), $this->order->fresh(), $this->notes ?: null);
+        $order = $this->authorizeAssignedOrder();
+        $service->markDelivered(auth()->user(), $order, $this->notes ?: null);
         $this->notes = '';
         session()->flash('status', 'Order marked delivered.');
-        $this->order->refresh();
+        $this->order = $order->fresh();
     }
 
     public function markDeliveryFailed(OrderDeliveryService $service): void
     {
-        abort_unless($this->order !== null, 404);
-        $service->markDeliveryFailed(auth()->user(), $this->order->fresh(), DeliveryFailureReason::from($this->failureReason), $this->notes ?: null);
+        $order = $this->authorizeAssignedOrder();
+        $service->markDeliveryFailed(auth()->user(), $order, DeliveryFailureReason::from($this->failureReason), $this->notes ?: null);
         $this->notes = '';
         session()->flash('status', 'Delivery failure recorded.');
-        $this->order->refresh();
+        $this->order = $order->fresh();
     }
 
     public function reattemptDelivery(OrderDeliveryService $service): void
     {
-        abort_unless($this->order !== null, 404);
-        $service->reattemptDelivery(auth()->user(), $this->order->fresh(), $this->notes ?: null);
+        $order = $this->authorizeAssignedOrder();
+        $service->reattemptDelivery(auth()->user(), $order, $this->notes ?: null);
         $this->notes = '';
         session()->flash('status', 'Delivery reattempt started.');
-        $this->order->refresh();
+        $this->order = $order->fresh();
     }
 
     public function initiateReturnToStore(OrderDeliveryService $service): void
     {
-        abort_unless($this->order !== null, 404);
-        $service->initiateReturnToStore(auth()->user(), $this->order->fresh(), $this->notes ?: null);
+        $order = $this->authorizeAssignedOrder();
+        $service->initiateReturnToStore(auth()->user(), $order, $this->notes ?: null);
         $this->notes = '';
         session()->flash('status', 'Return to store initiated.');
-        $this->order->refresh();
+        $this->order = $order->fresh();
     }
 
     public function render(): View
@@ -97,7 +104,7 @@ class DeliveryShow extends Component
         return view('livewire.admin.partner-workspace.delivery-show', [
             'partner' => $this->partner?->fresh(['user']),
             'deliveryReference' => $this->delivery,
-            'order' => $this->order?->fresh(['customerProfile.user', 'assignedStore', 'items', 'deliveryHistories']),
+            'order' => $this->order?->fresh(['assignedStore', 'items', 'deliveryHistories']),
             'failureReasons' => DeliveryFailureReason::options(),
         ])->layout('layouts.admin', [
             'title' => 'Delivery Details',
@@ -107,5 +114,24 @@ class DeliveryShow extends Component
                 ['label' => $this->order?->order_code ?? 'Details'],
             ],
         ]);
+    }
+
+    private function authorizeAssignedOrder(): Order
+    {
+        $order = $this->order?->fresh();
+        if ($order === null) {
+            abort(403);
+        }
+
+        $partner = auth()->user()?->deliveryPartnerProfile;
+        if ($partner !== null && (int) $order->assigned_delivery_partner_id !== (int) $partner->id) {
+            abort(403);
+        }
+
+        if ($partner === null) {
+            Gate::authorize('update', $order);
+        }
+
+        return $order;
     }
 }

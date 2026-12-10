@@ -27,6 +27,7 @@ class OrderService
         private readonly CodeSequenceService $sequences,
         private readonly AssignmentEligibilityService $eligibility,
         private readonly OrderLifecycleService $lifecycle,
+        private readonly SystemSettingService $settings,
         private readonly AuditLogger $auditLogger,
     ) {}
 
@@ -122,11 +123,7 @@ class OrderService
         }
 
         $discountedSubtotal = $subtotalPaise - $discountPaise;
-        if ($discountedSubtotal < 100000) {
-            throw ValidationException::withMessages([
-                'items' => 'Minimum discounted product subtotal is ₹1,000.00 (100000 paise) excluding delivery charges.',
-            ]);
-        }
+        $this->settings->validateMinimumOrderSubtotal($subtotalPaise, $discountPaise, 'items');
 
         $payableAmountPaise = $discountedSubtotal + $deliveryChargePaise;
 
@@ -146,12 +143,6 @@ class OrderService
                 ]);
             }
             $storeAssignmentMode = 'manual';
-        } else {
-            $autoStore = $this->eligibility->eligibleStoresForAutoAssign($serviceArea)->first();
-            if ($autoStore !== null) {
-                $assignedStore = $autoStore;
-                $storeAssignmentMode = 'automatic';
-            }
         }
 
         $snapshot = [

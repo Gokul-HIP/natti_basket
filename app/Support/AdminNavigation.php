@@ -293,11 +293,11 @@ class AdminNavigation
                     [
                         'label' => 'Settings',
                         'icon' => 'settings',
-                        'route' => null,
+                        'route' => 'admin.settings.index',
                         'active_patterns' => ['admin.settings.*'],
                         'permission' => 'settings.view',
                         'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
-                        'badge' => 'Soon',
+                        'badge' => null,
                     ],
                 ],
             ],

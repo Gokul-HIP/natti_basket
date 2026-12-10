@@ -7,6 +7,7 @@ use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Models\Order;
+use App\Services\SystemSettingService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
@@ -49,7 +50,23 @@ class Index extends Component
         $this->resetPage();
     }
 
-    public function render(): View
+    public function toggleAutoAssignStore(SystemSettingService $settings): void
+    {
+        abort_unless(auth()->user()?->can('settings.update'), 403);
+        $next = ! $settings->isAutoAssignStoreEnabled();
+        $settings->updateAutoAssignStore(auth()->user(), $next);
+        session()->flash('status', $next ? 'Automatic store assignment enabled for future eligible orders.' : 'Automatic store assignment disabled.');
+    }
+
+    public function toggleAutoAssignDeliveryPartner(SystemSettingService $settings): void
+    {
+        abort_unless(auth()->user()?->can('settings.update'), 403);
+        $next = ! $settings->isAutoAssignDeliveryPartnerEnabled();
+        $settings->updateAutoAssignDeliveryPartner(auth()->user(), $next);
+        session()->flash('status', $next ? 'Automatic delivery partner assignment enabled for future eligible orders.' : 'Automatic delivery partner assignment disabled.');
+    }
+
+    public function render(SystemSettingService $settings): View
     {
         $user = auth()->user();
         $query = Order::query()
@@ -85,11 +102,15 @@ class Index extends Component
             $query->where('delivery_status', $this->deliveryStatus);
         }
 
+        $autoSettings = $settings->autoAssignmentSettings();
+
         return view('livewire.admin.orders.index', [
             'orders' => $query->paginate(15),
             'orderStatusOptions' => OrderStatus::options(),
             'paymentStatusOptions' => OrderPaymentStatus::options(),
             'deliveryStatusOptions' => OrderDeliveryStatus::options(),
+            'autoAssignStoreEnabled' => $autoSettings['auto_assign_store_enabled'],
+            'autoAssignDeliveryPartnerEnabled' => $autoSettings['auto_assign_delivery_partner_enabled'],
         ])->layout('layouts.admin', [
             'title' => 'Orders',
             'breadcrumbs' => [

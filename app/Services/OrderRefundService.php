@@ -3,10 +3,14 @@
 namespace App\Services;
 
 use App\Contracts\PaymentGatewayInterface;
+use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentRecordStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderRefundStatus;
+use App\Enums\OrderReservationStatus;
+use App\Enums\OrderStatus;
 use App\Models\Order;
+use App\Models\OrderAssignmentHistory;
 use App\Models\OrderPayment;
 use App\Models\OrderRefund;
 use App\Models\OrderRefundEvent;
@@ -372,6 +376,53 @@ class OrderRefundService
         return $updated;
     }
 
+    public function rejectRefund(User $actor, OrderRefund $refund, string $reason): OrderRefund
+    {
+        Gate::forUser($actor)->authorize('approveRefund', $refund->order);
+
+        $cleanReason = trim($reason);
+        if ($cleanReason === '') {
+            throw ValidationException::withMessages(['reason' => 'Rejection reason is required.']);
+        }
+
+        $updated = DB::transaction(function () use ($actor, $refund, $cleanReason): OrderRefund {
+            $lockedRefund = OrderRefund::query()->whereKey($refund->id)->lockForUpdate()->firstOrFail();
+
+            if (! in_array($lockedRefund->status, [OrderRefundStatus::Pending, OrderRefundStatus::Failed], true)) {
+                throw ValidationException::withMessages([
+                    'refund' => 'Only pending or failed refund requests can be rejected.',
+                ]);
+            }
+
+            $fromStatus = $lockedRefund->status->value;
+            $lockedRefund->update([
+                'status' => OrderRefundStatus::Rejected,
+                'failure_reason' => $cleanReason,
+            ]);
+
+            OrderRefundEvent::query()->create([
+                'order_refund_id' => $lockedRefund->id,
+                'event_type' => 'rejected',
+                'from_status' => $fromStatus,
+                'to_status' => OrderRefundStatus::Rejected->value,
+                'notes' => $cleanReason,
+                'actor_user_id' => $actor->id,
+            ]);
+
+            return $lockedRefund->fresh();
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'orders.refund_rejected',
+            subject: $updated,
+            targetLabel: $updated->refund_reference,
+            newState: ['status' => $updated->status->value],
+            reason: $cleanReason,
+        );
+
+        return $updated;
+    }
+
     private function syncOrderRefundedPaymentStatus(Order $order, OrderPayment $payment, User $actor): void
     {
         $totalProcessed = (int) OrderRefund::query()
@@ -390,6 +441,43 @@ class OrderRefundService
                 'updated_by' => $actor->id,
             ]);
             $this->lifecycle->recordTransition($order, 'payment', $previous, $next->value, $actor, 'Refund processed');
+        }
+
+        if (
+            $next === OrderPaymentStatus::Refunded
+            && $order->inventory_deducted_at === null
+            && in_array($order->reservation_status, [OrderReservationStatus::Unreserved, OrderReservationStatus::Released], true)
+            && ! in_array($order->order_status, [OrderStatus::Cancelled, OrderStatus::Completed, OrderStatus::ReturnedToStore], true)
+        ) {
+            $prevOrderStatus = $order->order_status->value;
+            $prevDeliveryStatus = $order->delivery_status->value;
+            $prevPartnerId = $order->assigned_delivery_partner_id;
+            $cancelReason = 'Cancelled automatically after full refund (no active inventory reservation).';
+
+            $order->update([
+                'order_status' => OrderStatus::Cancelled,
+                'delivery_status' => OrderDeliveryStatus::Cancelled,
+                'assigned_delivery_partner_id' => null,
+                'cancelled_at' => $order->cancelled_at ?? now(),
+                'cancelled_by' => $order->cancelled_by ?? $actor->id,
+                'cancellation_reason' => $order->cancellation_reason ?? $cancelReason,
+                'updated_by' => $actor->id,
+            ]);
+
+            $this->lifecycle->recordTransition($order, 'order', $prevOrderStatus, OrderStatus::Cancelled->value, $actor, $cancelReason);
+            $this->lifecycle->recordTransition($order, 'delivery', $prevDeliveryStatus, OrderDeliveryStatus::Cancelled->value, $actor, $cancelReason);
+
+            if ($prevPartnerId !== null) {
+                OrderAssignmentHistory::query()->create([
+                    'order_id' => $order->id,
+                    'assignment_type' => 'partner',
+                    'previous_partner_id' => $prevPartnerId,
+                    'new_partner_id' => null,
+                    'selection_mode' => 'system',
+                    'reason' => $cancelReason,
+                    'actor_user_id' => $actor->id,
+                ]);
+            }
         }
     }
 }

@@ -48,14 +48,22 @@ use App\Livewire\Admin\ServiceAreas\CitiesIndex as ServiceAreasCitiesIndex;
 use App\Livewire\Admin\ServiceAreas\Index as ServiceAreasIndex;
 use App\Livewire\Admin\ServiceAreas\PincodeTester as ServiceAreasPincodeTester;
 use App\Livewire\Admin\Settings\DeliveryRefundPolicies;
+use App\Livewire\Admin\Settings\Index as SettingsIndex;
 use App\Livewire\Admin\Staff\Form as StaffForm;
 use App\Livewire\Admin\Staff\Index as StaffIndex;
 use App\Livewire\Admin\Staff\Show as StaffShow;
+use App\Services\SystemSettingService;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return view('welcome');
 });
+
+Route::get('/maintenance', function (SystemSettingService $settings) {
+    return response()->view('maintenance', [
+        'message' => $settings->maintenanceState()['message'],
+    ], $settings->isMaintenanceEnabled() ? 503 : 200);
+})->name('maintenance');
 
 Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.view'])
     ->prefix('admin')
@@ -217,4 +225,8 @@ Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.v
         Route::livewire('/refunds', RefundsIndex::class)
             ->middleware('permission:refunds.view')
             ->name('refunds.index');
+
+        Route::livewire('/settings', SettingsIndex::class)
+            ->middleware('permission:settings.view')
+            ->name('settings.index');
     });

@@ -190,6 +190,14 @@ class Phase8PaymentsAndRefundsTest extends TestCase
             $this->assertArrayHasKey('idempotency_key', $e->errors());
         }
 
+        // New idempotency key on already Paid order is blocked cleanly without hitting DB unique error
+        try {
+            $svc->processPayment($this->admin, $order->fresh(), OrderPaymentMethod::Upi, 'new-key-after-paid');
+            $this->fail('Expected ValidationException on second capture attempt.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('payment', $e->errors());
+        }
+
         // DB generated column op_paid_order_unique prevents two paid rows for same order
         $this->expectException(QueryException::class);
         OrderPayment::create([
@@ -297,5 +305,33 @@ class Phase8PaymentsAndRefundsTest extends TestCase
         $updated = $policySvc->updatePolicy($this->admin, $policy, 25, true, 'Partial refund policy');
         $this->assertSame(25, $updated->refund_percentage);
         $this->assertSame(25, $policySvc->percentageForFailureReason(DeliveryFailureReason::CustomerRefused));
+    }
+
+    public function test_failed_payment_can_retry_with_new_key_and_pending_attempt_resumes_safely(): void
+    {
+        app(InventoryService::class)->adjustStock($this->admin, $this->store, $this->product, 'opening_stock', '10', 'Stock');
+
+        $order = app(OrderService::class)->createManualOrder($this->admin, [
+            'customer_profile_id' => $this->customer->id,
+            'customer_address_id' => $this->address->id,
+            'assigned_store_id' => $this->store->id,
+            'items' => [['product_id' => $this->product->id, 'quantity' => '2']],
+        ]);
+
+        $svc = app(OrderPaymentService::class);
+
+        // 1. Failed payment -> new attempt with new key succeeds
+        $failed = $svc->processPayment($this->admin, $order, OrderPaymentMethod::Upi, 'fail-first', ['simulate' => 'failed']);
+        $this->assertSame(OrderPaymentRecordStatus::Failed, $failed->status);
+
+        // 2. Pending payment creates attempt #2, then resuming with new key reuses attempt #2
+        $pending = $svc->processPayment($this->admin, $order->fresh(), OrderPaymentMethod::Card, 'pend-second', ['simulate' => 'pending']);
+        $this->assertSame(OrderPaymentRecordStatus::Pending, $pending->status);
+        $this->assertSame(2, OrderPayment::where('order_id', $order->id)->count());
+
+        $resumedPaid = $svc->processPayment($this->admin, $order->fresh(), OrderPaymentMethod::Card, 'resume-paid', ['simulate' => 'paid']);
+        $this->assertSame($pending->id, $resumedPaid->id);
+        $this->assertSame(OrderPaymentRecordStatus::Paid, $resumedPaid->status);
+        $this->assertSame(2, OrderPayment::where('order_id', $order->id)->count());
     }
 }

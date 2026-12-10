@@ -4,6 +4,14 @@
         subtitle="Track dispatch readiness, store & partner assignments, failed deliveries, and returns."
     />
 
+    @if (session('status'))
+        <x-admin.alert variant="success">{{ session('status') }}</x-admin.alert>
+    @endif
+
+    @if (session('error'))
+        <x-admin.alert variant="danger">{{ session('error') }}</x-admin.alert>
+    @endif
+
     <x-admin.card>
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
@@ -47,7 +55,11 @@
                                 <td class="px-4 py-3 text-[var(--nb-text-secondary)]">{{ $order->assignedDeliveryPartner?->user?->name ?? 'Unassigned' }}</td>
                                 <td class="px-4 py-3"><x-admin.badge :variant="$order->delivery_status->badgeColor()">{{ $order->delivery_status->label() }}</x-admin.badge></td>
                                 <td class="px-4 py-3 text-right">
-                                    <x-admin.button href="{{ route('admin.orders.show', $order) }}" variant="secondary" size="sm">Open Order</x-admin.button>
+                                    @if ($isDeliveryPartner)
+                                        <x-admin.button href="{{ route('admin.partner.deliveries.show', $order->id) }}" variant="secondary" size="sm">Open Order</x-admin.button>
+                                    @else
+                                        <x-admin.button href="{{ route('admin.orders.show', $order) }}" variant="secondary" size="sm">Open Order</x-admin.button>
+                                    @endif
                                 </td>
                             </tr>
                         @endforeach

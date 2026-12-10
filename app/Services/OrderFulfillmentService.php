@@ -53,8 +53,14 @@ class OrderFulfillmentService
             }
         }
 
-        $updated = DB::transaction(function () use ($actor, $order, $targetStore, $mode, $reason): Order {
+        $updated = DB::transaction(function () use ($actor, $order, $targetStore, $mode, $reason): array {
             $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->payment_status === OrderPaymentStatus::Refunded) {
+                throw ValidationException::withMessages([
+                    'assigned_store_id' => 'Store assignment is not allowed for refunded orders.',
+                ]);
+            }
 
             if (! in_array($lockedOrder->order_status, [OrderStatus::PendingPayment, OrderStatus::Placed, OrderStatus::Confirmed], true)) {
                 throw ValidationException::withMessages([
@@ -64,7 +70,7 @@ class OrderFulfillmentService
 
             $previousStoreId = $lockedOrder->assigned_store_id;
             if ($previousStoreId === $targetStore->id) {
-                return $lockedOrder;
+                return ['order' => $lockedOrder, 'changed' => false];
             }
 
             if ($lockedOrder->order_status === OrderStatus::Confirmed) {
@@ -107,18 +113,20 @@ class OrderFulfillmentService
                 'actor_user_id' => $actor->id,
             ]);
 
-            return $lockedOrder->fresh(['assignedStore']);
+            return ['order' => $lockedOrder->fresh(['assignedStore']), 'changed' => true];
         }, 5);
 
-        $this->auditLogger->log(
-            action: 'orders.store_assigned',
-            subject: $updated,
-            targetLabel: $updated->order_code,
-            newState: ['assigned_store_id' => $updated->assigned_store_id, 'mode' => $mode],
-            reason: $reason,
-        );
+        if ($updated['changed']) {
+            $this->auditLogger->log(
+                action: 'orders.store_assigned',
+                subject: $updated['order'],
+                targetLabel: $updated['order']->order_code,
+                newState: ['assigned_store_id' => $updated['order']->assigned_store_id, 'mode' => $mode],
+                reason: $reason,
+            );
+        }
 
-        return $updated;
+        return $updated['order'];
     }
 
     public function confirmOrder(User $actor, Order $order): Order

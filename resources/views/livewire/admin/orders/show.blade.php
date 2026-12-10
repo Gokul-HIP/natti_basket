@@ -1,7 +1,7 @@
 <div class="space-y-6">
     <x-admin.page-header
         title="Order {{ $order->order_code }}"
-        subtitle="{{ $order->customerProfile?->user?->name ?? 'Customer' }} • {{ $order->serviceArea?->area?->city?->name }} / {{ $order->serviceArea?->area?->name }}"
+        subtitle="{{ $order->customerProfile?->user?->name ?? 'Customer' }} • {{ $order->serviceArea?->area?->city?->name }} / {{ $order->serviceArea?->area?->name }} • Scheduled: {{ $order->scheduled_delivery_date?->format('d M Y') ?? 'Unscheduled' }}"
     >
         <x-slot:actions>
             <x-admin.button href="{{ route('admin.orders.index') }}" variant="secondary" size="sm">Back to Orders</x-admin.button>
@@ -22,30 +22,65 @@
         </x-admin.alert>
     @endif
 
-    {{-- 4 Independent Status Dimensions --}}
+    {{-- 4 Independent Status Summary Cards --}}
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <x-admin.card>
-            <div class="text-xs font-medium text-[var(--nb-text-secondary)]">Order Status</div>
+            <div class="text-xs font-medium uppercase tracking-wide text-[var(--nb-text-secondary)]">Order Status</div>
             <div class="mt-2"><x-admin.badge :variant="$order->order_status->badgeColor()">{{ $order->order_status->label() }}</x-admin.badge></div>
         </x-admin.card>
         <x-admin.card>
-            <div class="text-xs font-medium text-[var(--nb-text-secondary)]">Payment Status</div>
+            <div class="text-xs font-medium uppercase tracking-wide text-[var(--nb-text-secondary)]">Payment Status</div>
             <div class="mt-2"><x-admin.badge :variant="$order->payment_status->badgeColor()">{{ $order->payment_status->label() }}</x-admin.badge></div>
         </x-admin.card>
         <x-admin.card>
-            <div class="text-xs font-medium text-[var(--nb-text-secondary)]">Reservation Status</div>
+            <div class="text-xs font-medium uppercase tracking-wide text-[var(--nb-text-secondary)]">Reservation Status</div>
             <div class="mt-2"><x-admin.badge :variant="$order->reservation_status->badgeColor()">{{ $order->reservation_status->label() }}</x-admin.badge></div>
         </x-admin.card>
         <x-admin.card>
-            <div class="text-xs font-medium text-[var(--nb-text-secondary)]">Delivery Status</div>
+            <div class="text-xs font-medium uppercase tracking-wide text-[var(--nb-text-secondary)]">Delivery Status</div>
             <div class="mt-2"><x-admin.badge :variant="$order->delivery_status->badgeColor()">{{ $order->delivery_status->label() }}</x-admin.badge></div>
         </x-admin.card>
     </div>
 
+    @php
+        $addr = $order->delivery_address_snapshot ?? [];
+        $canMutateAssignments = $order->payment_status->value !== 'refunded'
+            && ! in_array($order->order_status->value, ['cancelled', 'completed', 'return_pending', 'returned_to_store'], true);
+    @endphp
+
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {{-- Left 2 columns --}}
         <div class="space-y-6 lg:col-span-2">
-            {{-- Items & Totals --}}
+            {{-- Customer & Address Summary --}}
+            <x-admin.card title="Customer & Delivery Address" subtitle="Snapshot captured at order creation">
+                <div class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+                    <div>
+                        <div class="text-xs font-medium text-[var(--nb-text-secondary)]">Customer</div>
+                        <div class="mt-1 font-semibold text-[var(--nb-text-primary)]">{{ $order->customerProfile?->user?->name ?? 'Customer' }}</div>
+                        <div class="text-xs text-[var(--nb-text-secondary)]">{{ $order->customerProfile?->user?->mobile_number ?? ($addr['phone'] ?? 'No mobile') }}</div>
+                    </div>
+                    <div>
+                        <div class="text-xs font-medium text-[var(--nb-text-secondary)]">Delivery Destination</div>
+                        <div class="mt-1 font-medium text-[var(--nb-text-primary)]">{{ $addr['recipient_name'] ?? 'Recipient' }} ({{ $addr['phone'] ?? 'N/A' }})</div>
+                        <div class="text-xs text-[var(--nb-text-secondary)]">
+                            {{ $addr['address_line_1'] ?? '' }}@if(! empty($addr['address_line_2'])), {{ $addr['address_line_2'] }}@endif
+                            — {{ $addr['area_name'] ?? '' }}, {{ $addr['city_name'] ?? '' }} ({{ $addr['pincode'] ?? '' }})
+                        </div>
+                    </div>
+                </div>
+                @if ($order->delivery_instructions || $order->admin_notes)
+                    <div class="mt-4 grid grid-cols-1 gap-3 border-t border-[var(--nb-border)] pt-3 text-xs sm:grid-cols-2">
+                        @if ($order->delivery_instructions)
+                            <div><span class="font-semibold text-[var(--nb-text-primary)]">Delivery Instructions:</span> <span class="text-[var(--nb-text-secondary)]">{{ $order->delivery_instructions }}</span></div>
+                        @endif
+                        @if ($order->admin_notes)
+                            <div><span class="font-semibold text-[var(--nb-text-primary)]">Admin Notes:</span> <span class="text-[var(--nb-text-secondary)]">{{ $order->admin_notes }}</span></div>
+                        @endif
+                    </div>
+                @endif
+            </x-admin.card>
+
+            {{-- Items & Pricing Table --}}
             <x-admin.card title="Order Items & Totals">
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-[var(--nb-border)] text-sm">
@@ -60,31 +95,31 @@
                         <tbody class="divide-y divide-[var(--nb-border)]">
                             @foreach ($order->items as $item)
                                 <tr>
-                                    <td class="py-2 pr-4">
+                                    <td class="py-2.5 pr-4">
                                         <div class="font-medium text-[var(--nb-text-primary)]">{{ $item->product_name_snapshot }}</div>
                                         <div class="text-xs text-[var(--nb-text-secondary)]">{{ $item->unit_quantity_snapshot }} {{ $item->unit_of_measure_snapshot }}</div>
                                     </td>
-                                    <td class="py-2 pr-4">₹{{ number_format($item->unit_price_paise / 100, 2) }}</td>
-                                    <td class="py-2 pr-4">{{ $item->quantity }}</td>
-                                    <td class="py-2 text-right font-medium">₹{{ number_format($item->line_subtotal_paise / 100, 2) }}</td>
+                                    <td class="py-2.5 pr-4">₹{{ number_format($item->unit_price_paise / 100, 2) }}</td>
+                                    <td class="py-2.5 pr-4">{{ $item->quantity }}</td>
+                                    <td class="py-2.5 text-right font-medium">₹{{ number_format($item->line_subtotal_paise / 100, 2) }}</td>
                                 </tr>
                             @endforeach
                         </tbody>
                     </table>
                 </div>
-                <div class="mt-4 space-y-1 border-t border-[var(--nb-border)] pt-3 text-sm">
-                    <div class="flex justify-between"><span>Subtotal</span><span>₹{{ number_format($order->subtotal_paise / 100, 2) }}</span></div>
-                    <div class="flex justify-between"><span>Discount</span><span>-₹{{ number_format($order->discount_paise / 100, 2) }}</span></div>
-                    <div class="flex justify-between"><span>Delivery Charge</span><span>₹{{ number_format($order->delivery_charge_paise / 100, 2) }}</span></div>
-                    <div class="flex justify-between font-bold text-[var(--nb-text-primary)]"><span>Payable Amount</span><span>₹{{ number_format($order->payable_amount_paise / 100, 2) }}</span></div>
+                <div class="mt-4 space-y-1.5 border-t border-[var(--nb-border)] pt-3 text-sm">
+                    <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Subtotal</span><span>₹{{ number_format($order->subtotal_paise / 100, 2) }}</span></div>
+                    <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Discount</span><span>-₹{{ number_format($order->discount_paise / 100, 2) }}</span></div>
+                    <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Delivery Charge</span><span>₹{{ number_format($order->delivery_charge_paise / 100, 2) }}</span></div>
+                    <div class="flex justify-between border-t border-[var(--nb-border)] pt-2 text-base font-bold text-[var(--nb-text-primary)]"><span>Payable Amount</span><span>₹{{ number_format($order->payable_amount_paise / 100, 2) }}</span></div>
                 </div>
             </x-admin.card>
 
             {{-- Sandbox Payment & Reconciliation --}}
-            <x-admin.card title="Payments (Prepaid Sandbox)">
-                @if ($order->payment_status->value !== 'paid' && $order->order_status->value !== 'cancelled')
+            <x-admin.card title="Payments (Prepaid Sandbox)" subtitle="At most one captured payment per order is permitted">
+                @if ($order->order_status->value === 'pending_payment' && in_array($order->payment_status->value, ['unpaid', 'failed', 'pending'], true))
                     @can('update', $order)
-                        <div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3 md:items-end">
+                        <div class="mb-4 grid grid-cols-1 gap-3 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3 md:grid-cols-3 md:items-end">
                             <div>
                                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Method</label>
                                 <select wire:model="paymentMethod" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm">
@@ -103,7 +138,7 @@
                                 </select>
                             </div>
                             <div>
-                                <x-admin.button wire:click="processSandboxPayment" variant="primary" size="sm">Process Sandbox Payment</x-admin.button>
+                                <x-admin.button wire:click="processSandboxPayment" wire:loading.attr="disabled" variant="primary" size="sm">Process Sandbox Payment</x-admin.button>
                             </div>
                         </div>
                     @endcan
@@ -113,11 +148,12 @@
                     @forelse ($order->payments as $payment)
                         <div class="rounded-lg border border-[var(--nb-border)] p-3">
                             <div class="flex flex-wrap items-center justify-between gap-2">
-                                <span class="font-medium">{{ $payment->payment_reference }} ({{ $payment->payment_method->label() }})</span>
-                                <span class="text-xs font-semibold uppercase">{{ $payment->status->label() }}</span>
+                                <span class="font-medium text-[var(--nb-text-primary)]">{{ $payment->payment_reference }} ({{ $payment->payment_method->label() }})</span>
+                                <x-admin.badge :variant="$payment->status->value === 'paid' ? 'success' : ($payment->status->value === 'failed' ? 'danger' : 'warning')">{{ $payment->status->label() }}</x-admin.badge>
                             </div>
                             <div class="mt-1 text-xs text-[var(--nb-text-secondary)]">
                                 Expected: ₹{{ number_format($payment->expected_amount_paise / 100, 2) }} • Captured: ₹{{ number_format($payment->captured_amount_paise / 100, 2) }}
+                                @if ($payment->paid_at) • Paid at {{ $payment->paid_at->format('d M Y H:i') }} @endif
                             </div>
                             @if ($payment->status->value === 'reconciliation_required')
                                 @can('payments.reconcile')
@@ -137,7 +173,7 @@
 
             {{-- Return-to-Store Management --}}
             @if ($order->orderReturn !== null)
-                <x-admin.card title="Return Case {{ $order->orderReturn->return_code }} ({{ $order->orderReturn->status->label() }})">
+                <x-admin.card title="Return Case {{ $order->orderReturn->return_code }}" subtitle="Status: {{ $order->orderReturn->status->label() }}">
                     <div class="space-y-4">
                         <div class="overflow-x-auto">
                             <table class="min-w-full divide-y divide-[var(--nb-border)] text-xs">
@@ -197,10 +233,10 @@
             @endif
 
             {{-- Refunds --}}
-            <x-admin.card title="Refunds">
+            <x-admin.card title="Refunds" subtitle="Refund requests and Accounts Staff approval status">
                 @if ($order->payment_status->value === 'paid' || $order->payment_status->value === 'partially_refunded')
                     @can('refunds.create')
-                        <div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3 md:items-end">
+                        <div class="mb-4 grid grid-cols-1 gap-3 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3 md:grid-cols-3 md:items-end">
                             <div>
                                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Amount (₹)</label>
                                 <input type="text" wire:model="refundAmountRupees" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm" />
@@ -220,7 +256,7 @@
                     @forelse ($order->refunds as $refund)
                         <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--nb-border)] p-3">
                             <div>
-                                <div class="font-medium">{{ $refund->refund_reference }} — ₹{{ number_format($refund->amount_paise / 100, 2) }}</div>
+                                <div class="font-medium text-[var(--nb-text-primary)]">{{ $refund->refund_reference }} — ₹{{ number_format($refund->amount_paise / 100, 2) }}</div>
                                 <div class="text-xs text-[var(--nb-text-secondary)]">{{ $refund->trigger_type }} • {{ $refund->reason }}</div>
                             </div>
                             <div class="flex items-center gap-2">
@@ -239,91 +275,133 @@
             </x-admin.card>
         </div>
 
-        {{-- Right column: Assignments, Fulfillment & Histories --}}
+        {{-- Right column: Assignments, Fulfillment & Activity Timeline --}}
         <div class="space-y-6">
-            <x-admin.card title="Store & Partner Assignment">
-                <div class="space-y-4 text-sm">
-                    <div>
-                        <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Assigned Local Store</label>
-                        <select wire:model="selectedStoreId" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm">
+            <x-admin.card title="Store & Partner Assignment" subtitle="Independent store and partner controls">
+                <div class="space-y-5 text-sm">
+                    <div class="rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-medium text-[var(--nb-text-secondary)]">Assigned Store</span>
+                            @if ($order->store_assignment_mode)
+                                <x-admin.badge variant="info">{{ ucfirst($order->store_assignment_mode) }}</x-admin.badge>
+                            @endif
+                        </div>
+                        <div class="mt-1 font-semibold text-[var(--nb-text-primary)]">
+                            {{ $order->assignedStore?->name ?? 'Unassigned' }}
+                        </div>
+
+                        <label class="mt-3 mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Select Local Store</label>
+                        <select wire:model="selectedStoreId" @if(! $canMutateAssignments) disabled @endif class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm">
                             <option value="">Select store...</option>
                             @foreach ($stores as $store)
                                 <option value="{{ $store->id }}">{{ $store->name }}</option>
                             @endforeach
                         </select>
-                        @can('assignDelivery', $order)
-                            <div class="mt-2 flex gap-2">
-                                <x-admin.button wire:click="assignStore(false)" variant="secondary" size="sm">Assign Store</x-admin.button>
-                                <x-admin.button wire:click="assignStore(true)" variant="secondary" size="sm">Auto-Assign</x-admin.button>
-                            </div>
-                        @endcan
+                        @if ($canMutateAssignments)
+                            @can('assignDelivery', $order)
+                                <div class="mt-2 flex flex-wrap gap-2">
+                                    <x-admin.button wire:click="assignStore(false)" wire:loading.attr="disabled" variant="secondary" size="sm">Assign Store</x-admin.button>
+                                    <x-admin.button wire:click="assignStore(true)" wire:loading.attr="disabled" variant="primary" size="sm">Auto-Assign Store</x-admin.button>
+                                </div>
+                            @endcan
+                        @endif
                     </div>
 
-                    <div>
-                        <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Assigned Delivery Partner</label>
-                        <select wire:model="selectedPartnerId" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm">
+                    <div class="rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-medium text-[var(--nb-text-secondary)]">Assigned Delivery Partner</span>
+                            @if ($order->partner_assignment_mode)
+                                <x-admin.badge variant="info">{{ ucfirst($order->partner_assignment_mode) }}</x-admin.badge>
+                            @endif
+                        </div>
+                        <div class="mt-1 font-semibold text-[var(--nb-text-primary)]">
+                            @if ($order->assignedDeliveryPartner !== null)
+                                {{ $order->assignedDeliveryPartner->user?->name }} ({{ $order->assignedDeliveryPartner->partner_code }})
+                            @else
+                                Unassigned
+                            @endif
+                        </div>
+
+                        <label class="mt-3 mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Select Delivery Partner</label>
+                        <select wire:model="selectedPartnerId" @if(! $canMutateAssignments) disabled @endif class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm">
                             <option value="">Select partner...</option>
                             @foreach ($partners as $partner)
                                 <option value="{{ $partner->id }}">{{ $partner->user?->name }} ({{ $partner->partner_code }})</option>
                             @endforeach
                         </select>
-                        @can('assignDelivery', $order)
-                            <div class="mt-2 flex gap-2">
-                                <x-admin.button wire:click="assignPartner(false)" variant="secondary" size="sm">Assign Partner</x-admin.button>
-                                <x-admin.button wire:click="assignPartner(true)" variant="secondary" size="sm">Auto-Assign</x-admin.button>
-                            </div>
-                        @endcan
+                        @if ($canMutateAssignments)
+                            @can('assignDelivery', $order)
+                                <div class="mt-2 flex flex-wrap gap-2">
+                                    <x-admin.button wire:click="assignPartner(false)" wire:loading.attr="disabled" variant="secondary" size="sm">Assign Partner</x-admin.button>
+                                    <x-admin.button wire:click="assignPartner(true)" wire:loading.attr="disabled" variant="primary" size="sm">Auto-Assign Partner</x-admin.button>
+                                </div>
+                            @endcan
+                        @endif
                     </div>
                 </div>
             </x-admin.card>
 
-            <x-admin.card title="Fulfillment & Delivery Actions">
+            <x-admin.card title="Fulfillment & Cancellation" subtitle="Available operational transitions">
                 <div class="space-y-2">
+                    @php $hasOperationalAction = false; @endphp
                     @can('update', $order)
-                        @if ($order->order_status->value === 'placed')
-                            <x-admin.button wire:click="confirmOrder" variant="primary" size="sm" class="w-full">Confirm & Reserve Inventory</x-admin.button>
-                        @endif
-                        @if ($order->order_status->value === 'confirmed')
-                            <x-admin.button wire:click="startPacking" variant="primary" size="sm" class="w-full">Start Packing</x-admin.button>
-                        @endif
-                        @if ($order->order_status->value === 'packing')
-                            <x-admin.button wire:click="markReadyForDispatch" variant="primary" size="sm" class="w-full">Mark Ready for Dispatch</x-admin.button>
-                        @endif
-                        @if ($order->order_status->value === 'ready_for_dispatch' && $order->delivery_status->value === 'partner_assigned')
-                            <x-admin.button wire:click="dispatchOrder" variant="primary" size="sm" class="w-full">Dispatch Order (Deduct Stock)</x-admin.button>
-                        @endif
-                        @if ($order->delivery_status->value === 'out_for_delivery')
-                            <input type="text" wire:model="deliveryNotes" placeholder="Delivery notes..." class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs" />
-                            <x-admin.button wire:click="markDelivered" variant="primary" size="sm" class="w-full">Mark Delivered</x-admin.button>
-                            <select wire:model="failureReason" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs">
-                                @foreach ($failureReasons as $val => $label)
-                                    <option value="{{ $val }}">{{ $label }}</option>
-                                @endforeach
-                            </select>
-                            <x-admin.button wire:click="markDeliveryFailed" variant="secondary" size="sm" class="w-full">Mark Delivery Failed</x-admin.button>
-                        @endif
-                        @if ($order->delivery_status->value === 'delivery_failed')
-                            <x-admin.button wire:click="reattemptDelivery" variant="secondary" size="sm" class="w-full">Reattempt Delivery</x-admin.button>
-                            <x-admin.button wire:click="initiateReturnToStore" variant="secondary" size="sm" class="w-full">Initiate Return to Store</x-admin.button>
+                        @if ($order->payment_status->value !== 'refunded')
+                            @if ($order->order_status->value === 'placed')
+                                @php $hasOperationalAction = true; @endphp
+                                <x-admin.button wire:click="confirmOrder" variant="primary" size="sm" class="w-full">Confirm & Reserve Inventory</x-admin.button>
+                            @endif
+                            @if ($order->order_status->value === 'confirmed')
+                                @php $hasOperationalAction = true; @endphp
+                                <x-admin.button wire:click="startPacking" variant="primary" size="sm" class="w-full">Start Packing</x-admin.button>
+                            @endif
+                            @if ($order->order_status->value === 'packing')
+                                @php $hasOperationalAction = true; @endphp
+                                <x-admin.button wire:click="markReadyForDispatch" variant="primary" size="sm" class="w-full">Mark Ready for Dispatch</x-admin.button>
+                            @endif
+                            @if ($order->order_status->value === 'ready_for_dispatch' && $order->delivery_status->value === 'partner_assigned')
+                                @php $hasOperationalAction = true; @endphp
+                                <x-admin.button wire:click="dispatchOrder" variant="primary" size="sm" class="w-full">Dispatch Order (Deduct Stock)</x-admin.button>
+                            @endif
+                            @if ($order->delivery_status->value === 'out_for_delivery')
+                                @php $hasOperationalAction = true; @endphp
+                                <input type="text" wire:model="deliveryNotes" placeholder="Delivery notes..." class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs" />
+                                <x-admin.button wire:click="markDelivered" variant="primary" size="sm" class="w-full">Mark Delivered</x-admin.button>
+                                <select wire:model="failureReason" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs">
+                                    @foreach ($failureReasons as $val => $label)
+                                        <option value="{{ $val }}">{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                                <x-admin.button wire:click="markDeliveryFailed" variant="secondary" size="sm" class="w-full">Mark Delivery Failed</x-admin.button>
+                            @endif
+                            @if ($order->delivery_status->value === 'delivery_failed')
+                                @php $hasOperationalAction = true; @endphp
+                                <x-admin.button wire:click="reattemptDelivery" variant="secondary" size="sm" class="w-full">Reattempt Delivery</x-admin.button>
+                                <x-admin.button wire:click="initiateReturnToStore" variant="secondary" size="sm" class="w-full">Initiate Return to Store</x-admin.button>
+                            @endif
                         @endif
                     @endcan
 
                     @can('cancel', $order)
                         @if ($order->isCancellable())
-                            <div class="mt-4 border-t border-[var(--nb-border)] pt-3 space-y-2">
+                            @php $hasOperationalAction = true; @endphp
+                            <div class="mt-3 border-t border-[var(--nb-border)] pt-3 space-y-2">
                                 <input type="text" wire:model="cancelReason" placeholder="Cancellation reason..." class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs" />
                                 <x-admin.button wire:click="cancelOrder" variant="danger" size="sm" class="w-full">Cancel Order</x-admin.button>
                             </div>
                         @endif
                     @endcan
+
+                    @if (! $hasOperationalAction)
+                        <p class="text-xs text-[var(--nb-text-secondary)]">No further fulfillment or cancellation actions are available in the current terminal/refunded state.</p>
+                    @endif
                 </div>
             </x-admin.card>
 
-            <x-admin.card title="Status History">
-                <div class="max-h-64 space-y-2 overflow-y-auto text-xs">
+            <x-admin.card title="Activity Timeline" subtitle="Status, reservation, and assignment history">
+                <div class="max-h-72 space-y-2.5 overflow-y-auto text-xs">
                     @foreach ($order->statusHistories as $hist)
                         <div class="border-b border-[var(--nb-border)] pb-2">
-                            <div class="font-medium text-[var(--nb-text-primary)]">[{{ $hist->dimension }}] {{ $hist->from_status ?? 'none' }} -> {{ $hist->to_status }}</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">[{{ $hist->dimension }}] {{ $hist->from_status ?? 'none' }} → {{ $hist->to_status }}</div>
                             <div class="text-[var(--nb-text-secondary)]">{{ $hist->reason }} • {{ $hist->created_at?->format('d M H:i') }}</div>
                         </div>
                     @endforeach

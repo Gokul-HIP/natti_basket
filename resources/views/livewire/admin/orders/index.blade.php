@@ -16,6 +16,76 @@
         <x-admin.alert variant="success">{{ session('status') }}</x-admin.alert>
     @endif
 
+    @if (session('error'))
+        <x-admin.alert variant="danger">{{ session('error') }}</x-admin.alert>
+    @endif
+
+    {{-- Global Automatic Order Assignment Master Controls --}}
+    <x-admin.card title="Automatic Order Assignment" subtitle="Global master settings applied when future eligible orders enter payment confirmation">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {{-- Automatically Assign Store --}}
+            <div class="flex items-center justify-between gap-4 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-4">
+                <div class="space-y-1">
+                    <div class="flex items-center gap-2">
+                        <span class="text-sm font-semibold text-[var(--nb-text-primary)]">Automatically Assign Store</span>
+                        <x-admin.badge :variant="$autoAssignStoreEnabled ? 'success' : 'neutral'">
+                            {{ $autoAssignStoreEnabled ? 'Enabled' : 'Disabled' }}
+                        </x-admin.badge>
+                    </div>
+                    <p class="text-xs text-[var(--nb-text-secondary)]">
+                        Automatically selects an eligible active store covering the order's service area at confirmation.
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked="{{ $autoAssignStoreEnabled ? 'true' : 'false' }}"
+                    aria-label="Automatically Assign Store"
+                    wire:click="toggleAutoAssignStore"
+                    wire:loading.attr="disabled"
+                    wire:target="toggleAutoAssignStore"
+                    @cannot('settings.update') disabled @endcannot
+                    class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 {{ $autoAssignStoreEnabled ? 'bg-[var(--nb-brand-secondary)]' : 'bg-[var(--nb-text-muted)]/40' }}"
+                >
+                    <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--nb-surface)] shadow-sm transition duration-200 {{ $autoAssignStoreEnabled ? 'translate-x-5' : 'translate-x-0' }}"></span>
+                </button>
+            </div>
+
+            {{-- Automatically Assign Delivery Partner --}}
+            <div class="flex items-center justify-between gap-4 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-4">
+                <div class="space-y-1">
+                    <div class="flex items-center gap-2">
+                        <span class="text-sm font-semibold text-[var(--nb-text-primary)]">Automatically Assign Delivery Partner</span>
+                        <x-admin.badge :variant="$autoAssignDeliveryPartnerEnabled ? 'success' : 'neutral'">
+                            {{ $autoAssignDeliveryPartnerEnabled ? 'Enabled' : 'Disabled' }}
+                        </x-admin.badge>
+                    </div>
+                    <p class="text-xs text-[var(--nb-text-secondary)]">
+                        Automatically assigns an eligible partner (respecting store partner-selection mode and independent coverage rules).
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked="{{ $autoAssignDeliveryPartnerEnabled ? 'true' : 'false' }}"
+                    aria-label="Automatically Assign Delivery Partner"
+                    wire:click="toggleAutoAssignDeliveryPartner"
+                    wire:loading.attr="disabled"
+                    wire:target="toggleAutoAssignDeliveryPartner"
+                    @cannot('settings.update') disabled @endcannot
+                    class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 {{ $autoAssignDeliveryPartnerEnabled ? 'bg-[var(--nb-brand-secondary)]' : 'bg-[var(--nb-text-muted)]/40' }}"
+                >
+                    <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--nb-surface)] shadow-sm transition duration-200 {{ $autoAssignDeliveryPartnerEnabled ? 'translate-x-5' : 'translate-x-0' }}"></span>
+                </button>
+            </div>
+        </div>
+        <div wire:loading wire:target="toggleAutoAssignStore,toggleAutoAssignDeliveryPartner" class="mt-2 text-xs text-[var(--nb-text-secondary)]">
+            Saving automatic assignment setting...
+        </div>
+    </x-admin.card>
+
     <x-admin.card>
         <div class="grid grid-cols-1 gap-4 md:grid-cols-4">
             <div>
@@ -111,7 +181,7 @@
                                     <x-admin.badge :variant="$order->delivery_status->badgeColor()">{{ $order->delivery_status->label() }}</x-admin.badge>
                                 </td>
                                 <td class="px-4 py-3 text-right">
-                                    <x-admin.button href="{{ route('admin.orders.show', $order) }}" variant="secondary" size="sm">
+                                    <x-admin.button href="{{ route('admin.orders.show', $order) }}" variant="primary" size="sm">
                                         Manage
                                     </x-admin.button>
                                 </td>

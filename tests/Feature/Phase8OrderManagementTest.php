@@ -181,8 +181,7 @@ class Phase8OrderManagementTest extends TestCase
         $this->assertSame(109000, $order->payable_amount_paise);
         $this->assertSame(OrderStatus::PendingPayment, $order->order_status);
         $this->assertSame(OrderReservationStatus::Unreserved, $order->reservation_status);
-        $this->assertSame($this->storeA->id, $order->assigned_store_id);
-        $this->assertSame('automatic', $order->store_assignment_mode);
+        $this->assertNull($order->assigned_store_id);
     }
 
     public function test_store_manager_and_delivery_partner_authorization_boundaries(): void

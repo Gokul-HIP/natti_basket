@@ -2,7 +2,11 @@
     <x-admin.page-header
         title="Delivery {{ $order?->order_code ?? $deliveryReference }}"
         subtitle="{{ $order?->assignedStore?->name ?? 'Partner Workspace' }}"
-    />
+    >
+        <x-slot:actions>
+            <x-admin.button href="{{ route('admin.partner.deliveries') }}" variant="secondary" size="sm">Back to Deliveries</x-admin.button>
+        </x-slot:actions>
+    </x-admin.page-header>
 
     @if (session('status'))
         <x-admin.alert variant="success">{{ session('status') }}</x-admin.alert>
@@ -11,6 +15,38 @@
     @if ($order === null)
         <x-admin.empty-state icon="local_shipping" title="Delivery not found" description="No assigned order matches this reference." />
     @else
+        @php
+            $addr = $order->delivery_address_snapshot ?? [];
+        @endphp
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <x-admin.card title="Delivery Destination">
+                <div class="space-y-1 text-sm text-[var(--nb-text-primary)]">
+                    <div class="font-semibold">{{ $addr['recipient_name'] ?? 'Recipient' }} ({{ $addr['phone'] ?? 'N/A' }})</div>
+                    <div class="text-[var(--nb-text-secondary)]">
+                        {{ $addr['address_line_1'] ?? '' }}
+                        @if (! empty($addr['address_line_2'])) , {{ $addr['address_line_2'] }} @endif
+                    </div>
+                    <div class="text-xs text-[var(--nb-text-secondary)]">
+                        {{ $addr['area_name'] ?? '' }} {{ $addr['city_name'] ?? '' }} — {{ $addr['pincode'] ?? '' }}
+                    </div>
+                    @if ($order->delivery_instructions)
+                        <div class="pt-2 text-xs text-[var(--nb-text-secondary)]">Instructions: {{ $order->delivery_instructions }}</div>
+                    @endif
+                </div>
+            </x-admin.card>
+
+            <x-admin.card title="Items to Deliver">
+                <ul class="divide-y divide-[var(--nb-border)] text-sm">
+                    @foreach ($order->items as $item)
+                        <li class="flex justify-between py-1.5">
+                            <span>{{ $item->product_name_snapshot }} ({{ $item->unit_quantity_snapshot }} {{ $item->unit_of_measure_snapshot }})</span>
+                            <span class="font-medium">x {{ $item->quantity }}</span>
+                        </li>
+                    @endforeach
+                </ul>
+            </x-admin.card>
+        </div>
+
         <x-admin.card title="Delivery Actions">
             <div class="mb-4 flex items-center gap-3 text-sm">
                 <span>Order Status: <x-admin.badge :variant="$order->order_status->badgeColor()">{{ $order->order_status->label() }}</x-admin.badge></span>
@@ -36,6 +72,8 @@
                         <x-admin.button wire:click="reattemptDelivery" variant="primary" size="sm">Reattempt Delivery</x-admin.button>
                         <x-admin.button wire:click="initiateReturnToStore" variant="secondary" size="sm">Return to Store</x-admin.button>
                     </div>
+                @else
+                    <p class="text-xs text-[var(--nb-text-secondary)]">No delivery actions available in the current status.</p>
                 @endif
             </div>
         </x-admin.card>
