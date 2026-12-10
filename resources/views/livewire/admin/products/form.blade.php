@@ -248,6 +248,207 @@
                     />
                 </div>
             </div>
+
+            @can('products.manage-highlights')
+                <!-- Product Highlights -->
+                <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
+                        <div>
+                            <h2 class="font-title-md text-primary">Product Highlights</h2>
+                            <p class="text-body-sm text-outline">Add optional highlights such as Farm Fresh, Organically Grown, or Locally Sourced.</p>
+                        </div>
+                        <x-admin.button type="button" variant="secondary" size="sm" icon="add" wire:click="addHighlight">
+                            Add Highlight
+                        </x-admin.button>
+                    </div>
+
+                    @if ($highlights === [])
+                        <p class="text-body-sm text-outline">No highlights added yet. Click "Add Highlight" to add one.</p>
+                    @else
+                        <div class="space-y-3">
+                            @foreach ($highlights as $index => $highlight)
+                                <div wire:key="highlight-row-{{ $index }}" class="rounded-control border border-border-subtle bg-surface-subtle p-4 space-y-3">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <span class="text-label-sm font-semibold text-primary">Highlight #{{ $index + 1 }}</span>
+                                        <div class="flex items-center gap-1.5">
+                                            @if ($index > 0)
+                                                <x-admin.button type="button" variant="secondary" size="sm" icon="arrow_upward" wire:click="moveHighlightUp({{ $index }})" title="Move up" />
+                                            @endif
+                                            @if ($index < count($highlights) - 1)
+                                                <x-admin.button type="button" variant="secondary" size="sm" icon="arrow_downward" wire:click="moveHighlightDown({{ $index }})" title="Move down" />
+                                            @endif
+                                            <x-admin.button type="button" variant="secondary" size="sm" icon="delete" wire:click="removeHighlight({{ $index }})">
+                                                Remove
+                                            </x-admin.button>
+                                        </div>
+                                    </div>
+
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Highlight Title</label>
+                                            <input
+                                                type="text"
+                                                wire:model="highlights.{{ $index }}.title"
+                                                placeholder="e.g. Farm Fresh"
+                                                class="w-full rounded-control border border-border-strong bg-card px-3 py-2 text-sm text-primary"
+                                            />
+                                            @error("highlights.{$index}.title") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                        </div>
+
+                                        <div class="flex items-end">
+                                            <label class="flex w-full items-center justify-between rounded-control border border-border-subtle bg-card px-3 py-2 cursor-pointer">
+                                                <span class="text-sm font-medium text-primary">Active</span>
+                                                <input type="checkbox" wire:model="highlights.{{ $index }}.is_active" class="h-4 w-4 rounded border-border-strong text-secondary" />
+                                            </label>
+                                        </div>
+
+                                        <div class="sm:col-span-2">
+                                            <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Short Description</label>
+                                            <input
+                                                type="text"
+                                                wire:model="highlights.{{ $index }}.description"
+                                                placeholder="e.g. Harvested within 24 hours of delivery"
+                                                class="w-full rounded-control border border-border-strong bg-card px-3 py-2 text-sm text-primary"
+                                            />
+                                            @error("highlights.{$index}.description") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                        </div>
+
+                                        <div class="sm:col-span-2">
+                                            <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Optional Icon / Image</label>
+                                            <div class="flex flex-wrap items-center gap-3">
+                                                @if (! empty($highlight['icon_path']))
+                                                    <img
+                                                        src="{{ route('admin.catalogue.media', ['path' => $highlight['icon_path']]) }}"
+                                                        alt="{{ $highlight['title'] ?: 'Highlight icon' }}"
+                                                        class="h-10 w-10 rounded-control border border-border-subtle object-cover"
+                                                    />
+                                                @endif
+                                                <input
+                                                    type="file"
+                                                    accept="image/jpeg,image/png,image/webp"
+                                                    wire:model="highlightIconUploads.{{ $index }}"
+                                                    class="text-xs text-[var(--nb-text-secondary)]"
+                                                />
+                                            </div>
+                                            @error("highlights.{$index}.icon") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </div>
+            @endcan
+
+            @can('products.manage-nutrition')
+                <!-- Nutrition Information -->
+                <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h2 class="font-title-md text-primary">Nutrition Information</h2>
+                            <x-admin.badge :variant="$nutrition_approved ? 'success' : 'neutral'">
+                                {{ $nutrition_approved ? 'Approved' : 'Not Approved' }}
+                            </x-admin.badge>
+                        </div>
+                        <x-admin.button type="button" variant="secondary" size="sm" icon="add" wire:click="addNutritionFact">
+                            Add Nutrition Fact
+                        </x-admin.button>
+                    </div>
+                    <p class="text-body-sm text-outline">Optional nutrition facts with automatic unit assignment (calories in kcal). Editing nutrition values automatically revokes existing approval.</p>
+
+                    <label class="flex items-center justify-between gap-3 rounded-control border border-border-subtle bg-surface-subtle p-3 cursor-pointer">
+                        <div>
+                            <span class="font-semibold text-primary block">Nutrition Information Approved</span>
+                            <span class="text-body-sm text-outline">Only approved products with at least one nutrition fact display nutrition on the customer storefront.</span>
+                        </div>
+                        <input
+                            type="checkbox"
+                            wire:model.live="nutrition_approved"
+                            class="h-4 w-4 rounded border-border-strong text-secondary"
+                        />
+                    </label>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <x-admin.select
+                            label="Serving Basis (Optional)"
+                            name="nutrition_serving_basis"
+                            wire:model="nutrition_serving_basis"
+                            :options="$servingBasisOptions"
+                            placeholder="Not specified"
+                        />
+
+                        <div>
+                            <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Internal Source / Verification Note</label>
+                            <input
+                                type="text"
+                                wire:model="nutrition_source_note"
+                                placeholder="e.g. Lab test report / USDA reference"
+                                class="w-full rounded-control border border-border-strong bg-card px-3 py-2 text-sm text-primary"
+                            />
+                        </div>
+                    </div>
+
+                    @if ($nutritionFacts === [])
+                        <p class="text-body-sm text-outline">No nutrition facts added yet. Click "Add Nutrition Fact" to add one.</p>
+                    @else
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-border-subtle text-sm">
+                                <thead class="bg-surface-subtle text-left text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">
+                                    <tr>
+                                        <th class="px-3 py-2">Nutrition</th>
+                                        <th class="px-3 py-2">Value</th>
+                                        <th class="px-3 py-2">Unit</th>
+                                        <th class="px-3 py-2 text-right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-border-subtle">
+                                    @foreach ($nutritionFacts as $nIndex => $fact)
+                                        @php
+                                            $selectedType = $fact['nutrition_type'] ?? '';
+                                            $autoUnit = $nutritionUnitMap[$selectedType] ?? '—';
+                                        @endphp
+                                        <tr wire:key="nutrition-row-{{ $nIndex }}">
+                                            <td class="px-3 py-2 align-top">
+                                                <select
+                                                    wire:model.live="nutritionFacts.{{ $nIndex }}.nutrition_type"
+                                                    class="w-full rounded-control border border-border-strong bg-card px-3 py-2 text-sm text-primary"
+                                                >
+                                                    <option value="">Select nutrition...</option>
+                                                    @foreach ($nutritionTypeOptions as $typeVal => $typeLabel)
+                                                        <option value="{{ $typeVal }}">{{ $typeLabel }}</option>
+                                                    @endforeach
+                                                </select>
+                                                @error("nutritionFacts.{$nIndex}.nutrition_type") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                            </td>
+                                            <td class="px-3 py-2 align-top">
+                                                <input
+                                                    type="number"
+                                                    step="0.001"
+                                                    min="0"
+                                                    wire:model="nutritionFacts.{{ $nIndex }}.value"
+                                                    placeholder="e.g. 45"
+                                                    class="w-full rounded-control border border-border-strong bg-card px-3 py-2 text-sm text-primary"
+                                                />
+                                                @error("nutritionFacts.{$nIndex}.value") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                            </td>
+                                            <td class="px-3 py-2 align-middle">
+                                                <span class="inline-flex rounded-pill bg-surface-subtle px-2.5 py-1 text-xs font-semibold text-primary">
+                                                    {{ $autoUnit }}
+                                                </span>
+                                            </td>
+                                            <td class="px-3 py-2 text-right align-middle">
+                                                <x-admin.button type="button" variant="secondary" size="sm" wire:click="removeNutritionFact({{ $nIndex }})">
+                                                    Remove
+                                                </x-admin.button>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                </div>
+            @endcan
         </div>
 
         <!-- Right Sidebar Column -->

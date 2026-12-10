@@ -15,6 +15,14 @@ class CatalogueMediaService
 
     public const DIRECTORY_CATEGORIES = 'catalogue/categories';
 
+    public const DIRECTORY_HIGHLIGHTS = 'catalogue/highlights';
+
+    public const DIRECTORY_AGRONOMISTS = 'catalogue/agronomists';
+
+    public const DIRECTORY_VERIFICATIONS = 'catalogue/verifications';
+
+    public const DIRECTORY_RECIPES = 'catalogue/recipes';
+
     public const MAX_FILE_SIZE_KB = 2048;
 
     public const MAX_PRODUCT_IMAGES = 8;

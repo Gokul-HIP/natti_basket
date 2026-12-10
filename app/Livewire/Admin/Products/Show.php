@@ -42,7 +42,15 @@ class Show extends Component
 
     public function render(CatalogueMediaService $media): View
     {
-        $product = $this->product->fresh(['category', 'images', 'primaryImage']);
+        $product = $this->product->fresh([
+            'category',
+            'images',
+            'primaryImage',
+            'highlights',
+            'nutritionFacts',
+            'currentVerification.agronomist',
+            'recipes',
+        ]);
 
         if ($this->selectedImagePath === null && $product->primaryImage !== null) {
             $this->selectedImagePath = $product->primaryImage->path;

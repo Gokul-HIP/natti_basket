@@ -138,4 +138,122 @@
             </div>
         </div>
     </div>
+
+    {{-- Phase 9: Highlights, Nutrition, Agronomist Verification & Recipes --}}
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <x-admin.card title="Product Highlights">
+            @if ($product->highlights->isEmpty())
+                <p class="text-body-sm text-outline">No product highlights configured.</p>
+            @else
+                <div class="space-y-3">
+                    @foreach ($product->highlights as $highlight)
+                        <div class="flex items-start justify-between gap-3 rounded-control border border-border-subtle bg-surface-subtle p-3">
+                            <div class="flex items-start gap-3">
+                                @if ($highlight->icon_path)
+                                    <img src="{{ route('admin.catalogue.media', ['path' => $highlight->icon_path]) }}" alt="{{ $highlight->title }}" class="h-9 w-9 rounded-control border border-border-subtle object-cover shrink-0" />
+                                @endif
+                                <div>
+                                    <div class="font-semibold text-primary">{{ $highlight->title }}</div>
+                                    @if ($highlight->description)
+                                        <div class="text-body-sm text-on-surface-variant">{{ $highlight->description }}</div>
+                                    @endif
+                                </div>
+                            </div>
+                            <x-admin.badge :variant="$highlight->is_active ? 'success' : 'neutral'">
+                                {{ $highlight->is_active ? 'Active' : 'Inactive' }}
+                            </x-admin.badge>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+        </x-admin.card>
+
+        <x-admin.card title="Nutrition Information">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <x-admin.badge :variant="$product->nutrition_approved ? 'success' : 'neutral'">
+                    {{ $product->nutrition_approved ? 'Approved' : 'Not Approved' }}
+                </x-admin.badge>
+                @if ($product->hasApprovedNutrition())
+                    <span class="text-xs text-outline">Eligible for customer display</span>
+                @else
+                    <span class="text-xs text-outline">Hidden from customer display</span>
+                @endif
+            </div>
+            @if ($product->nutritionFacts->isEmpty())
+                <p class="text-body-sm text-outline">No nutrition facts recorded.</p>
+            @else
+                <div class="space-y-3">
+                    @if ($product->nutrition_serving_basis)
+                        <div class="text-body-sm text-on-surface-variant">
+                            Serving Basis: <strong class="text-primary">{{ $product->nutrition_serving_basis->label() }}</strong>
+                        </div>
+                    @endif
+                    <div class="divide-y divide-border-subtle rounded-control border border-border-subtle">
+                        @foreach ($product->nutritionFacts as $fact)
+                            <div class="flex items-center justify-between px-3 py-2 text-sm">
+                                <span class="font-medium text-primary">{{ $fact->nutrition_type->label() }}</span>
+                                <span class="font-semibold text-primary">{{ $fact->formattedValue() }} {{ $fact->unit }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                    @if ($product->nutrition_source_note)
+                        <p class="text-xs text-outline">Source Note: {{ $product->nutrition_source_note }}</p>
+                    @endif
+                </div>
+            @endif
+        </x-admin.card>
+
+        <x-admin.card title="Agronomist Verification">
+            @php
+                $qualifiedVerification = $product->qualifiedAgronomistVerification();
+                $currentVerification = $product->currentVerification;
+            @endphp
+            @if ($qualifiedVerification !== null)
+                <div class="space-y-3">
+                    <x-admin.badge variant="success">Checked by a Qualified Agronomist</x-admin.badge>
+                    <div class="flex items-center gap-3">
+                        @if ($qualifiedVerification->agronomist->photo_path)
+                            <img src="{{ route('admin.catalogue.media', ['path' => $qualifiedVerification->agronomist->photo_path]) }}" alt="{{ $qualifiedVerification->agronomist->name }}" class="h-12 w-12 rounded-full border border-border-subtle object-cover" />
+                        @endif
+                        <div>
+                            <div class="font-semibold text-primary">{{ $qualifiedVerification->agronomist->name }}</div>
+                            <div class="text-body-sm text-on-surface-variant">{{ $qualifiedVerification->agronomist->qualification }}</div>
+                            @if ($qualifiedVerification->verified_at)
+                                <div class="text-xs text-outline">Verified: {{ $qualifiedVerification->verified_at->format('d M Y') }}</div>
+                            @endif
+                        </div>
+                    </div>
+                    @if ($qualifiedVerification->agronomist->short_bio)
+                        <p class="text-body-sm text-on-surface-variant">{{ $qualifiedVerification->agronomist->short_bio }}</p>
+                    @endif
+                </div>
+            @elseif ($currentVerification !== null)
+                <div class="space-y-2 text-sm">
+                    <x-admin.badge :variant="$currentVerification->status->badgeColor()">{{ $currentVerification->status->label() }}</x-admin.badge>
+                    <p class="text-body-sm text-outline">
+                        Not displayed on customer storefront (requires an active agronomist and Verified status).
+                    </p>
+                </div>
+            @else
+                <p class="text-body-sm text-outline">No agronomist verification recorded.</p>
+            @endif
+        </x-admin.card>
+
+        <x-admin.card title="Related Recipes">
+            @if ($product->recipes->isEmpty())
+                <p class="text-body-sm text-outline">No recipes linked to this product.</p>
+            @else
+                <div class="space-y-2">
+                    @foreach ($product->recipes as $recipe)
+                        <div class="flex items-center justify-between rounded-control border border-border-subtle bg-surface-subtle px-3 py-2 text-sm">
+                            <a href="{{ route('admin.recipes.show', $recipe) }}" class="font-semibold text-secondary hover:underline">
+                                {{ $recipe->title }}
+                            </a>
+                            <x-admin.badge :variant="$recipe->status->badgeColor()">{{ $recipe->status->label() }}</x-admin.badge>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+        </x-admin.card>
+    </div>
 </div>

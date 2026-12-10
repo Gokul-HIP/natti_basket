@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Admin\Products;
 
+use App\Enums\NutritionServingBasis;
+use App\Enums\NutritionType;
 use App\Enums\UnitOfMeasure;
 use App\Models\Product;
 use App\Services\CatalogueMediaService;
@@ -60,13 +62,28 @@ class Form extends Component
     /** Key of primary image: "existing:{id}" or "staged:{index}" */
     public string $primaryImageKey = '';
 
+    /** @var list<array{title: string, description: string, icon_path: string, icon_original_name: string, is_active: bool}> */
+    public array $highlights = [];
+
+    /** @var array<int, TemporaryUploadedFile|null> */
+    public array $highlightIconUploads = [];
+
+    public string $nutrition_serving_basis = '';
+
+    public string $nutrition_source_note = '';
+
+    public bool $nutrition_approved = false;
+
+    /** @var list<array{nutrition_type: string, value: string}> */
+    public array $nutritionFacts = [];
+
     public function mount(?Product $product = null, ?ProductService $service = null): void
     {
         $service ??= app(ProductService::class);
 
         if ($product !== null && $product->exists) {
             Gate::authorize('update', $product);
-            $product->load(['images']);
+            $product->load(['images', 'highlights', 'nutritionFacts']);
 
             $this->productId = $product->id;
             $this->name = $product->name;
@@ -81,6 +98,22 @@ class Form extends Component
             $this->actual_price_rupees = number_format($product->actual_price_paise / 100, 2, '.', '');
             $this->is_active = $product->is_active;
             $this->is_featured = $product->is_featured;
+            $this->nutrition_serving_basis = (string) ($product->nutrition_serving_basis?->value ?? '');
+            $this->nutrition_source_note = (string) ($product->nutrition_source_note ?? '');
+            $this->nutrition_approved = (bool) $product->nutrition_approved;
+
+            $this->highlights = $product->highlights->map(static fn ($h): array => [
+                'title' => $h->title,
+                'description' => (string) ($h->description ?? ''),
+                'icon_path' => (string) ($h->icon_path ?? ''),
+                'icon_original_name' => (string) ($h->icon_original_name ?? ''),
+                'is_active' => $h->is_active,
+            ])->all();
+
+            $this->nutritionFacts = $product->nutritionFacts->map(static fn ($f): array => [
+                'nutrition_type' => $f->nutrition_type->value,
+                'value' => $f->formattedValue(),
+            ])->all();
 
             $this->existingImages = $product->images->map(static fn ($img): array => [
                 'id' => $img->id,
@@ -204,6 +237,66 @@ class Form extends Component
         }
     }
 
+    public function addHighlight(): void
+    {
+        $this->highlights[] = [
+            'title' => '',
+            'description' => '',
+            'icon_path' => '',
+            'icon_original_name' => '',
+            'is_active' => true,
+        ];
+    }
+
+    public function removeHighlight(int $index): void
+    {
+        if (! isset($this->highlights[$index])) {
+            return;
+        }
+        $existingPath = (string) ($this->highlights[$index]['icon_path'] ?? '');
+        if ($existingPath !== '') {
+            $this->removedExistingPaths[] = $existingPath;
+        }
+        unset($this->highlights[$index], $this->highlightIconUploads[$index]);
+        $this->highlights = array_values($this->highlights);
+        $this->highlightIconUploads = array_values($this->highlightIconUploads);
+    }
+
+    public function moveHighlightUp(int $index): void
+    {
+        if ($index <= 0 || ! isset($this->highlights[$index])) {
+            return;
+        }
+        [$this->highlights[$index - 1], $this->highlights[$index]] = [$this->highlights[$index], $this->highlights[$index - 1]];
+        [$this->highlightIconUploads[$index - 1], $this->highlightIconUploads[$index]] = [$this->highlightIconUploads[$index] ?? null, $this->highlightIconUploads[$index - 1] ?? null];
+    }
+
+    public function moveHighlightDown(int $index): void
+    {
+        if (! isset($this->highlights[$index + 1])) {
+            return;
+        }
+        [$this->highlights[$index], $this->highlights[$index + 1]] = [$this->highlights[$index + 1], $this->highlights[$index]];
+        [$this->highlightIconUploads[$index], $this->highlightIconUploads[$index + 1]] = [$this->highlightIconUploads[$index + 1] ?? null, $this->highlightIconUploads[$index] ?? null];
+    }
+
+    public function addNutritionFact(): void
+    {
+        $this->nutritionFacts[] = [
+            'nutrition_type' => '',
+            'value' => '',
+        ];
+    }
+
+    public function removeNutritionFact(int $index): void
+    {
+        if (! isset($this->nutritionFacts[$index])) {
+            return;
+        }
+        unset($this->nutritionFacts[$index]);
+        $this->nutritionFacts = array_values($this->nutritionFacts);
+    }
+
     public function save(ProductService $service, CatalogueMediaService $media, bool $addAnother = false): void
     {
         $this->validate([
@@ -252,6 +345,20 @@ class Form extends Component
                 ];
             }
 
+            $preparedHighlights = $this->highlights;
+            foreach ($preparedHighlights as $hIdx => $hRow) {
+                $upload = $this->highlightIconUploads[$hIdx] ?? null;
+                if ($upload instanceof UploadedFile) {
+                    $storedIcon = $media->storeImage($upload, CatalogueMediaService::DIRECTORY_HIGHLIGHTS, "highlights.{$hIdx}.icon");
+                    $newlyStoredPaths[] = $storedIcon['path'];
+                    if (! empty($hRow['icon_path'])) {
+                        $this->removedExistingPaths[] = (string) $hRow['icon_path'];
+                    }
+                    $preparedHighlights[$hIdx]['icon_path'] = $storedIcon['path'];
+                    $preparedHighlights[$hIdx]['icon_original_name'] = $storedIcon['original_name'];
+                }
+            }
+
             $payload = [
                 'name' => $this->name,
                 'name_kn' => $this->name_kn,
@@ -266,6 +373,23 @@ class Form extends Component
                 'is_active' => $this->is_active,
                 'is_featured' => $this->is_featured,
             ];
+
+            $actor = auth()->user();
+            $currentProduct = $this->productId !== null ? Product::query()->findOrFail($this->productId) : null;
+
+            if (! $actor?->can('products.manage-nutrition') && $this->nutrition_approved !== (bool) ($currentProduct?->nutrition_approved ?? false)) {
+                abort(403);
+            }
+
+            if ($actor?->can('products.manage-highlights')) {
+                $payload['highlights'] = $preparedHighlights;
+            }
+            if ($actor?->can('products.manage-nutrition')) {
+                $payload['nutrition_serving_basis'] = $this->nutrition_serving_basis;
+                $payload['nutrition_source_note'] = $this->nutrition_source_note;
+                $payload['nutrition_facts'] = $this->nutritionFacts;
+                $payload['nutrition_approved'] = $this->nutrition_approved;
+            }
 
             if ($this->productId !== null) {
                 $product = Product::query()->findOrFail($this->productId);
@@ -325,6 +449,9 @@ class Form extends Component
         return view('livewire.admin.products.form', [
             'categoryOptions' => $categoryOptions,
             'unitOptions' => UnitOfMeasure::options(),
+            'servingBasisOptions' => NutritionServingBasis::options(),
+            'nutritionTypeOptions' => NutritionType::options(),
+            'nutritionUnitMap' => NutritionType::unitMap(),
             'media' => $media,
             'maxImages' => CatalogueMediaService::MAX_PRODUCT_IMAGES,
         ])->layout('layouts.admin', [
@@ -374,6 +501,12 @@ class Form extends Component
         $this->stagedImages = [];
         $this->removedExistingPaths = [];
         $this->primaryImageKey = '';
+        $this->highlights = [];
+        $this->highlightIconUploads = [];
+        $this->nutrition_serving_basis = '';
+        $this->nutrition_source_note = '';
+        $this->nutrition_approved = false;
+        $this->nutritionFacts = [];
         $this->resetValidation();
     }
 }

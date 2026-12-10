@@ -2,10 +2,15 @@
 
 namespace App\Services;
 
+use App\Enums\NutritionServingBasis;
+use App\Enums\NutritionType;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductHighlight;
 use App\Models\ProductImage;
+use App\Models\ProductNutritionFact;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -52,7 +57,30 @@ class ProductService
 
         $this->validatePricingAndUnit($sellingPaise, $actualPaise, (float) $data['unit_quantity']);
 
-        $product = DB::transaction(function () use ($actor, $data, $sku, $name, $slug, $categoryId, $sellingPaise, $actualPaise, $imageSpecs): Product {
+        $hasHighlightsKey = array_key_exists('highlights', $data);
+        $hasNutritionKey = array_key_exists('nutrition_facts', $data)
+            || array_key_exists('nutrition_serving_basis', $data)
+            || array_key_exists('nutrition_source_note', $data)
+            || array_key_exists('nutrition_approved', $data);
+
+        if ($hasHighlightsKey && ! $actor->can('products.manage-highlights')) {
+            throw new AuthorizationException('You do not have permission to manage product highlights.');
+        }
+
+        if ($hasNutritionKey && ! $actor->can('products.manage-nutrition')) {
+            throw new AuthorizationException('You do not have permission to manage product nutrition information.');
+        }
+
+        $servingBasis = trim((string) ($data['nutrition_serving_basis'] ?? '')) ?: null;
+        if ($servingBasis !== null && NutritionServingBasis::tryFrom($servingBasis) === null) {
+            throw ValidationException::withMessages(['nutrition_serving_basis' => 'Invalid serving basis selected.']);
+        }
+
+        $highlights = $this->validateAndNormalizeHighlights($data['highlights'] ?? []);
+        $nutritionFacts = $this->validateAndNormalizeNutritionFacts($data['nutrition_facts'] ?? []);
+        $nutritionApproved = (bool) ($data['nutrition_approved'] ?? false);
+
+        $product = DB::transaction(function () use ($actor, $data, $sku, $name, $slug, $categoryId, $sellingPaise, $actualPaise, $imageSpecs, $servingBasis, $highlights, $nutritionFacts, $nutritionApproved): Product {
             if (Product::query()->where('sku', $sku)->exists()) {
                 throw ValidationException::withMessages(['sku' => 'This SKU is already assigned to another product.']);
             }
@@ -76,9 +104,20 @@ class ProductService
                 'actual_price_paise' => $actualPaise,
                 'is_active' => (bool) ($data['is_active'] ?? true),
                 'is_featured' => (bool) ($data['is_featured'] ?? false),
+                'nutrition_serving_basis' => $servingBasis,
+                'nutrition_source_note' => trim((string) ($data['nutrition_source_note'] ?? '')) ?: null,
+                'nutrition_approved' => $nutritionApproved,
                 'created_by' => $actor->id,
                 'updated_by' => $actor->id,
             ]);
+
+            if ($highlights !== []) {
+                $this->syncHighlights($product, $highlights);
+            }
+
+            if ($nutritionFacts !== []) {
+                $this->syncNutritionFacts($product, $nutritionFacts);
+            }
 
             if ($imageSpecs !== []) {
                 $primaryIndex = 0;
@@ -110,8 +149,24 @@ class ProductService
             action: 'product.created',
             subject: $product,
             targetLabel: "{$product->sku} — {$product->name}",
-            newState: ['category_id' => $product->category_id, 'selling_price_paise' => $product->selling_price_paise, 'is_active' => $product->is_active],
+            newState: [
+                'category_id' => $product->category_id,
+                'selling_price_paise' => $product->selling_price_paise,
+                'is_active' => $product->is_active,
+                'nutrition_approved' => $product->nutrition_approved,
+            ],
         );
+
+        if ($product->nutrition_approved) {
+            $this->auditLogger->log(
+                action: 'product.nutrition_approved',
+                subject: $product,
+                targetLabel: "{$product->sku} — {$product->name}",
+                previousState: ['nutrition_approved' => false],
+                newState: ['nutrition_approved' => true],
+                reason: 'Approved on product creation',
+            );
+        }
 
         return $product;
     }
@@ -145,6 +200,31 @@ class ProductService
 
         $this->validatePricingAndUnit($sellingPaise, $actualPaise, (float) $data['unit_quantity']);
 
+        $servingBasis = array_key_exists('nutrition_serving_basis', $data)
+            ? (trim((string) ($data['nutrition_serving_basis'] ?? '')) ?: null)
+            : $product->nutrition_serving_basis?->value;
+        if ($servingBasis !== null && NutritionServingBasis::tryFrom($servingBasis) === null) {
+            throw ValidationException::withMessages(['nutrition_serving_basis' => 'Invalid serving basis selected.']);
+        }
+
+        $hasHighlightsKey = array_key_exists('highlights', $data);
+        $hasNutritionKey = array_key_exists('nutrition_facts', $data);
+        $hasAnyNutritionMutation = $hasNutritionKey
+            || array_key_exists('nutrition_serving_basis', $data)
+            || array_key_exists('nutrition_source_note', $data)
+            || array_key_exists('nutrition_approved', $data);
+
+        if ($hasHighlightsKey && ! $actor->can('products.manage-highlights')) {
+            throw new AuthorizationException('You do not have permission to manage product highlights.');
+        }
+
+        if ($hasAnyNutritionMutation && ! $actor->can('products.manage-nutrition')) {
+            throw new AuthorizationException('You do not have permission to manage product nutrition information.');
+        }
+
+        $highlights = $hasHighlightsKey ? $this->validateAndNormalizeHighlights($data['highlights'] ?? []) : null;
+        $nutritionFacts = $hasNutritionKey ? $this->validateAndNormalizeNutritionFacts($data['nutrition_facts'] ?? []) : null;
+
         $previous = [
             'category_id' => $product->category_id,
             'sku' => $product->sku,
@@ -153,7 +233,7 @@ class ProductService
             'is_active' => $product->is_active,
         ];
 
-        $updated = DB::transaction(function () use (
+        $result = DB::transaction(function () use (
             $actor,
             $product,
             $data,
@@ -165,7 +245,10 @@ class ProductService
             $keepExistingImageIds,
             $newImageSpecs,
             $primaryImageKey,
-        ): Product {
+            $servingBasis,
+            $highlights,
+            $nutritionFacts,
+        ): array {
             $locked = Product::query()->lockForUpdate()->findOrFail($product->id);
 
             if (Product::query()->where('sku', $sku)->whereKeyNot($locked->id)->exists()) {
@@ -183,6 +266,42 @@ class ProductService
                 throw ValidationException::withMessages(['category_id' => 'Please select an active category.']);
             }
 
+            $previousApproved = (bool) $locked->nutrition_approved;
+            $nutritionDataChanged = false;
+
+            if ($servingBasis !== $locked->nutrition_serving_basis?->value) {
+                $nutritionDataChanged = true;
+            }
+
+            if ($nutritionFacts !== null) {
+                $existingFactsMap = $locked->nutritionFacts()
+                    ->orderBy('nutrition_type')
+                    ->get()
+                    ->mapWithKeys(fn (ProductNutritionFact $f): array => [
+                        $f->nutrition_type->value => $this->normalizeDecimalString($f->formattedValue()),
+                    ])
+                    ->all();
+
+                $incomingFactsMap = collect($nutritionFacts)
+                    ->mapWithKeys(fn (array $f): array => [
+                        $f['nutrition_type'] => $this->normalizeDecimalString($f['value']),
+                    ])
+                    ->sortKeys()
+                    ->all();
+
+                if ($existingFactsMap !== $incomingFactsMap) {
+                    $nutritionDataChanged = true;
+                }
+            }
+
+            if ($nutritionDataChanged) {
+                $nextApproved = false;
+            } elseif (array_key_exists('nutrition_approved', $data)) {
+                $nextApproved = (bool) $data['nutrition_approved'];
+            } else {
+                $nextApproved = $previousApproved;
+            }
+
             $locked->update([
                 'category_id' => $categoryId,
                 'sku' => $sku,
@@ -196,8 +315,21 @@ class ProductService
                 'actual_price_paise' => $actualPaise,
                 'is_active' => $nextActive,
                 'is_featured' => (bool) ($data['is_featured'] ?? false),
+                'nutrition_serving_basis' => $servingBasis,
+                'nutrition_source_note' => array_key_exists('nutrition_source_note', $data)
+                    ? (trim((string) ($data['nutrition_source_note'] ?? '')) ?: null)
+                    : $locked->nutrition_source_note,
+                'nutrition_approved' => $nextApproved,
                 'updated_by' => $actor->id,
             ]);
+
+            if ($highlights !== null) {
+                $this->syncHighlights($locked, $highlights);
+            }
+
+            if ($nutritionFacts !== null) {
+                $this->syncNutritionFacts($locked, $nutritionFacts);
+            }
 
             // Remove deleted existing images
             ProductImage::query()
@@ -257,16 +389,42 @@ class ProductService
                 $primaryModel->update(['is_primary' => true]);
             }
 
-            return $locked->fresh(['category', 'images', 'primaryImage']);
+            return [
+                'product' => $locked->fresh(['category', 'images', 'primaryImage']),
+                'previous_approved' => $previousApproved,
+                'auto_revoked' => $nutritionDataChanged && $previousApproved,
+            ];
         });
+
+        /** @var Product $updated */
+        $updated = $result['product'];
 
         $this->auditLogger->log(
             action: 'product.updated',
             subject: $updated,
             targetLabel: "{$updated->sku} — {$updated->name}",
             previousState: $previous,
-            newState: ['category_id' => $updated->category_id, 'sku' => $updated->sku, 'selling_price_paise' => $updated->selling_price_paise, 'is_active' => $updated->is_active],
+            newState: [
+                'category_id' => $updated->category_id,
+                'sku' => $updated->sku,
+                'selling_price_paise' => $updated->selling_price_paise,
+                'is_active' => $updated->is_active,
+                'nutrition_approved' => $updated->nutrition_approved,
+            ],
         );
+
+        if ($result['previous_approved'] !== $updated->nutrition_approved) {
+            $this->auditLogger->log(
+                action: $updated->nutrition_approved ? 'product.nutrition_approved' : 'product.nutrition_revoked',
+                subject: $updated,
+                targetLabel: "{$updated->sku} — {$updated->name}",
+                previousState: ['nutrition_approved' => $result['previous_approved']],
+                newState: ['nutrition_approved' => $updated->nutrition_approved],
+                reason: $result['auto_revoked']
+                    ? 'Automatically revoked after nutrition data change'
+                    : ($updated->nutrition_approved ? 'Nutrition information approved' : 'Nutrition approval revoked'),
+            );
+        }
 
         return $updated;
     }
@@ -314,9 +472,138 @@ class ProductService
     {
         return ProductImage::query()
             ->pluck('path')
+            ->merge(ProductHighlight::query()->whereNotNull('icon_path')->pluck('icon_path'))
             ->filter()
+            ->unique()
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return list<array{title: string, description: ?string, icon_path: ?string, icon_original_name: ?string, display_order: int, is_active: bool}>
+     *
+     * @throws ValidationException
+     */
+    private function validateAndNormalizeHighlights(array $rows): array
+    {
+        $normalized = [];
+        $seenTitles = [];
+
+        foreach (array_values($rows) as $index => $row) {
+            $title = trim((string) ($row['title'] ?? ''));
+            $description = trim((string) ($row['description'] ?? '')) ?: null;
+
+            if ($title === '' && $description === null && empty($row['icon_path'])) {
+                continue;
+            }
+
+            if ($title === '') {
+                throw ValidationException::withMessages(["highlights.{$index}.title" => 'Highlight title is required.']);
+            }
+
+            $key = mb_strtolower($title);
+            if (isset($seenTitles[$key])) {
+                throw ValidationException::withMessages(["highlights.{$index}.title" => "Duplicate highlight \"{$title}\" is not allowed on the same product."]);
+            }
+            $seenTitles[$key] = true;
+
+            $normalized[] = [
+                'title' => $title,
+                'description' => $description,
+                'icon_path' => isset($row['icon_path']) && $row['icon_path'] !== '' ? (string) $row['icon_path'] : null,
+                'icon_original_name' => isset($row['icon_original_name']) && $row['icon_original_name'] !== '' ? (string) $row['icon_original_name'] : null,
+                'display_order' => count($normalized) + 1,
+                'is_active' => (bool) ($row['is_active'] ?? true),
+            ];
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return list<array{nutrition_type: string, value: string, unit: string}>
+     *
+     * @throws ValidationException
+     */
+    private function validateAndNormalizeNutritionFacts(array $rows): array
+    {
+        $normalized = [];
+        $seenTypes = [];
+
+        foreach (array_values($rows) as $index => $row) {
+            $typeValue = trim((string) ($row['nutrition_type'] ?? ''));
+            $rawValue = trim((string) ($row['value'] ?? ''));
+
+            if ($typeValue === '' && $rawValue === '') {
+                continue;
+            }
+
+            if ($typeValue === '') {
+                throw ValidationException::withMessages(["nutritionFacts.{$index}.nutrition_type" => 'Select a nutrition fact type.']);
+            }
+
+            $enum = NutritionType::tryFrom($typeValue);
+            if ($enum === null) {
+                throw ValidationException::withMessages(["nutritionFacts.{$index}.nutrition_type" => 'Invalid nutrition fact type selected.']);
+            }
+
+            if (isset($seenTypes[$enum->value])) {
+                throw ValidationException::withMessages(["nutritionFacts.{$index}.nutrition_type" => "Duplicate nutrition fact \"{$enum->label()}\" is not allowed."]);
+            }
+            $seenTypes[$enum->value] = true;
+
+            if ($rawValue === '' || ! preg_match('/^\d+(\.\d{1,3})?$/', $rawValue)) {
+                throw ValidationException::withMessages(["nutritionFacts.{$index}.value" => 'Enter a valid non-negative number (up to 3 decimal places).']);
+            }
+
+            $normalized[] = [
+                'nutrition_type' => $enum->value,
+                'value' => $rawValue,
+                'unit' => $enum->unit(),
+            ];
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param  list<array{title: string, description: ?string, icon_path: ?string, icon_original_name: ?string, display_order: int, is_active: bool}>  $highlights
+     */
+    private function syncHighlights(Product $product, array $highlights): void
+    {
+        ProductHighlight::query()->where('product_id', $product->id)->delete();
+
+        foreach ($highlights as $item) {
+            ProductHighlight::query()->create([
+                'product_id' => $product->id,
+                'title' => $item['title'],
+                'description' => $item['description'],
+                'icon_disk' => $item['icon_path'] !== null ? CatalogueMediaService::DISK : null,
+                'icon_path' => $item['icon_path'],
+                'icon_original_name' => $item['icon_original_name'],
+                'display_order' => $item['display_order'],
+                'is_active' => $item['is_active'],
+            ]);
+        }
+    }
+
+    /**
+     * @param  list<array{nutrition_type: string, value: string, unit: string}>  $facts
+     */
+    private function syncNutritionFacts(Product $product, array $facts): void
+    {
+        ProductNutritionFact::query()->where('product_id', $product->id)->delete();
+
+        foreach ($facts as $fact) {
+            ProductNutritionFact::query()->create([
+                'product_id' => $product->id,
+                'nutrition_type' => $fact['nutrition_type'],
+                'value' => $fact['value'],
+                'unit' => $fact['unit'],
+            ]);
+        }
     }
 
     /**
@@ -349,5 +636,15 @@ class ProductService
         }
 
         return $candidate;
+    }
+
+    private function normalizeDecimalString(string $raw): string
+    {
+        $trimmed = trim($raw);
+        if (str_contains($trimmed, '.')) {
+            $trimmed = rtrim(rtrim($trimmed, '0'), '.');
+        }
+
+        return $trimmed === '' ? '0' : $trimmed;
     }
 }

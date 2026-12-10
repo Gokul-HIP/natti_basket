@@ -3,6 +3,9 @@
 use App\Http\Controllers\Admin\CatalogueMediaController;
 use App\Http\Controllers\Admin\PartnerMediaController;
 use App\Http\Middleware\EnsureAccountIsActive;
+use App\Livewire\Admin\Agronomists\Form as AgronomistForm;
+use App\Livewire\Admin\Agronomists\Index as AgronomistsIndex;
+use App\Livewire\Admin\Agronomists\Show as AgronomistShow;
 use App\Livewire\Admin\AuditLogs\Index as AuditLogsIndex;
 use App\Livewire\Admin\Categories\Index as CategoriesIndex;
 use App\Livewire\Admin\Customers\AddressesIndex as CustomerAddressesIndex;
@@ -38,7 +41,11 @@ use App\Livewire\Admin\Payments\Index as PaymentsIndex;
 use App\Livewire\Admin\Products\Form as ProductForm;
 use App\Livewire\Admin\Products\Index as ProductsIndex;
 use App\Livewire\Admin\Products\Show as ProductShow;
+use App\Livewire\Admin\ProductVerifications\Index as ProductVerificationsIndex;
 use App\Livewire\Admin\Profile;
+use App\Livewire\Admin\Recipes\Form as RecipeForm;
+use App\Livewire\Admin\Recipes\Index as RecipesIndex;
+use App\Livewire\Admin\Recipes\Show as RecipeShow;
 use App\Livewire\Admin\Refunds\Index as RefundsIndex;
 use App\Livewire\Admin\Roles\Index as RolesIndex;
 use App\Livewire\Admin\Roles\Matrix as RolesMatrix;
@@ -136,9 +143,37 @@ Route::middleware(['auth', EnsureAccountIsActive::class, 'permission:dashboard.v
             Route::livewire('/products/{product}/edit', ProductForm::class)
                 ->middleware('permission:products.update')
                 ->name('products.edit');
-            Route::get('/catalogue-media/{path}', CatalogueMediaController::class)
-                ->where('path', '.*')
-                ->name('catalogue.media');
+        });
+
+        Route::get('/catalogue-media/{path}', CatalogueMediaController::class)
+            ->middleware('permission:products.view|agronomists.view|product-verifications.view|recipes.view')
+            ->where('path', '.*')
+            ->name('catalogue.media');
+
+        Route::middleware('permission:agronomists.view')->group(function (): void {
+            Route::livewire('/agronomists', AgronomistsIndex::class)->name('agronomists.index');
+            Route::livewire('/agronomists/create', AgronomistForm::class)
+                ->middleware('permission:agronomists.create')
+                ->name('agronomists.create');
+            Route::livewire('/agronomists/{agronomist}', AgronomistShow::class)->name('agronomists.show');
+            Route::livewire('/agronomists/{agronomist}/edit', AgronomistForm::class)
+                ->middleware('permission:agronomists.update')
+                ->name('agronomists.edit');
+        });
+
+        Route::livewire('/product-verifications', ProductVerificationsIndex::class)
+            ->middleware('permission:product-verifications.view')
+            ->name('product-verifications.index');
+
+        Route::middleware('permission:recipes.view')->group(function (): void {
+            Route::livewire('/recipes', RecipesIndex::class)->name('recipes.index');
+            Route::livewire('/recipes/create', RecipeForm::class)
+                ->middleware('permission:recipes.create')
+                ->name('recipes.create');
+            Route::livewire('/recipes/{recipe}', RecipeShow::class)->name('recipes.show');
+            Route::livewire('/recipes/{recipe}/edit', RecipeForm::class)
+                ->middleware('permission:recipes.update')
+                ->name('recipes.edit');
         });
 
         Route::middleware('permission:local-stores.view|local-stores.view-own')->group(function (): void {

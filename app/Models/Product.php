@@ -2,14 +2,19 @@
 
 namespace App\Models;
 
+use App\Enums\NutritionServingBasis;
+use App\Enums\ProductVerificationStatus;
+use App\Enums\RecipeStatus;
 use App\Enums\UnitOfMeasure;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 
 #[Fillable([
     'category_id',
@@ -25,6 +30,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'actual_price_paise',
     'is_active',
     'is_featured',
+    'nutrition_serving_basis',
+    'nutrition_source_note',
+    'nutrition_approved',
     'created_by',
     'updated_by',
 ])]
@@ -45,6 +53,8 @@ class Product extends Model
             'actual_price_paise' => 'integer',
             'is_active' => 'boolean',
             'is_featured' => 'boolean',
+            'nutrition_serving_basis' => NutritionServingBasis::class,
+            'nutrition_approved' => 'boolean',
             'created_by' => 'integer',
             'updated_by' => 'integer',
         ];
@@ -77,6 +87,90 @@ class Product extends Model
     public function inventoryMovements(): HasMany
     {
         return $this->hasMany(InventoryMovement::class, 'product_id');
+    }
+
+    public function highlights(): HasMany
+    {
+        return $this->hasMany(ProductHighlight::class, 'product_id')
+            ->orderBy('display_order')
+            ->orderBy('id');
+    }
+
+    public function activeHighlights(): HasMany
+    {
+        return $this->highlights()->where('is_active', true);
+    }
+
+    public function nutritionFacts(): HasMany
+    {
+        return $this->hasMany(ProductNutritionFact::class, 'product_id')
+            ->orderBy('id');
+    }
+
+    /**
+     * Customer-facing nutrition facts are exposed ONLY when product-level nutrition_approved is true
+     * and at least one nutrition fact exists.
+     *
+     * @return Collection<int, ProductNutritionFact>
+     */
+    public function approvedNutritionFacts(): Collection
+    {
+        if (! $this->nutrition_approved) {
+            return collect();
+        }
+
+        $facts = $this->relationLoaded('nutritionFacts')
+            ? $this->nutritionFacts
+            : $this->nutritionFacts()->get();
+
+        return $facts->isNotEmpty() ? $facts : collect();
+    }
+
+    public function hasApprovedNutrition(): bool
+    {
+        return $this->approvedNutritionFacts()->isNotEmpty();
+    }
+
+    public function verifications(): HasMany
+    {
+        return $this->hasMany(ProductVerification::class, 'product_id')
+            ->orderByDesc('is_current')
+            ->orderByDesc('id');
+    }
+
+    public function currentVerification(): HasOne
+    {
+        return $this->hasOne(ProductVerification::class, 'product_id')
+            ->where('is_current', true)
+            ->latest('id');
+    }
+
+    public function qualifiedAgronomistVerification(): ?ProductVerification
+    {
+        $verification = $this->currentVerification()->with('agronomist')->first();
+        if (
+            $verification === null
+            || $verification->status !== ProductVerificationStatus::Verified
+            || ! ($verification->agronomist?->is_active ?? false)
+        ) {
+            return null;
+        }
+
+        return $verification;
+    }
+
+    public function recipes(): BelongsToMany
+    {
+        return $this->belongsToMany(Recipe::class, 'product_recipe')
+            ->withPivot(['display_order'])
+            ->withTimestamps()
+            ->orderBy('product_recipe.display_order')
+            ->orderBy('recipes.title');
+    }
+
+    public function publishedRecipes(): BelongsToMany
+    {
+        return $this->recipes()->where('recipes.status', RecipeStatus::Published->value);
     }
 
     public function scopeActive(Builder $query): Builder
