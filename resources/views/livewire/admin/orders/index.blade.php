@@ -44,17 +44,17 @@
                 </button>
             </div>
 
-            {{-- Automatically Assign Delivery Partner --}}
+            {{-- Automatically Assign Independent Delivery Partner --}}
             <div class="flex items-center justify-between gap-4 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-4">
                 <div class="space-y-1">
                     <div class="flex items-center gap-2">
-                        <span class="text-sm font-semibold text-[var(--nb-text-primary)]">Automatically Assign Delivery Partner</span>
+                        <span class="text-sm font-semibold text-[var(--nb-text-primary)]">Automatically Assign Independent Delivery Partner</span>
                         <x-admin.badge :variant="$autoAssignDeliveryPartnerEnabled ? 'success' : 'neutral'">
                             {{ $autoAssignDeliveryPartnerEnabled ? 'Enabled' : 'Disabled' }}
                         </x-admin.badge>
                     </div>
                     <p class="text-xs text-[var(--nb-text-secondary)]">
-                        Automatically assigns an eligible partner (respecting store partner-selection mode and independent coverage rules).
+                        Mutually exclusive with Store mode. Selects an eligible independent partner and a fulfillment store serving the same area.
                     </p>
                 </div>
 
@@ -62,7 +62,7 @@
                     type="button"
                     role="switch"
                     aria-checked="{{ $autoAssignDeliveryPartnerEnabled ? 'true' : 'false' }}"
-                    aria-label="Automatically Assign Delivery Partner"
+                    aria-label="Automatically Assign Independent Delivery Partner"
                     wire:click="toggleAutoAssignDeliveryPartner"
                     wire:loading.attr="disabled"
                     wire:target="toggleAutoAssignDeliveryPartner"
@@ -72,6 +72,11 @@
                     <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--nb-surface)] shadow-sm transition duration-200 {{ $autoAssignDeliveryPartnerEnabled ? 'translate-x-5' : 'translate-x-0' }}"></span>
                 </button>
             </div>
+        </div>
+        <div class="mt-3 space-y-1 text-xs text-[var(--nb-text-secondary)]">
+            <p><strong>Store mode:</strong> selects a store and follows that store's Automatic/Manual partner-selection mode.</p>
+            <p><strong>Independent Partner mode:</strong> selects an independent partner and a fulfillment store serving the same area.</p>
+            <p><strong>Manual mode:</strong> when both modes are disabled, assignments are handled manually.</p>
         </div>
         <div wire:loading wire:target="toggleAutoAssignStore,toggleAutoAssignDeliveryPartner" class="mt-2 text-xs text-[var(--nb-text-secondary)]">
             Saving automatic assignment setting...
@@ -165,43 +170,78 @@
                                     <x-admin.badge :variant="$order->payment_status->badgeColor()">{{ $order->payment_status->label() }}</x-admin.badge>
                                 </td>
                                 <td class="px-4 py-3">
-                                    <div class="flex flex-wrap items-center gap-1 text-xs">
-                                        @if ($order->assignedStore && $order->assignedDeliveryPartner)
-                                            <button
-                                                type="button"
-                                                wire:click="inspectStore({{ $order->id }})"
-                                                class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
-                                            >
-                                                {{ $order->assignedStore->name }}
-                                            </button>
-                                            <span class="text-[var(--nb-text-secondary)]" aria-hidden="true">→</span>
-                                            <button
-                                                type="button"
-                                                wire:click="inspectPartner({{ $order->id }})"
-                                                class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
-                                            >
-                                                {{ $order->assignedDeliveryPartner->user?->name ?? $order->assignedDeliveryPartner->partner_code }}
-                                            </button>
-                                        @elseif ($order->assignedStore)
-                                            <button
-                                                type="button"
-                                                wire:click="inspectStore({{ $order->id }})"
-                                                class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
-                                            >
-                                                {{ $order->assignedStore->name }}
-                                            </button>
-                                        @elseif ($order->assignedDeliveryPartner)
-                                            <button
-                                                type="button"
-                                                wire:click="inspectPartner({{ $order->id }})"
-                                                class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
-                                            >
-                                                {{ $order->assignedDeliveryPartner->user?->name ?? $order->assignedDeliveryPartner->partner_code }}
-                                            </button>
+                                    @if ($order->assignedStore && $order->assignedDeliveryPartner)
+                                        @php
+                                            $isIndepPartner = $order->assignedDeliveryPartner->activeStoreLink === null;
+                                            $partnerLabel = $order->assignedDeliveryPartner->user?->name ?? $order->assignedDeliveryPartner->partner_code;
+                                        @endphp
+                                        @if ($isIndepPartner)
+                                            <div class="space-y-0.5 text-xs">
+                                                <div>
+                                                    <button
+                                                        type="button"
+                                                        wire:click="inspectStore({{ $order->id }})"
+                                                        class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
+                                                    >
+                                                        {{ $order->assignedStore->name }}
+                                                    </button>
+                                                    <span class="text-[var(--nb-text-secondary)]">(Fulfillment)</span>
+                                                </div>
+                                                <div>
+                                                    <button
+                                                        type="button"
+                                                        wire:click="inspectPartner({{ $order->id }})"
+                                                        class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
+                                                    >
+                                                        {{ $partnerLabel }}
+                                                    </button>
+                                                    <span class="text-[var(--nb-text-secondary)]">(Independent Partner)</span>
+                                                </div>
+                                            </div>
                                         @else
-                                            <span class="font-semibold text-danger">Unassigned</span>
+                                            <div class="flex flex-wrap items-center gap-1 text-xs">
+                                                <button
+                                                    type="button"
+                                                    wire:click="inspectStore({{ $order->id }})"
+                                                    class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
+                                                >
+                                                    {{ $order->assignedStore->name }}
+                                                </button>
+                                                <span class="text-[var(--nb-text-secondary)]" aria-hidden="true">→</span>
+                                                <button
+                                                    type="button"
+                                                    wire:click="inspectPartner({{ $order->id }})"
+                                                    class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
+                                                >
+                                                    {{ $partnerLabel }}
+                                                </button>
+                                            </div>
                                         @endif
-                                    </div>
+                                    @elseif ($order->assignedStore)
+                                        <div class="text-xs">
+                                            <button
+                                                type="button"
+                                                wire:click="inspectStore({{ $order->id }})"
+                                                class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
+                                            >
+                                                {{ $order->assignedStore->name }}
+                                            </button>
+                                        </div>
+                                    @elseif ($order->assignedDeliveryPartner)
+                                        <div class="text-xs">
+                                            <button
+                                                type="button"
+                                                wire:click="inspectPartner({{ $order->id }})"
+                                                class="font-semibold text-[var(--nb-brand-secondary)] hover:underline cursor-pointer text-left"
+                                            >
+                                                {{ $order->assignedDeliveryPartner->user?->name ?? $order->assignedDeliveryPartner->partner_code }}
+                                            </button>
+                                        </div>
+                                    @else
+                                        <div class="text-xs">
+                                            <span class="font-semibold text-danger">Unassigned</span>
+                                        </div>
+                                    @endif
                                     <div class="mt-1">
                                         <x-admin.badge :variant="$order->delivery_status->badgeColor()">{{ $order->delivery_status->label() }}</x-admin.badge>
                                     </div>
@@ -366,7 +406,7 @@
                         <div>
                             <div class="text-xs text-[var(--nb-text-secondary)]">Linked Store</div>
                             <div class="text-[var(--nb-text-primary)]">
-                                {{ $inspectedPartner['linked_store'] ?? 'Independent (No linked store)' }}
+                                {{ $inspectedPartner['linked_store'] ?? 'Independent Partner — Not Linked to a Store' }}
                             </div>
                         </div>
                         @if ($inspectedPartner['auto_assign_enabled'] !== null)
@@ -420,8 +460,13 @@
                             <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedPartner['order']['delivery_status'] }}</div>
                         </div>
                         <div class="col-span-2 sm:col-span-3">
-                            <div class="text-xs text-[var(--nb-text-secondary)]">Assigned Store</div>
-                            <div class="font-medium text-[var(--nb-text-primary)]">{{ $inspectedPartner['order']['assigned_store'] }}</div>
+                            <div class="text-xs text-[var(--nb-text-secondary)]">Assigned Fulfillment Store</div>
+                            <div class="font-medium text-[var(--nb-text-primary)]">
+                                {{ $inspectedPartner['order']['assigned_store'] }}
+                                @if ($inspectedPartner['linked_store'] === null && $inspectedPartner['order']['assigned_store'] !== 'Unassigned')
+                                    <span class="text-xs text-[var(--nb-text-secondary)]">(Fulfillment Store)</span>
+                                @endif
+                            </div>
                         </div>
                     </div>
                 </div>

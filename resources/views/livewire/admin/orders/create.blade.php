@@ -42,14 +42,97 @@
                             @error('customerAddressId') <p class="mt-1 text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
                         </div>
 
-                        <div>
-                            <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Assigned Store</label>
-                            <select wire:model="assignedStoreId" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]">
-                                <option value="">Auto-assign eligible store</option>
-                                @foreach ($stores as $store)
-                                    <option value="{{ $store->id }}">{{ $store->name }} ({{ $store->store_code }})</option>
-                                @endforeach
-                            </select>
+                        <div class="md:col-span-2 space-y-3 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-4">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">Order Assignment (Optional &amp; Mutually Exclusive)</span>
+                                @if ($assignmentMode === '')
+                                    <x-admin.badge variant="neutral">Unassigned (Manual Later)</x-admin.badge>
+                                @elseif ($assignmentMode === 'store')
+                                    <x-admin.badge variant="success">Assign to Store</x-admin.badge>
+                                @else
+                                    <x-admin.badge variant="success">Assign to Independent Delivery Partner</x-admin.badge>
+                                @endif
+                            </div>
+
+                            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                {{-- Option A: Assign to Store --}}
+                                <div class="space-y-2 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] p-3">
+                                    <label class="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[var(--nb-text-primary)]">
+                                        <input
+                                            type="checkbox"
+                                            wire:click="selectAssignmentMode('store')"
+                                            x-bind:checked="$wire.assignmentMode === 'store'"
+                                            @checked($assignmentMode === 'store')
+                                            class="h-4 w-4 rounded border-[var(--nb-border)] text-[var(--nb-brand-secondary)]"
+                                        />
+                                        <span>Assign to Store</span>
+                                    </label>
+
+                                    <select
+                                        wire:model.live="assignedStoreId"
+                                        @disabled($assignmentMode !== 'store')
+                                        class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        <option value="">{{ $hasServiceArea ? 'Select eligible store...' : 'Select a delivery address first...' }}</option>
+                                        @foreach ($stores as $store)
+                                            <option value="{{ $store->id }}">{{ $store->name }} ({{ $store->store_code }})</option>
+                                        @endforeach
+                                    </select>
+                                    @error('assignedStoreId') <p class="text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
+
+                                    @if ($selectedStore !== null)
+                                        <p class="text-xs text-[var(--nb-text-secondary)]">
+                                            Partner Selection Mode: <strong>{{ $selectedStore->partner_assignment_mode?->label() ?? 'Manual' }}</strong>
+                                        </p>
+                                    @endif
+                                </div>
+
+                                {{-- Option B: Assign to Independent Delivery Partner --}}
+                                <div class="space-y-2 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] p-3">
+                                    <label class="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[var(--nb-text-primary)]">
+                                        <input
+                                            type="checkbox"
+                                            wire:click="selectAssignmentMode('independent_partner')"
+                                            x-bind:checked="$wire.assignmentMode === 'independent_partner'"
+                                            @checked($assignmentMode === 'independent_partner')
+                                            class="h-4 w-4 rounded border-[var(--nb-border)] text-[var(--nb-brand-secondary)]"
+                                        />
+                                        <span>Assign to Independent Delivery Partner</span>
+                                    </label>
+
+                                    <select
+                                        wire:model.live="assignedPartnerId"
+                                        @disabled($assignmentMode !== 'independent_partner')
+                                        class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        <option value="">{{ $hasServiceArea ? 'Select eligible independent partner...' : 'Select a delivery address first...' }}</option>
+                                        @foreach ($independentPartners as $partner)
+                                            <option value="{{ $partner->id }}">{{ $partner->user?->name ?? $partner->partner_code }} ({{ $partner->partner_code }})</option>
+                                        @endforeach
+                                    </select>
+                                    @error('assignedPartnerId') <p class="text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
+                                    @error('assigned_delivery_partner_id') <p class="text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
+
+                                    @if ($selectedPartner !== null)
+                                        <div class="rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-2.5 text-xs space-y-1">
+                                            @if ($derivedFulfillmentStore !== null)
+                                                <div><span class="font-semibold text-[var(--nb-text-primary)]">Fulfillment Store:</span> {{ $derivedFulfillmentStore->name }} ({{ $derivedFulfillmentStore->store_code }})</div>
+                                            @else
+                                                <div class="font-semibold text-danger">No eligible active fulfillment store covers this delivery area.</div>
+                                            @endif
+                                            <div><span class="font-semibold text-[var(--nb-text-primary)]">Delivery Partner:</span> {{ $selectedPartner->user?->name ?? $selectedPartner->partner_code }} (Independent — {{ $selectedPartner->partner_code }})</div>
+                                        </div>
+                                    @endif
+                                </div>
+                            </div>
+
+                            @error('assignment_mode') <p class="text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
+
+                            <div class="space-y-1 text-xs text-[var(--nb-text-secondary)]">
+                                <p><strong>Assign to Store:</strong> Select an active store serving the customer's area. Its configured partner-selection mode determines whether a linked delivery partner is assigned automatically or manually.</p>
+                                <p><strong>Assign to Independent Delivery Partner:</strong> Select an independent delivery partner serving the customer's area. The system will also select an eligible fulfillment store covering that area. The partner does not need to be linked to the store.</p>
+                                <p><strong>No assignment:</strong> The order remains unassigned for later manual assignment, subject to existing order lifecycle rules.</p>
+                            </div>
                         </div>
 
                         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

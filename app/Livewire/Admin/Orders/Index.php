@@ -78,7 +78,7 @@ class Index extends Component
             'naati-toast',
             type: $next ? 'success' : 'info',
             title: 'Auto-Assignment Updated',
-            message: $next ? 'Automatic delivery partner assignment enabled for future eligible orders.' : 'Automatic delivery partner assignment disabled.',
+            message: $next ? 'Automatic independent delivery partner assignment enabled for future eligible orders.' : 'Automatic independent delivery partner assignment disabled.',
         );
     }
 
@@ -125,6 +125,15 @@ class Index extends Component
             ])
             ->all();
 
+        $assignedPartner = $order->assignedDeliveryPartner;
+        $assignedPartnerLabel = 'Unassigned';
+        if ($assignedPartner !== null) {
+            $assignedPartner->loadMissing('activeStoreLink');
+            $partnerBaseName = $assignedPartner->user?->name ?? $assignedPartner->partner_code;
+            $isIndependent = $assignedPartner->activeStoreLink === null;
+            $assignedPartnerLabel = $partnerBaseName.($isIndependent ? ' (Independent Partner)' : ' (Linked to Store)');
+        }
+
         $this->inspectedStore = [
             'name' => $store->name,
             'store_code' => $store->store_code,
@@ -145,7 +154,7 @@ class Index extends Component
                 'order_status' => $order->order_status->label(),
                 'payment_status' => $order->payment_status->label(),
                 'delivery_status' => $order->delivery_status->label(),
-                'assigned_partner' => $order->assignedDeliveryPartner?->user?->name ?? 'Unassigned',
+                'assigned_partner' => $assignedPartnerLabel,
             ],
             'other_orders' => $otherOrders,
         ];
@@ -236,7 +245,7 @@ class Index extends Component
     {
         $user = auth()->user();
         $query = Order::query()
-            ->with(['customerProfile.user', 'assignedStore', 'assignedDeliveryPartner.user', 'serviceArea.area'])
+            ->with(['customerProfile.user', 'assignedStore', 'assignedDeliveryPartner.user', 'assignedDeliveryPartner.activeStoreLink', 'serviceArea.area'])
             ->orderByDesc('id');
 
         if (

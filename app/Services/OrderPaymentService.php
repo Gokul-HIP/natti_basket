@@ -202,7 +202,15 @@ class OrderPaymentService
                 $this->lifecycle->recordTransition($lockedOrder, 'payment', $previousOrderPaymentStatus, OrderPaymentStatus::Paid->value, $actor, 'Payment captured');
                 $this->lifecycle->recordTransition($lockedOrder, 'order', $prevOrderStatus, OrderStatus::Placed->value, $actor, 'Payment captured');
 
-                if ($lockedOrder->assigned_store_id === null && $this->settings->isAutoAssignStoreEnabled()) {
+                $storeAutoEnabled = $this->settings->isAutoAssignStoreEnabled();
+                $independentPartnerAutoEnabled = ! $storeAutoEnabled && $this->settings->isAutoAssignDeliveryPartnerEnabled();
+
+                $resolvedIndependentPartner = null;
+                if ($independentPartnerAutoEnabled && $lockedOrder->assigned_delivery_partner_id === null) {
+                    $resolvedIndependentPartner = $this->eligibility->eligibleIndependentPartnersForAutoAssign($lockedOrder->serviceArea)->first();
+                }
+
+                if ($lockedOrder->assigned_store_id === null && ($storeAutoEnabled || $independentPartnerAutoEnabled)) {
                     $autoStore = $this->eligibility->eligibleStoresForAutoAssign($lockedOrder->serviceArea)->first();
                     if ($autoStore !== null) {
                         $prevDelStatus = $lockedOrder->delivery_status->value;
@@ -218,7 +226,9 @@ class OrderPaymentService
                             'previous_store_id' => null,
                             'new_store_id' => $autoStore->id,
                             'selection_mode' => 'automatic',
-                            'reason' => 'Auto-assigned store upon payment confirmation',
+                            'reason' => $independentPartnerAutoEnabled
+                                ? 'Auto-assigned fulfillment store for independent partner mode'
+                                : 'Auto-assigned store upon payment confirmation',
                             'actor_user_id' => $actor->id,
                         ]);
                     }
@@ -239,17 +249,16 @@ class OrderPaymentService
                     }
                 }
 
-                if (! $needsAutoRefund && $lockedOrder->assigned_delivery_partner_id === null && $this->settings->isAutoAssignDeliveryPartnerEnabled()) {
+                if (! $needsAutoRefund && $lockedOrder->assigned_delivery_partner_id === null) {
                     $autoPartner = null;
 
-                    if ($lockedOrder->assigned_store_id !== null) {
+                    if ($storeAutoEnabled && $lockedOrder->assigned_store_id !== null) {
                         $assignedStore = $lockedOrder->assignedStore()->first();
                         if ($assignedStore !== null && $assignedStore->partner_assignment_mode === StorePartnerAssignmentMode::Automatic) {
-                            $autoPartner = $this->eligibility->selectAutomaticPartnerForStore($assignedStore, $lockedOrder->serviceArea)
-                                ?? $this->eligibility->eligibleIndependentPartnersForAutoAssign($lockedOrder->serviceArea)->first();
+                            $autoPartner = $this->eligibility->selectAutomaticPartnerForStore($assignedStore, $lockedOrder->serviceArea);
                         }
-                    } else {
-                        $autoPartner = $this->eligibility->eligibleIndependentPartnersForAutoAssign($lockedOrder->serviceArea)->first();
+                    } elseif ($independentPartnerAutoEnabled) {
+                        $autoPartner = $resolvedIndependentPartner;
                     }
 
                     if ($autoPartner !== null) {
@@ -266,7 +275,9 @@ class OrderPaymentService
                             'previous_partner_id' => null,
                             'new_partner_id' => $autoPartner->id,
                             'selection_mode' => 'automatic',
-                            'reason' => 'Auto-assigned partner upon payment confirmation',
+                            'reason' => $independentPartnerAutoEnabled
+                                ? 'Auto-assigned independent partner upon payment confirmation'
+                                : 'Auto-assigned store-linked partner upon payment confirmation',
                             'actor_user_id' => $actor->id,
                         ]);
                     }

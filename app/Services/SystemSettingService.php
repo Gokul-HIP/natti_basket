@@ -192,9 +192,10 @@ class SystemSettingService
 
     public function updateAutoAssignStore(User $actor, bool $enabled): SystemSetting
     {
-        return $this->updateBooleanSetting(
+        return $this->updateMutuallyExclusiveAutoAssignSetting(
             actor: $actor,
-            key: self::KEY_AUTO_ASSIGN_STORE_ENABLED,
+            targetKey: self::KEY_AUTO_ASSIGN_STORE_ENABLED,
+            counterKey: self::KEY_AUTO_ASSIGN_DELIVERY_PARTNER_ENABLED,
             enabled: $enabled,
             auditAction: 'settings.auto_assign_store_updated',
         );
@@ -202,27 +203,41 @@ class SystemSettingService
 
     public function updateAutoAssignDeliveryPartner(User $actor, bool $enabled): SystemSetting
     {
-        return $this->updateBooleanSetting(
+        return $this->updateMutuallyExclusiveAutoAssignSetting(
             actor: $actor,
-            key: self::KEY_AUTO_ASSIGN_DELIVERY_PARTNER_ENABLED,
+            targetKey: self::KEY_AUTO_ASSIGN_DELIVERY_PARTNER_ENABLED,
+            counterKey: self::KEY_AUTO_ASSIGN_STORE_ENABLED,
             enabled: $enabled,
             auditAction: 'settings.auto_assign_delivery_partner_updated',
         );
     }
 
-    private function updateBooleanSetting(User $actor, string $key, bool $enabled, string $auditAction): SystemSetting
-    {
+    private function updateMutuallyExclusiveAutoAssignSetting(
+        User $actor,
+        string $targetKey,
+        string $counterKey,
+        bool $enabled,
+        string $auditAction,
+    ): SystemSetting {
         if (! $actor->can('settings.update')) {
             abort(403);
         }
 
-        $previous = SystemSetting::query()->where('key', $key)->value('value') === '1';
+        $previous = SystemSetting::query()->where('key', $targetKey)->value('value') === '1';
 
-        $setting = DB::transaction(function () use ($actor, $key, $enabled): SystemSetting {
-            $row = SystemSetting::query()->firstOrNew(['key' => $key]);
+        $setting = DB::transaction(function () use ($actor, $targetKey, $counterKey, $enabled): SystemSetting {
+            $row = SystemSetting::query()->firstOrNew(['key' => $targetKey]);
             $row->value = $enabled ? '1' : '0';
             $row->updated_by = $actor->id;
             $row->save();
+
+            // Enforce mutual exclusion: enabling one mode disables the other
+            if ($enabled) {
+                $counter = SystemSetting::query()->firstOrNew(['key' => $counterKey]);
+                $counter->value = '0';
+                $counter->updated_by = $actor->id;
+                $counter->save();
+            }
 
             return $row->fresh('updatedByUser');
         }, 5);
@@ -230,7 +245,7 @@ class SystemSettingService
         $this->auditLogger->log(
             action: $auditAction,
             subject: $setting,
-            targetLabel: $key,
+            targetLabel: $targetKey,
             previousState: ['enabled' => $previous],
             newState: ['enabled' => $enabled],
         );

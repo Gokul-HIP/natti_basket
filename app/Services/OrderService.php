@@ -6,8 +6,10 @@ use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
+use App\Enums\StorePartnerAssignmentMode;
 use App\Models\CustomerAddress;
 use App\Models\CustomerProfile;
+use App\Models\DeliveryPartner;
 use App\Models\LocalStore;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
@@ -127,9 +129,37 @@ class OrderService
 
         $payableAmountPaise = $discountedSubtotal + $deliveryChargePaise;
 
+        $assignmentMode = (string) ($data['assignment_mode'] ?? (! empty($data['assigned_store_id']) ? 'store' : 'none'));
+        if (! in_array($assignmentMode, ['none', 'store', 'independent_partner'], true)) {
+            throw ValidationException::withMessages([
+                'assignment_mode' => 'Invalid assignment mode selected.',
+            ]);
+        }
+
+        if ($assignmentMode === 'store' && ! empty($data['assigned_delivery_partner_id'])) {
+            throw ValidationException::withMessages([
+                'assignment_mode' => 'Store assignment and independent partner assignment cannot both be selected.',
+            ]);
+        }
+
+        if ($assignmentMode === 'independent_partner' && ! empty($data['assigned_store_id'])) {
+            throw ValidationException::withMessages([
+                'assignment_mode' => 'Fulfillment store is derived automatically in independent partner mode and cannot be supplied directly.',
+            ]);
+        }
+
         $assignedStore = null;
         $storeAssignmentMode = null;
-        if (! empty($data['assigned_store_id'])) {
+        $assignedPartner = null;
+        $partnerAssignmentMode = null;
+
+        if ($assignmentMode === 'store') {
+            if (empty($data['assigned_store_id'])) {
+                throw ValidationException::withMessages([
+                    'assigned_store_id' => 'Please select an eligible store.',
+                ]);
+            }
+
             $assignedStore = LocalStore::query()->findOrFail((int) $data['assigned_store_id']);
             if (! $assignedStore->is_active) {
                 throw ValidationException::withMessages([
@@ -143,6 +173,37 @@ class OrderService
                 ]);
             }
             $storeAssignmentMode = 'manual';
+
+            if ($assignedStore->partner_assignment_mode === StorePartnerAssignmentMode::Automatic) {
+                $assignedPartner = $this->eligibility->selectAutomaticPartnerForStore($assignedStore, $serviceArea);
+                if ($assignedPartner !== null) {
+                    $partnerAssignmentMode = 'automatic';
+                }
+            }
+        } elseif ($assignmentMode === 'independent_partner') {
+            if (empty($data['assigned_delivery_partner_id'])) {
+                throw ValidationException::withMessages([
+                    'assigned_delivery_partner_id' => 'Please select an eligible independent delivery partner.',
+                ]);
+            }
+
+            $partner = DeliveryPartner::query()->findOrFail((int) $data['assigned_delivery_partner_id']);
+            if (! $this->eligibility->isPartnerEligibleForManualAssignment($partner, $serviceArea, null)) {
+                throw ValidationException::withMessages([
+                    'assigned_delivery_partner_id' => 'Selected delivery partner is not an active, available independent partner covering this service area.',
+                ]);
+            }
+
+            $assignedStore = $this->eligibility->eligibleStoresForServiceArea($serviceArea)->first();
+            if ($assignedStore === null) {
+                throw ValidationException::withMessages([
+                    'assigned_delivery_partner_id' => 'No eligible active fulfillment store covers this delivery area for the selected independent partner.',
+                ]);
+            }
+
+            $storeAssignmentMode = 'automatic';
+            $assignedPartner = $partner;
+            $partnerAssignmentMode = 'manual';
         }
 
         $snapshot = [
@@ -170,6 +231,8 @@ class OrderService
             $payableAmountPaise,
             $assignedStore,
             $storeAssignmentMode,
+            $assignedPartner,
+            $partnerAssignmentMode,
             $data,
         ): Order {
             return DB::transaction(function () use (
@@ -185,12 +248,14 @@ class OrderService
                 $payableAmountPaise,
                 $assignedStore,
                 $storeAssignmentMode,
+                $assignedPartner,
+                $partnerAssignmentMode,
                 $data,
             ): Order {
                 $orderCode = $this->sequences->nextCode('order_code', 'NB-ORD-', 5);
-                $initialDeliveryStatus = $assignedStore !== null
-                    ? OrderDeliveryStatus::StoreAssigned
-                    : OrderDeliveryStatus::Unassigned;
+                $initialDeliveryStatus = $assignedPartner !== null
+                    ? OrderDeliveryStatus::PartnerAssigned
+                    : ($assignedStore !== null ? OrderDeliveryStatus::StoreAssigned : OrderDeliveryStatus::Unassigned);
 
                 $order = Order::query()->create([
                     'order_code' => $orderCode,
@@ -204,6 +269,8 @@ class OrderService
                     'delivery_status' => $initialDeliveryStatus,
                     'assigned_store_id' => $assignedStore?->id,
                     'store_assignment_mode' => $storeAssignmentMode,
+                    'assigned_delivery_partner_id' => $assignedPartner?->id,
+                    'partner_assignment_mode' => $partnerAssignmentMode,
                     'subtotal_paise' => $subtotalPaise,
                     'discount_paise' => $discountPaise,
                     'delivery_charge_paise' => $deliveryChargePaise,
@@ -246,12 +313,28 @@ class OrderService
                         'previous_store_id' => null,
                         'new_store_id' => $assignedStore->id,
                         'selection_mode' => $storeAssignmentMode ?? 'manual',
-                        'reason' => 'Initial store assignment at order creation',
+                        'reason' => $storeAssignmentMode === 'automatic'
+                            ? 'Fulfillment store derived for independent partner assignment on manual order creation'
+                            : 'Initial store assignment at order creation',
                         'actor_user_id' => $actor->id,
                     ]);
                 }
 
-                return $order->fresh(['items', 'assignedStore', 'customerProfile.user', 'serviceArea']);
+                if ($assignedPartner !== null) {
+                    OrderAssignmentHistory::query()->create([
+                        'order_id' => $order->id,
+                        'assignment_type' => 'partner',
+                        'previous_partner_id' => null,
+                        'new_partner_id' => $assignedPartner->id,
+                        'selection_mode' => $partnerAssignmentMode ?? 'manual',
+                        'reason' => $partnerAssignmentMode === 'automatic'
+                            ? 'Auto-assigned store-linked partner on order creation'
+                            : 'Manual independent partner assignment on order creation',
+                        'actor_user_id' => $actor->id,
+                    ]);
+                }
+
+                return $order->fresh(['items', 'assignedStore', 'assignedDeliveryPartner.user', 'customerProfile.user', 'serviceArea']);
             }, 5);
         });
 

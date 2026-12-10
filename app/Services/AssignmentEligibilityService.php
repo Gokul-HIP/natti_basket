@@ -36,6 +36,45 @@ class AssignmentEligibilityService
     }
 
     /**
+     * Manual order creation: Active, available independent partners covering an active service area.
+     *
+     * @return Collection<int, DeliveryPartner>
+     */
+    public function eligibleIndependentPartnersForManual(ServiceArea $serviceArea): Collection
+    {
+        if (! ServiceabilityQuery::isServiceAreaServiceable($serviceArea)) {
+            return collect();
+        }
+
+        return DeliveryPartner::query()
+            ->with('user')
+            ->eligibleProfile()
+            ->whereDoesntHave('activeStoreLink')
+            ->whereHas('serviceAreas', static fn (Builder $q): Builder => $q->where('service_areas.id', $serviceArea->id))
+            ->orderBy('delivery_partners.id')
+            ->get();
+    }
+
+    /**
+     * Active stores covering an active service area (ordered deterministically: auto-assign enabled first, then ID).
+     *
+     * @return Collection<int, LocalStore>
+     */
+    public function eligibleStoresForServiceArea(ServiceArea $serviceArea): Collection
+    {
+        if (! ServiceabilityQuery::isServiceAreaServiceable($serviceArea)) {
+            return collect();
+        }
+
+        return LocalStore::query()
+            ->active()
+            ->whereHas('serviceAreas', static fn (Builder $q): Builder => $q->where('service_areas.id', $serviceArea->id))
+            ->orderByDesc('local_stores.auto_assign_enabled')
+            ->orderBy('local_stores.id')
+            ->get();
+    }
+
+    /**
      * Workflow B & C: Eligible local stores for auto-assignment in an active service area.
      *
      * @return Collection<int, LocalStore>

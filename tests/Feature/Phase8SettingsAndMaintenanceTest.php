@@ -433,7 +433,7 @@ class Phase8SettingsAndMaintenanceTest extends TestCase
             ->test(OrdersIndex::class)
             ->assertSee('Automatic Order Assignment')
             ->assertSee('Automatically Assign Store')
-            ->assertSee('Automatically Assign Delivery Partner')
+            ->assertSee('Automatically Assign Independent Delivery Partner')
             ->assertSee('Manage')
             ->assertDontSee('wire:click="autoAssignStore', false)
             ->assertDontSee('wire:click="autoAssignPartner', false);

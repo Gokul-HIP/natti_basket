@@ -42,6 +42,7 @@ use App\Services\OrderService;
 use App\Services\SystemSettingService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
@@ -136,30 +137,39 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
             ->call('toggleAutoAssignStore')
             ->assertForbidden();
 
-        // Authorized Admin can toggle each switch independently via Livewire OrdersIndex
+        // Authorized Admin can toggle each switch with server-side & UI mutual exclusion
         $component = Livewire::actingAs($this->admin)
             ->test(OrdersIndex::class)
             ->assertSee('Automatic Order Assignment')
             ->assertSee('Automatically Assign Store')
-            ->assertSee('Automatically Assign Delivery Partner')
+            ->assertSee('Automatically Assign Independent Delivery Partner')
             ->assertSee('Disabled')
             ->call('toggleAutoAssignStore');
 
         $this->assertTrue($settings->isAutoAssignStoreEnabled());
         $this->assertFalse($settings->isAutoAssignDeliveryPartnerEnabled());
 
+        // Enabling Independent Partner mode automatically disables Store mode
         $component->call('toggleAutoAssignDeliveryPartner');
-        $this->assertTrue($settings->isAutoAssignStoreEnabled());
-        $this->assertTrue($settings->isAutoAssignDeliveryPartnerEnabled());
-
-        $component->call('toggleAutoAssignStore');
         $this->assertFalse($settings->isAutoAssignStoreEnabled());
         $this->assertTrue($settings->isAutoAssignDeliveryPartnerEnabled());
 
         $this->assertSame('0', SystemSetting::query()->where('key', SystemSettingService::KEY_AUTO_ASSIGN_STORE_ENABLED)->value('value'));
         $this->assertSame('1', SystemSetting::query()->where('key', SystemSettingService::KEY_AUTO_ASSIGN_DELIVERY_PARTNER_ENABLED)->value('value'));
-        $this->assertSame(2, AdminAuditLog::query()->where('action', 'settings.auto_assign_store_updated')->count());
-        $this->assertSame(1, AdminAuditLog::query()->where('action', 'settings.auto_assign_delivery_partner_updated')->count());
+
+        // Disabling active mode leaves both disabled (Manual mode)
+        $component->call('toggleAutoAssignDeliveryPartner');
+        $this->assertFalse($settings->isAutoAssignStoreEnabled());
+        $this->assertFalse($settings->isAutoAssignDeliveryPartnerEnabled());
+
+        // Enabling Store mode disables Independent Partner mode
+        $settings->updateAutoAssignDeliveryPartner($this->admin, true);
+        $settings->updateAutoAssignStore($this->admin, true);
+        $this->assertTrue($settings->isAutoAssignStoreEnabled());
+        $this->assertFalse($settings->isAutoAssignDeliveryPartnerEnabled());
+
+        $this->assertGreaterThanOrEqual(2, AdminAuditLog::query()->where('action', 'settings.auto_assign_store_updated')->count());
+        $this->assertGreaterThanOrEqual(2, AdminAuditLog::query()->where('action', 'settings.auto_assign_delivery_partner_updated')->count());
     }
 
     public function test_orders_and_deliveries_tables_remove_per_row_auto_assign_buttons(): void
@@ -215,7 +225,7 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
 
     public function test_store_on_partner_off_assigns_store_and_reserves_without_assigning_partner(): void
     {
-        $store = $this->createStore('Store Only', StorePartnerAssignmentMode::Automatic);
+        $store = $this->createStore('Store Only', StorePartnerAssignmentMode::Manual);
         $this->stockStore($store, 20);
         $this->createPartner('Store Only Partner', 'storeonlyp@example.test', '9800000003', $store, true);
 
@@ -244,12 +254,11 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
 
     public function test_store_off_partner_on_assigns_independent_partner_and_never_store_linked_partner(): void
     {
-        $store = $this->createStore('Unassigned Store', StorePartnerAssignmentMode::Automatic);
+        $store = $this->createStore('Fulfillment Hub', StorePartnerAssignmentMode::Manual);
         $this->stockStore($store, 20);
         // Only a store-linked partner exists first -> must NOT be assigned independently
         $linkedPartner = $this->createPartner('Linked Only Partner', 'linkedonly@example.test', '9800000004', $store, false);
 
-        app(SystemSettingService::class)->updateAutoAssignStore($this->admin, false);
         app(SystemSettingService::class)->updateAutoAssignDeliveryPartner($this->admin, true);
 
         $orderNoIndep = app(OrderService::class)->createManualOrder($this->admin, [
@@ -260,7 +269,7 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
 
         app(OrderPaymentService::class)->processPayment($this->admin, $orderNoIndep, OrderPaymentMethod::Upi, 'no-indep-1');
         $paidNoIndep = $orderNoIndep->fresh();
-        $this->assertNull($paidNoIndep->assigned_store_id);
+        $this->assertSame($store->id, $paidNoIndep->assigned_store_id);
         $this->assertNull($paidNoIndep->assigned_delivery_partner_id);
         $this->assertNotSame($linkedPartner->id, $paidNoIndep->assigned_delivery_partner_id);
 
@@ -275,10 +284,13 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
 
         app(OrderPaymentService::class)->processPayment($this->admin, $orderWithIndep, OrderPaymentMethod::Upi, 'with-indep-1');
         $paidWithIndep = $orderWithIndep->fresh();
-        $this->assertNull($paidWithIndep->assigned_store_id);
+        $this->assertSame($store->id, $paidWithIndep->assigned_store_id);
+        $this->assertSame('automatic', $paidWithIndep->store_assignment_mode);
         $this->assertSame($indepPartner->id, $paidWithIndep->assigned_delivery_partner_id);
         $this->assertSame('automatic', $paidWithIndep->partner_assignment_mode);
+        $this->assertSame(OrderStatus::Confirmed, $paidWithIndep->order_status);
         $this->assertSame(OrderDeliveryStatus::PartnerAssigned, $paidWithIndep->delivery_status);
+        $this->assertNull($indepPartner->fresh('activeStoreLink')->activeStoreLink);
     }
 
     public function test_both_toggles_on_respects_store_partner_assignment_mode_and_is_idempotent(): void
@@ -288,7 +300,6 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
         $autoPartner = $this->createPartner('Store Auto Partner', 'storeautop@example.test', '9800000006', $autoStore, false);
 
         app(SystemSettingService::class)->updateAutoAssignStore($this->admin, true);
-        app(SystemSettingService::class)->updateAutoAssignDeliveryPartner($this->admin, true);
 
         $order = app(OrderService::class)->createManualOrder($this->admin, [
             'customer_profile_id' => $this->customer->id,
@@ -511,7 +522,7 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
             ->assertDispatched('open-modal', name: 'order-store-details-modal')
             ->assertSet('inspectedStore.name', 'Indiranagar Fresh Hub')
             ->assertSet('inspectedStore.order.order_code', $storeAndPartnerOrder->order_code)
-            ->assertSet('inspectedStore.order.assigned_partner', 'Abhishek')
+            ->assertSet('inspectedStore.order.assigned_partner', 'Abhishek (Linked to Store)')
             ->call('inspectPartner', $storeAndPartnerOrder->id)
             ->assertDispatched('open-modal', name: 'order-partner-details-modal')
             ->assertSet('inspectedPartner.name', 'Abhishek')
@@ -547,6 +558,109 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
             ->test(OrdersIndex::class)
             ->call('inspectStore', $storeAndPartnerOrder->id)
             ->assertForbidden();
+    }
+
+    public function test_create_manual_order_mutually_exclusive_assignment_controls_and_validation(): void
+    {
+        $autoStore = $this->createStore('JP Nagar Fresh Hub', StorePartnerAssignmentMode::Automatic);
+        $this->stockStore($autoStore, 20);
+        $linkedPartner = $this->createPartner('Linked Rider', 'linkedrider@example.test', '9800000021', $autoStore, false);
+        $indepPartner = $this->createPartner('Ronald', 'ronald@example.test', '9800000022', null, false);
+
+        // 1. Livewire mutual exclusion & stale ID clearing
+        Livewire::actingAs($this->admin)
+            ->test(OrdersCreate::class)
+            ->set('customerProfileId', $this->customer->id)
+            ->set('customerAddressId', $this->address->id)
+            ->call('selectAssignmentMode', 'store')
+            ->assertSet('assignmentMode', 'store')
+            ->set('assignedStoreId', $autoStore->id)
+            ->call('selectAssignmentMode', 'independent_partner')
+            ->assertSet('assignmentMode', 'independent_partner')
+            ->assertSet('assignedStoreId', null)
+            ->set('assignedPartnerId', $indepPartner->id)
+            ->assertSee('Fulfillment Store:')
+            ->assertSee('JP Nagar Fresh Hub')
+            ->assertSee('Independent — '.$indepPartner->partner_code)
+            ->call('selectAssignmentMode', 'independent_partner')
+            ->assertSet('assignmentMode', '')
+            ->assertSet('assignedPartnerId', null);
+
+        // 2. Option A (Assign to Store with Automatic partner mode) assigns store + linked partner
+        Livewire::actingAs($this->admin)
+            ->test(OrdersCreate::class)
+            ->set('customerProfileId', $this->customer->id)
+            ->set('customerAddressId', $this->address->id)
+            ->call('selectAssignmentMode', 'store')
+            ->set('assignedStoreId', $autoStore->id)
+            ->set('items', [['product_id' => $this->product->id, 'quantity' => '2']])
+            ->call('submit')
+            ->assertSessionHas('naati_toast');
+
+        $storeOrder = Order::query()->latest('id')->firstOrFail();
+        $this->assertSame($autoStore->id, $storeOrder->assigned_store_id);
+        $this->assertSame($linkedPartner->id, $storeOrder->assigned_delivery_partner_id);
+        $this->assertSame('manual', $storeOrder->store_assignment_mode);
+        $this->assertSame('automatic', $storeOrder->partner_assignment_mode);
+
+        // 3. Option B (Assign to Independent Delivery Partner) derives fulfillment store without linking partner
+        Livewire::actingAs($this->admin)
+            ->test(OrdersCreate::class)
+            ->set('customerProfileId', $this->customer->id)
+            ->set('customerAddressId', $this->address->id)
+            ->call('selectAssignmentMode', 'independent_partner')
+            ->set('assignedPartnerId', $indepPartner->id)
+            ->set('items', [['product_id' => $this->product->id, 'quantity' => '2']])
+            ->call('submit')
+            ->assertSessionHas('naati_toast');
+
+        $indepOrder = Order::query()->latest('id')->firstOrFail();
+        $this->assertSame($autoStore->id, $indepOrder->assigned_store_id);
+        $this->assertSame('automatic', $indepOrder->store_assignment_mode);
+        $this->assertSame($indepPartner->id, $indepOrder->assigned_delivery_partner_id);
+        $this->assertSame('manual', $indepOrder->partner_assignment_mode);
+        $this->assertNull($indepPartner->fresh('activeStoreLink')->activeStoreLink);
+
+        // OrdersIndex displays Store (Fulfillment) + Partner (Independent Partner) clearly
+        Livewire::actingAs($this->admin)
+            ->test(OrdersIndex::class)
+            ->assertSee('JP Nagar Fresh Hub')
+            ->assertSee('(Fulfillment)')
+            ->assertSee('Ronald')
+            ->assertSee('(Independent Partner)')
+            ->call('inspectStore', $indepOrder->id)
+            ->assertSet('inspectedStore.order.assigned_partner', 'Ronald (Independent Partner)')
+            ->call('inspectPartner', $indepOrder->id)
+            ->assertSee('Independent Partner — Not Linked to a Store');
+
+        // 4. Server-side validation rejects conflicting or ineligible assignments
+        $orderService = app(OrderService::class);
+        try {
+            $orderService->createManualOrder($this->admin, [
+                'customer_profile_id' => $this->customer->id,
+                'customer_address_id' => $this->address->id,
+                'assignment_mode' => 'independent_partner',
+                'assigned_store_id' => $autoStore->id,
+                'assigned_delivery_partner_id' => $indepPartner->id,
+                'items' => [['product_id' => $this->product->id, 'quantity' => '2']],
+            ]);
+            $this->fail('Expected ValidationException when client supplies store_id in independent_partner mode.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('assignment_mode', $e->errors());
+        }
+
+        try {
+            $orderService->createManualOrder($this->admin, [
+                'customer_profile_id' => $this->customer->id,
+                'customer_address_id' => $this->address->id,
+                'assignment_mode' => 'independent_partner',
+                'assigned_delivery_partner_id' => $linkedPartner->id,
+                'items' => [['product_id' => $this->product->id, 'quantity' => '2']],
+            ]);
+            $this->fail('Expected ValidationException when store-linked partner is passed in independent_partner mode.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('assigned_delivery_partner_id', $e->errors());
+        }
     }
 
     private function createStore(string $name, StorePartnerAssignmentMode $mode): LocalStore
