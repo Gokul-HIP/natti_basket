@@ -22,6 +22,7 @@ class CustomerManagementService
     public function __construct(
         private readonly AuditLogger $auditLogger,
         private readonly CustomerAddressService $addressService,
+        private readonly CodeSequenceService $sequences,
     ) {}
 
     /**
@@ -52,19 +53,17 @@ class CustomerManagementService
 
             $user->assignRole(CustomerRole::Customer->value);
 
-            // Step 1: insert with short temporary unique sentinel (<= 32 chars for MySQL strict mode); Step 2: derive deterministic unique code from PK
+            // Allocate from sequence_counters (transaction-safe) — not from AUTO_INCREMENT PKs,
+            // which MySQL does not rewind when RefreshDatabase rolls back test transactions.
             $profile = CustomerProfile::create([
                 'user_id' => $user->id,
-                'customer_code' => 'T-'.bin2hex(random_bytes(12)),
+                'customer_code' => $this->sequences->nextCode('customer_code', 'NB-CUS-', 6),
                 'customer_type' => $data['customer_type'] ?? CustomerType::Retail->value,
                 'registration_source' => $data['registration_source'] ?? RegistrationSource::Admin->value,
                 'alternate_mobile_number' => ($data['alternate_mobile_number'] ?? null) ?: null,
                 'preferred_contact_method' => $data['preferred_contact_method'] ?? ContactChannel::Whatsapp->value,
                 'date_of_birth' => ($data['date_of_birth'] ?? null) ?: null,
             ]);
-
-            $customerCode = $this->formatCustomerCode((int) $profile->id);
-            $profile->forceFill(['customer_code' => $customerCode])->saveQuietly();
 
             CustomerPreference::create([
                 'customer_profile_id' => $profile->id,
@@ -221,9 +220,17 @@ class CustomerManagementService
         return $url;
     }
 
-    public function formatCustomerCode(int $id): string
+    /**
+     * Format a customer code for a sequence value (kept for callers/tests that need the canonical shape).
+     */
+    public function formatCustomerCode(int $sequenceValue): string
     {
-        return 'NB-CUS-'.str_pad((string) $id, 6, '0', STR_PAD_LEFT);
+        return 'NB-CUS-'.str_pad((string) $sequenceValue, 6, '0', STR_PAD_LEFT);
+    }
+
+    public function nextCustomerCode(): string
+    {
+        return $this->sequences->nextCode('customer_code', 'NB-CUS-', 6);
     }
 
     private function issueActivationLink(User $user, bool $isInitialSetup): string

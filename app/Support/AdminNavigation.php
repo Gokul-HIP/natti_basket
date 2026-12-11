@@ -104,6 +104,48 @@ class AdminNavigation
                 ],
             ],
             [
+                'group' => 'Promotions',
+                'key' => 'promotions',
+                'items' => [
+                    [
+                        'label' => 'Coupons',
+                        'icon' => 'sell',
+                        'route' => 'admin.coupons.index',
+                        'active_patterns' => ['admin.coupons.*'],
+                        'permission' => 'coupons.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::OrderManager->value, AdminRole::AccountsStaff->value],
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Deal of the Day',
+                        'icon' => 'local_offer',
+                        'route' => 'admin.deals.index',
+                        'active_patterns' => ['admin.deals.*'],
+                        'permission' => 'deals.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Last-Minute Additions',
+                        'icon' => 'bolt',
+                        'route' => 'admin.last-minute-additions.index',
+                        'active_patterns' => ['admin.last-minute-additions.*'],
+                        'permission' => 'last-minute-additions.manage',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Delivery Instructions',
+                        'icon' => 'forum',
+                        'route' => 'admin.delivery-instructions.index',
+                        'active_patterns' => ['admin.delivery-instructions.*'],
+                        'permission' => 'delivery-instructions.manage',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => null,
+                    ],
+                ],
+            ],
+            [
                 'group' => 'Catalogue',
                 'key' => 'catalogue',
                 'items' => [

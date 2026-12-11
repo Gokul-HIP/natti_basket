@@ -7,9 +7,11 @@ use App\Enums\OrderPaymentMethod;
 use App\Models\DeliveryPartner;
 use App\Models\LocalStore;
 use App\Models\Order;
+use App\Models\OrderAdminAdjustment;
 use App\Models\OrderPayment;
 use App\Models\OrderRefund;
 use App\Services\AssignmentEligibilityService;
+use App\Services\OrderAdminDiscountAdjustmentService;
 use App\Services\OrderDeliveryService;
 use App\Services\OrderFulfillmentService;
 use App\Services\OrderPaymentService;
@@ -42,6 +44,12 @@ class Show extends Component
     public string $refundAmountRupees = '';
 
     public string $refundReason = '';
+
+    public string $adjustmentAmountRupees = '';
+
+    public string $adjustmentReason = '';
+
+    public string $voidAdjustmentReason = '';
 
     public string $reconcileNotes = '';
 
@@ -292,6 +300,42 @@ class Show extends Component
         }, 'Refund Processed');
     }
 
+    public function applyAdminAdjustment(OrderAdminDiscountAdjustmentService $adjustmentService): void
+    {
+        Gate::authorize('orders.admin-adjustments');
+
+        $this->runOrderAction(function () use ($adjustmentService): string {
+            $amountPaise = (int) round(((float) ($this->adjustmentAmountRupees ?: 0)) * 100);
+            $adjustmentService->apply(auth()->user(), $this->order->fresh(), $amountPaise, $this->adjustmentReason);
+            $this->adjustmentAmountRupees = '';
+            $this->adjustmentReason = '';
+            $this->order->refresh();
+
+            return 'Admin adjustment applied.';
+        }, 'Adjustment Applied');
+    }
+
+    public function voidAdminAdjustment(int $adjustmentId, OrderAdminDiscountAdjustmentService $adjustmentService): void
+    {
+        Gate::authorize('orders.admin-adjustments');
+
+        $this->runOrderAction(function () use ($adjustmentId, $adjustmentService): string {
+            $adjustment = OrderAdminAdjustment::query()
+                ->where('order_id', $this->order->id)
+                ->findOrFail($adjustmentId);
+
+            $adjustmentService->void(
+                auth()->user(),
+                $adjustment,
+                $this->voidAdjustmentReason !== '' ? $this->voidAdjustmentReason : 'Voided from order screen',
+            );
+            $this->voidAdjustmentReason = '';
+            $this->order->refresh();
+
+            return 'Admin adjustment voided.';
+        }, 'Adjustment Voided', 'warning');
+    }
+
     private function runOrderAction(callable $action, string $title, string $type = 'success'): void
     {
         try {
@@ -320,6 +364,9 @@ class Show extends Component
             'items.product',
             'payments.events',
             'refunds.events',
+            'adminAdjustments.allocations.orderItem',
+            'adminAdjustments.createdBy',
+            'adminAdjustments.voidedBy',
             'statusHistories.actor',
             'assignmentHistories.previousStore',
             'assignmentHistories.newStore',

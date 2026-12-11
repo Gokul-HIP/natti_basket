@@ -10,12 +10,15 @@ use App\Livewire\Admin\Agronomists\Index as AgronomistsIndex;
 use App\Livewire\Admin\Agronomists\Show as AgronomistShow;
 use App\Livewire\Admin\AuditLogs\Index as AuditLogsIndex;
 use App\Livewire\Admin\Categories\Index as CategoriesIndex;
+use App\Livewire\Admin\Coupons\Index as CouponsIndex;
 use App\Livewire\Admin\Customers\AddressesIndex as CustomerAddressesIndex;
 use App\Livewire\Admin\Customers\Form as CustomerForm;
 use App\Livewire\Admin\Customers\Index as CustomersIndex;
 use App\Livewire\Admin\Customers\Show as CustomerShow;
 use App\Livewire\Admin\Dashboard;
+use App\Livewire\Admin\Deals\Index as DealsIndex;
 use App\Livewire\Admin\Deliveries\Index as DeliveriesIndex;
+use App\Livewire\Admin\DeliveryInstructions\Index as DeliveryInstructionsIndex;
 use App\Livewire\Admin\DeliveryPartners\Form as DeliveryPartnerForm;
 use App\Livewire\Admin\DeliveryPartners\Index as DeliveryPartnersIndex;
 use App\Livewire\Admin\DeliveryPartners\Show as DeliveryPartnerShow;
@@ -25,6 +28,7 @@ use App\Livewire\Admin\Inventory\StoreShow as InventoryStoreShow;
 use App\Livewire\Admin\Inventory\TransferCreate as InventoryTransferCreate;
 use App\Livewire\Admin\Inventory\Transfers as InventoryTransfers;
 use App\Livewire\Admin\Inventory\TransferShow as InventoryTransferShow;
+use App\Livewire\Admin\LastMinuteAdditions\Index as LastMinuteAdditionsIndex;
 use App\Livewire\Admin\LocalStores\Form as LocalStoreForm;
 use App\Livewire\Admin\LocalStores\Index as LocalStoresIndex;
 use App\Livewire\Admin\LocalStores\Orders as LocalStoreOrders;
@@ -140,6 +144,22 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
         Route::livewire('/categories', CategoriesIndex::class)
             ->middleware('permission:categories.view')
             ->name('categories.index');
+
+        Route::livewire('/coupons', CouponsIndex::class)
+            ->middleware('permission:coupons.view')
+            ->name('coupons.index');
+
+        Route::livewire('/deals', DealsIndex::class)
+            ->middleware('permission:deals.view')
+            ->name('deals.index');
+
+        Route::livewire('/last-minute-additions', LastMinuteAdditionsIndex::class)
+            ->middleware('permission:last-minute-additions.manage')
+            ->name('last-minute-additions.index');
+
+        Route::livewire('/delivery-instructions', DeliveryInstructionsIndex::class)
+            ->middleware('permission:delivery-instructions.manage')
+            ->name('delivery-instructions.index');
 
         Route::middleware('permission:products.view')->group(function (): void {
             Route::livewire('/products', ProductsIndex::class)->name('products.index');

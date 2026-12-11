@@ -11,7 +11,8 @@
 @php
     $wireModel = $attributes->wire('model')->value();
     $inputId = $id ?? $name ?? ($wireModel ? 'input-'.\Illuminate\Support\Str::slug($wireModel) : 'input-'.substr(md5((string) ($label ?? $attributes->get('placeholder') ?? 'field')), 0, 8));
-    $resolvedError = $error ?? ($name && $errors->has($name) ? $errors->first($name) : null);
+    $errorKey = $name ?: $wireModel;
+    $resolvedError = $error ?? ($errorKey && $errors->has($errorKey) ? $errors->first($errorKey) : null);
 @endphp
 
 <div class="space-y-1.5">

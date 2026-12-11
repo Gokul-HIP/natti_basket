@@ -3,12 +3,14 @@
 namespace App\Services;
 
 use App\Contracts\PaymentGatewayInterface;
+use App\Enums\CouponRedemptionStatus;
 use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentMethod;
 use App\Enums\OrderPaymentRecordStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Enums\StorePartnerAssignmentMode;
+use App\Models\CouponRedemption;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
 use App\Models\OrderPayment;
@@ -29,6 +31,7 @@ class OrderPaymentService
         private readonly OrderRefundService $refundService,
         private readonly SystemSettingService $settings,
         private readonly AuditLogger $auditLogger,
+        private readonly CouponRedemptionService $couponRedemptions,
     ) {}
 
     /**
@@ -201,6 +204,15 @@ class OrderPaymentService
 
                 $this->lifecycle->recordTransition($lockedOrder, 'payment', $previousOrderPaymentStatus, OrderPaymentStatus::Paid->value, $actor, 'Payment captured');
                 $this->lifecycle->recordTransition($lockedOrder, 'order', $prevOrderStatus, OrderStatus::Placed->value, $actor, 'Payment captured');
+
+                $pendingClaim = CouponRedemption::query()
+                    ->where('order_id', $lockedOrder->id)
+                    ->where('status', CouponRedemptionStatus::Pending->value)
+                    ->orderBy('id')
+                    ->first();
+                if ($pendingClaim !== null) {
+                    $this->couponRedemptions->redeem($pendingClaim);
+                }
 
                 $storeAutoEnabled = $this->settings->isAutoAssignStoreEnabled();
                 $independentPartnerAutoEnabled = ! $storeAutoEnabled && $this->settings->isAutoAssignDeliveryPartnerEnabled();

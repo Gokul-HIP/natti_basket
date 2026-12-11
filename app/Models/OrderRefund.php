@@ -66,6 +66,11 @@ class OrderRefund extends Model
         return $this->hasMany(OrderRefundEvent::class)->orderByDesc('id');
     }
 
+    public function allocations(): HasMany
+    {
+        return $this->hasMany(OrderRefundAllocation::class)->orderBy('id');
+    }
+
     public function requestedByUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by');

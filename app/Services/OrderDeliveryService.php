@@ -486,7 +486,7 @@ class OrderDeliveryService
 
             if ($paidPayment !== null) {
                 $order = $result['order'];
-                $productNetSubtotalPaise = max(0, (int) $order->subtotal_paise - (int) $order->discount_paise);
+                $productNetSubtotalPaise = $order->merchandiseNetPaise();
                 $refundableDeliveryChargePaise = intdiv(((int) $order->delivery_charge_paise * $result['refund_pct']) + 50, 100);
                 $eligibleRefundPaise = $productNetSubtotalPaise + $refundableDeliveryChargePaise;
 

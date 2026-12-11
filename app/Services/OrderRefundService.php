@@ -3,12 +3,14 @@
 namespace App\Services;
 
 use App\Contracts\PaymentGatewayInterface;
+use App\Enums\CouponRedemptionStatus;
 use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentRecordStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderRefundStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
+use App\Models\CouponRedemption;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
 use App\Models\OrderPayment;
@@ -26,8 +28,13 @@ class OrderRefundService
         private readonly PaymentGatewayInterface $gateway,
         private readonly OrderLifecycleService $lifecycle,
         private readonly AuditLogger $auditLogger,
+        private readonly CouponRedemptionService $couponRedemptions,
+        private readonly OrderMerchandiseRefundAccounting $merchandiseAccounting,
     ) {}
 
+    /**
+     * @param  list<array{order_item_id: int, amount_paise: int, qty_milli?: int}>|null  $itemAllocations
+     */
     public function requestRefund(
         User $actor,
         Order $order,
@@ -36,12 +43,22 @@ class OrderRefundService
         string $triggerType,
         string $idempotencyKey,
         bool $enforcePermission = true,
+        ?array $itemAllocations = null,
     ): OrderRefund {
         if ($enforcePermission) {
             Gate::forUser($actor)->authorize('createRefund', $order);
         }
 
-        return $this->createRefundRecord($actor, $order, null, $amountPaise, $reason, $triggerType, $idempotencyKey);
+        return $this->createRefundRecord(
+            $actor,
+            $order,
+            null,
+            $amountPaise,
+            $reason,
+            $triggerType,
+            $idempotencyKey,
+            $itemAllocations,
+        );
     }
 
     public function createSystemReservationFailureRefund(User $actor, Order $order, OrderPayment $payment): OrderRefund
@@ -70,6 +87,9 @@ class OrderRefundService
         );
     }
 
+    /**
+     * @param  list<array{order_item_id: int, amount_paise: int, qty_milli?: int}>|null  $itemAllocations
+     */
     private function createRefundRecord(
         User $actor,
         Order $order,
@@ -78,6 +98,7 @@ class OrderRefundService
         string $reason,
         string $triggerType,
         string $idempotencyKey,
+        ?array $itemAllocations = null,
     ): OrderRefund {
         $cleanKey = trim($idempotencyKey);
         $cleanReason = trim($reason);
@@ -97,9 +118,10 @@ class OrderRefundService
             'amount_paise' => $amountPaise,
             'trigger_type' => $triggerType,
             'reason' => $cleanReason,
+            'item_allocations' => $itemAllocations,
         ]));
 
-        $result = DB::transaction(function () use ($actor, $order, $payment, $amountPaise, $cleanReason, $triggerType, $cleanKey, $payloadHash): array {
+        $result = DB::transaction(function () use ($actor, $order, $payment, $amountPaise, $cleanReason, $triggerType, $cleanKey, $payloadHash, $itemAllocations): array {
             $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
 
             $existing = OrderRefund::query()
@@ -150,6 +172,9 @@ class OrderRefundService
                 ]);
             }
 
+            $items = $this->merchandiseAccounting->lockOrderItems($lockedOrder);
+            $allocations = $this->merchandiseAccounting->resolveRefundAllocations($items, $amountPaise, $itemAllocations);
+
             $refundReference = $this->sequences->nextCode('refund_reference', 'NB-REF-', 5);
             $refund = OrderRefund::query()->create([
                 'refund_reference' => $refundReference,
@@ -175,7 +200,11 @@ class OrderRefundService
                 'actor_user_id' => $actor->id,
             ]);
 
-            return ['refund' => $refund->fresh(), 'replayed' => false];
+            if ($allocations !== []) {
+                $this->merchandiseAccounting->applyRefundAllocations($refund, $items, $allocations);
+            }
+
+            return ['refund' => $refund->fresh(['allocations']), 'replayed' => false];
         }, 5);
 
         if (! $result['replayed']) {
@@ -294,6 +323,8 @@ class OrderRefundService
                     'notes' => $gatewayResp['failure_reason'],
                     'actor_user_id' => $actor->id,
                 ]);
+
+                $this->merchandiseAccounting->reverseRefundAllocations($lockedRefund);
             }
 
             return $lockedRefund->fresh();
@@ -361,6 +392,7 @@ class OrderRefundService
                     'raw_payload' => $statusResp['raw_payload'],
                     'actor_user_id' => $actor->id,
                 ]);
+                $this->merchandiseAccounting->reverseRefundAllocations($lockedRefund);
             }
 
             return $lockedRefund->fresh();
@@ -409,6 +441,8 @@ class OrderRefundService
                 'actor_user_id' => $actor->id,
             ]);
 
+            $this->merchandiseAccounting->reverseRefundAllocations($lockedRefund);
+
             return $lockedRefund->fresh();
         }, 5);
 
@@ -441,6 +475,17 @@ class OrderRefundService
                 'updated_by' => $actor->id,
             ]);
             $this->lifecycle->recordTransition($order, 'payment', $previous, $next->value, $actor, 'Refund processed');
+        }
+
+        if ($next === OrderPaymentStatus::Refunded) {
+            $redeemedClaims = CouponRedemption::query()
+                ->where('order_id', $order->id)
+                ->where('status', CouponRedemptionStatus::Redeemed->value)
+                ->orderBy('id')
+                ->get();
+            foreach ($redeemedClaims as $claim) {
+                $this->couponRedemptions->restore($claim);
+            }
         }
 
         if (

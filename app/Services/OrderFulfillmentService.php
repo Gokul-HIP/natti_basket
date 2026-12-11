@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Enums\CouponRedemptionStatus;
 use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
+use App\Models\CouponRedemption;
 use App\Models\LocalStore;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
@@ -23,6 +25,7 @@ class OrderFulfillmentService
         private readonly OrderLifecycleService $lifecycle,
         private readonly OrderRefundService $refundService,
         private readonly AuditLogger $auditLogger,
+        private readonly CouponRedemptionService $couponRedemptions,
     ) {}
 
     public function assignStore(User $actor, Order $order, ?LocalStore $store = null, string $reason = 'Store assigned'): Order
@@ -275,6 +278,15 @@ class OrderFulfillmentService
             $prevDeliveryStatus = $lockedOrder->delivery_status->value;
 
             $this->inventoryService->releaseOrderReservations($actor, $lockedOrder, "Order cancelled: {$cleanReason}");
+
+            $pendingClaims = CouponRedemption::query()
+                ->where('order_id', $lockedOrder->id)
+                ->where('status', CouponRedemptionStatus::Pending->value)
+                ->orderBy('id')
+                ->get();
+            foreach ($pendingClaims as $pendingClaim) {
+                $this->couponRedemptions->release($pendingClaim, 'order_cancelled');
+            }
 
             $lockedOrder->update([
                 'order_status' => OrderStatus::Cancelled,

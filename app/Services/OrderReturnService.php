@@ -9,6 +9,7 @@ use App\Enums\OrderReturnStatus;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\OrderDeliveryHistory;
+use App\Models\OrderItem;
 use App\Models\OrderReturn;
 use App\Models\OrderReturnInspectionLine;
 use App\Models\OrderReturnItem;
@@ -27,6 +28,7 @@ class OrderReturnService
         private readonly InventoryService $inventoryService,
         private readonly OrderLifecycleService $lifecycle,
         private readonly AuditLogger $auditLogger,
+        private readonly OrderMerchandiseRefundAccounting $merchandiseAccounting,
     ) {}
 
     /**
@@ -138,6 +140,15 @@ class OrderReturnService
                 $row['return_item']->update([
                     'cumulative_received_quantity' => QuantityScale::toDbString($row['new_received_milli']),
                 ]);
+
+                /** @var OrderItem $orderItem */
+                $orderItem = $row['return_item']->orderItem;
+                $orderItem = OrderItem::query()->whereKey($orderItem->id)->lockForUpdate()->firstOrFail();
+                $this->merchandiseAccounting->consumeReturnQuantity(
+                    $orderItem,
+                    $row['receive_milli'],
+                    'lines.received_quantity',
+                );
             }
 
             $resultingStatus = $this->computeReturnStatus($orderReturn->fresh('items'));

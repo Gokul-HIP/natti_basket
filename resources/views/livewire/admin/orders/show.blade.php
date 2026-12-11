@@ -105,9 +105,81 @@
                 </div>
                 <div class="mt-4 space-y-1.5 border-t border-[var(--nb-border)] pt-3 text-sm">
                     <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Subtotal</span><span>₹{{ number_format($order->subtotal_paise / 100, 2) }}</span></div>
-                    <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Discount</span><span>-₹{{ number_format($order->discount_paise / 100, 2) }}</span></div>
+                    <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Promo discount</span><span>-₹{{ number_format($order->discount_paise / 100, 2) }}</span></div>
+                    <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Admin adjustment</span><span>-₹{{ number_format(($order->admin_adjustment_paise ?? 0) / 100, 2) }}</span></div>
                     <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Delivery Charge</span><span>₹{{ number_format($order->delivery_charge_paise / 100, 2) }}</span></div>
                     <div class="flex justify-between border-t border-[var(--nb-border)] pt-2 text-base font-bold text-[var(--nb-text-primary)]"><span>Payable Amount</span><span>₹{{ number_format($order->payable_amount_paise / 100, 2) }}</span></div>
+                </div>
+            </x-admin.card>
+
+            <x-admin.card title="Admin adjustments" subtitle="Pre-capture ledger with item allocations and void history">
+                @can('orders.admin-adjustments')
+                    @if (in_array($order->payment_status->value, ['unpaid', 'failed'], true))
+                        <div class="mb-4 grid grid-cols-1 gap-3 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3 md:grid-cols-3 md:items-end">
+                            <div>
+                                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Amount (₹)</label>
+                                <input type="text" wire:model="adjustmentAmountRupees" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm" />
+                            </div>
+                            <div>
+                                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Reason</label>
+                                <input type="text" wire:model="adjustmentReason" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm" />
+                            </div>
+                            <div>
+                                <x-admin.button wire:click="applyAdminAdjustment" variant="secondary" size="sm">Apply adjustment</x-admin.button>
+                            </div>
+                        </div>
+                        <div class="mb-4">
+                            <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Void reason (used when voiding)</label>
+                            <input type="text" wire:model="voidAdjustmentReason" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm" />
+                        </div>
+                    @endif
+                @endcan
+
+                <div class="space-y-3 text-sm">
+                    @forelse ($order->adminAdjustments as $adjustment)
+                        <div class="rounded-lg border border-[var(--nb-border)] p-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <div class="font-medium text-[var(--nb-text-primary)]">
+                                        ₹{{ number_format($adjustment->amount_paise / 100, 2) }}
+                                        — {{ $adjustment->reason }}
+                                    </div>
+                                    <div class="text-xs text-[var(--nb-text-secondary)]">
+                                        By {{ $adjustment->createdBy?->name ?? '—' }}
+                                        @if ($adjustment->voided_at)
+                                            · Voided {{ $adjustment->voided_at }} by {{ $adjustment->voidedBy?->name ?? '—' }}
+                                            @if ($adjustment->void_reason)
+                                                ({{ $adjustment->void_reason }})
+                                            @endif
+                                        @endif
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <x-admin.badge :variant="$adjustment->isActive() ? 'success' : 'neutral'">
+                                        {{ $adjustment->status?->label() ?? $adjustment->status }}
+                                    </x-admin.badge>
+                                    @can('orders.admin-adjustments')
+                                        @if ($adjustment->isActive() && in_array($order->payment_status->value, ['unpaid', 'failed'], true))
+                                            <x-admin.button wire:click="voidAdminAdjustment({{ $adjustment->id }})" variant="secondary" size="sm">Void</x-admin.button>
+                                        @endif
+                                    @endcan
+                                </div>
+                            </div>
+                            @if ($adjustment->allocations->isNotEmpty())
+                                <ul class="mt-2 space-y-1 text-xs text-[var(--nb-text-secondary)]">
+                                    @foreach ($adjustment->allocations as $allocation)
+                                        <li>
+                                            Item #{{ $allocation->order_item_id }}
+                                            {{ $allocation->orderItem?->product_name_snapshot ? '('.$allocation->orderItem->product_name_snapshot.')' : '' }}
+                                            → ₹{{ number_format($allocation->amount_paise / 100, 2) }}
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            @endif
+                        </div>
+                    @empty
+                        <p class="text-xs text-[var(--nb-text-secondary)]">No admin adjustments on this order.</p>
+                    @endforelse
                 </div>
             </x-admin.card>
 

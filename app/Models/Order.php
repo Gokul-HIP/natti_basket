@@ -35,12 +35,22 @@ class Order extends Model
         'partner_assignment_mode',
         'subtotal_paise',
         'discount_paise',
+        'deal_discount_paise',
+        'main_coupon_discount_paise',
+        'alternative_coupon_discount_paise',
+        'coupon_discount_paise',
+        'admin_adjustment_paise',
+        'applied_coupon_id',
+        'applied_coupon_code_snapshot',
+        'entered_coupon_code_snapshot',
+        'promotion_snapshot',
         'delivery_charge_paise',
         'payable_amount_paise',
         'currency',
         'scheduled_delivery_date',
         'delivery_slot',
         'delivery_instructions',
+        'delivery_instructions_snapshot',
         'admin_notes',
         'source_channel',
         'placed_at',
@@ -65,12 +75,19 @@ class Order extends Model
     {
         return [
             'delivery_address_snapshot' => 'array',
+            'promotion_snapshot' => 'array',
+            'delivery_instructions_snapshot' => 'array',
             'order_status' => OrderStatus::class,
             'payment_status' => OrderPaymentStatus::class,
             'reservation_status' => OrderReservationStatus::class,
             'delivery_status' => OrderDeliveryStatus::class,
             'subtotal_paise' => 'integer',
             'discount_paise' => 'integer',
+            'deal_discount_paise' => 'integer',
+            'main_coupon_discount_paise' => 'integer',
+            'alternative_coupon_discount_paise' => 'integer',
+            'coupon_discount_paise' => 'integer',
+            'admin_adjustment_paise' => 'integer',
             'delivery_charge_paise' => 'integer',
             'payable_amount_paise' => 'integer',
             'scheduled_delivery_date' => 'date',
@@ -114,6 +131,26 @@ class Order extends Model
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    public function appliedCoupon(): BelongsTo
+    {
+        return $this->belongsTo(Coupon::class, 'applied_coupon_id');
+    }
+
+    public function adminAdjustments(): HasMany
+    {
+        return $this->hasMany(OrderAdminAdjustment::class);
+    }
+
+    public function couponRedemptions(): HasMany
+    {
+        return $this->hasMany(CouponRedemption::class);
+    }
+
+    public function merchandiseNetPaise(): int
+    {
+        return max(0, (int) $this->subtotal_paise - (int) $this->discount_paise - (int) $this->admin_adjustment_paise);
     }
 
     public function statusHistories(): HasMany

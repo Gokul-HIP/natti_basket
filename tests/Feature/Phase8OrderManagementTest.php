@@ -176,7 +176,8 @@ class Phase8OrderManagementTest extends TestCase
         ]);
 
         $this->assertSame(110000, $order->subtotal_paise);
-        $this->assertSame(5000, $order->discount_paise);
+        $this->assertSame(0, $order->discount_paise);
+        $this->assertSame(5000, $order->admin_adjustment_paise);
         $this->assertSame(4000, $order->delivery_charge_paise);
         $this->assertSame(109000, $order->payable_amount_paise);
         $this->assertSame(OrderStatus::PendingPayment, $order->order_status);

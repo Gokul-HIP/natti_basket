@@ -49,15 +49,11 @@ class CustomerPortalService
 
             $profile = CustomerProfile::create([
                 'user_id' => $user->id,
-                'customer_code' => 'T-'.bin2hex(random_bytes(12)),
+                'customer_code' => $this->customerManagementService->nextCustomerCode(),
                 'customer_type' => CustomerType::Retail->value,
                 'registration_source' => $data['registration_source'] ?? RegistrationSource::Website->value,
                 'preferred_contact_method' => $data['preferred_contact_method'] ?? ContactChannel::Whatsapp->value,
             ]);
-
-            $profile->forceFill([
-                'customer_code' => $this->customerManagementService->formatCustomerCode((int) $profile->id),
-            ])->saveQuietly();
 
             CustomerPreference::create([
                 'customer_profile_id' => $profile->id,

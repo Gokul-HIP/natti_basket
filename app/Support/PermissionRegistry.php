@@ -663,6 +663,56 @@ class PermissionRegistry
                 ],
             ],
             [
+                'module' => 'Promotions',
+                'key' => 'promotions',
+                'permissions' => [
+                    [
+                        'name' => 'coupons.view',
+                        'label' => 'View Coupons',
+                        'description' => 'Browse coupon configurations and redemption status.',
+                    ],
+                    [
+                        'name' => 'coupons.manage',
+                        'label' => 'Manage Coupons',
+                        'description' => 'Create and update coupons, limits, cooldown, and eligibility.',
+                        'critical' => true,
+                    ],
+                    [
+                        'name' => 'deals.view',
+                        'label' => 'View Deal Campaigns',
+                        'description' => 'Browse Deal of the Day campaigns and product rows.',
+                    ],
+                    [
+                        'name' => 'deals.manage',
+                        'label' => 'Manage Deal Campaigns',
+                        'description' => 'Create and update Deal of the Day campaigns and product pricing.',
+                        'critical' => true,
+                    ],
+                    [
+                        'name' => 'last-minute-additions.manage',
+                        'label' => 'Manage Last-Minute Additions',
+                        'description' => 'Configure Last-Minute Addition product windows.',
+                        'critical' => true,
+                    ],
+                    [
+                        'name' => 'delivery-instructions.manage',
+                        'label' => 'Manage Delivery Instructions',
+                        'description' => 'Configure predefined delivery instruction options.',
+                    ],
+                    [
+                        'name' => 'orders.apply-coupon',
+                        'label' => 'Apply Manual Coupon on Orders',
+                        'description' => 'Enter a manual coupon code when creating or editing admin orders.',
+                    ],
+                    [
+                        'name' => 'orders.admin-adjustments',
+                        'label' => 'Apply Admin Order Adjustments',
+                        'description' => 'Apply or void pre-capture admin ad-hoc discount adjustments.',
+                        'critical' => true,
+                    ],
+                ],
+            ],
+            [
                 'module' => 'System Settings',
                 'key' => 'settings',
                 'permissions' => [
@@ -825,6 +875,14 @@ class PermissionRegistry
                 'reports.export',
                 'settings.view',
                 'settings.update',
+                'coupons.view',
+                'coupons.manage',
+                'deals.view',
+                'deals.manage',
+                'last-minute-additions.manage',
+                'delivery-instructions.manage',
+                'orders.apply-coupon',
+                'orders.admin-adjustments',
             ],
             AdminRole::OrderManager->value => [
                 'dashboard.view',
@@ -843,6 +901,8 @@ class PermissionRegistry
                 'service-areas.view',
                 'service-areas.test-pincode',
                 'service-areas.link-customer-address',
+                'coupons.view',
+                'orders.apply-coupon',
             ],
             AdminRole::PackingStaff->value => [
                 'dashboard.view',
@@ -922,6 +982,7 @@ class PermissionRegistry
                 'refunds.approve',
                 'reports.view',
                 'reports.export',
+                'coupons.view',
             ],
         ];
     }

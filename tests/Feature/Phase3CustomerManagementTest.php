@@ -103,7 +103,7 @@ class Phase3CustomerManagementTest extends TestCase
         $profile = $customerUser->customerProfile;
 
         $this->assertNotNull($profile);
-        $this->assertSame(sprintf('NB-CUS-%06d', $profile->id), $profile->customer_code);
+        $this->assertSame('NB-CUS-000001', $profile->customer_code);
         $this->assertTrue($customerUser->hasRole(CustomerRole::Customer->value));
         $this->assertCount(1, $profile->addresses);
         $this->assertTrue($profile->addresses->first()->is_default);
@@ -134,7 +134,7 @@ class Phase3CustomerManagementTest extends TestCase
             ->call('save')
             ->assertHasErrors(['email', 'mobile_number']);
 
-        // Second customer gets sequential next PK code (InnoDB AUTO_INCREMENT persists across rolled-back test transactions)
+        // Second customer gets the next sequence value (sequence_counters rolls back with RefreshDatabase transactions)
         $second = app(CustomerManagementService::class)->createCustomer($admin, [
             'name' => 'Ananya S',
             'email' => 'ananya@example.com',
@@ -142,8 +142,7 @@ class Phase3CustomerManagementTest extends TestCase
             'account_status' => AccountStatus::Active->value,
         ]);
 
-        $this->assertSame($profile->id + 1, $second['profile']->id);
-        $this->assertSame(sprintf('NB-CUS-%06d', $profile->id + 1), $second['profile']->customer_code);
+        $this->assertSame('NB-CUS-000002', $second['profile']->customer_code);
     }
 
     public function test_multiple_addresses_and_single_default_address_invariant_work(): void

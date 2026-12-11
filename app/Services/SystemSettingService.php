@@ -44,12 +44,16 @@ class SystemSettingService
      *
      * @throws ValidationException
      */
-    public function validateMinimumOrderSubtotal(int $subtotalPaise, int $discountPaise, string $field = 'items'): void
-    {
+    public function validateMinimumOrderSubtotal(
+        int $subtotalPaise,
+        int $discountPaise,
+        string $field = 'items',
+        int $adminAdjustmentPaise = 0,
+    ): void {
         $minimumPaise = $this->minimumOrderValuePaise();
-        $discountedSubtotal = $subtotalPaise - $discountPaise;
+        $merchandiseNetPaise = $subtotalPaise - $discountPaise - $adminAdjustmentPaise;
 
-        if ($discountedSubtotal < $minimumPaise) {
+        if ($merchandiseNetPaise < $minimumPaise) {
             $minimumFormatted = number_format($minimumPaise / 100, 2);
             throw ValidationException::withMessages([
                 $field => "Minimum order value is ₹{$minimumFormatted} (excluding delivery charges).",
