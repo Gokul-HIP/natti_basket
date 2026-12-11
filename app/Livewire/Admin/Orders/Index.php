@@ -56,6 +56,12 @@ class Index extends Component
         $this->resetPage();
     }
 
+    public function filterByOrderStatus(string $status = ''): void
+    {
+        $this->orderStatus = ($status !== '' && $this->orderStatus === $status) ? '' : $status;
+        $this->resetPage();
+    }
+
     public function toggleAutoAssignStore(SystemSettingService $settings): void
     {
         abort_unless(auth()->user()?->can('settings.update'), 403);
@@ -277,6 +283,31 @@ class Index extends Component
             $query->where('delivery_status', $this->deliveryStatus);
         }
 
+        $statusCountsQuery = Order::query();
+        if (
+            $user !== null
+            && $user->hasAnyRole([AdminRole::LocalStoreManager->value, AdminRole::PackingStaff->value])
+            && ! $user->hasAnyRole([AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::OrderManager->value, AdminRole::DeliveryManager->value, AdminRole::AccountsStaff->value])
+        ) {
+            $statusCountsQuery->where('assigned_store_id', $user->staffProfile?->assigned_store_id ?? 0);
+        }
+
+        /** @var array<string, int> $groupedCounts */
+        $groupedCounts = $statusCountsQuery
+            ->selectRaw('order_status, COUNT(*) as aggregate')
+            ->groupBy('order_status')
+            ->pluck('aggregate', 'order_status')
+            ->map(fn ($count): int => (int) $count)
+            ->all();
+
+        $orderStatusCounts = [];
+        $totalOrders = 0;
+        foreach (OrderStatus::cases() as $status) {
+            $count = $groupedCounts[$status->value] ?? 0;
+            $orderStatusCounts[$status->value] = $count;
+            $totalOrders += $count;
+        }
+
         $autoSettings = $settings->autoAssignmentSettings();
 
         return view('livewire.admin.orders.index', [
@@ -284,6 +315,8 @@ class Index extends Component
             'orderStatusOptions' => OrderStatus::options(),
             'paymentStatusOptions' => OrderPaymentStatus::options(),
             'deliveryStatusOptions' => OrderDeliveryStatus::options(),
+            'orderStatusCounts' => $orderStatusCounts,
+            'totalOrders' => $totalOrders,
             'autoAssignStoreEnabled' => $autoSettings['auto_assign_store_enabled'],
             'autoAssignDeliveryPartnerEnabled' => $autoSettings['auto_assign_delivery_partner_enabled'],
         ])->layout('layouts.admin', [

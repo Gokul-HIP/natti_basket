@@ -4,6 +4,14 @@
         subtitle="Manage customer orders, sandbox payments, store & partner assignments, fulfillment, and returns."
     >
         <x-slot:actions>
+            <x-admin.button
+                type="button"
+                variant="secondary"
+                icon="tune"
+                @click="$dispatch('open-modal', 'auto-assign-settings-modal')"
+            >
+                Auto Assign Settings
+            </x-admin.button>
             @can('orders.create')
                 <x-admin.button href="{{ route('admin.orders.create') }}" variant="primary" icon="add_shopping_cart">
                     Create Manual Order
@@ -12,76 +20,52 @@
         </x-slot:actions>
     </x-admin.page-header>
 
-    {{-- Global Automatic Order Assignment Master Controls --}}
-    <x-admin.card title="Automatic Order Assignment" subtitle="Global master settings applied when future eligible orders enter payment confirmation">
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {{-- Automatically Assign Store --}}
-            <div class="flex items-center justify-between gap-4 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-4">
-                <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                        <span class="text-sm font-semibold text-[var(--nb-text-primary)]">Automatically Assign Store</span>
-                        <x-admin.badge :variant="$autoAssignStoreEnabled ? 'success' : 'neutral'">
-                            {{ $autoAssignStoreEnabled ? 'Enabled' : 'Disabled' }}
-                        </x-admin.badge>
-                    </div>
-                    <p class="text-xs text-[var(--nb-text-secondary)]">
-                        Automatically selects an eligible active store covering the order's service area at confirmation.
-                    </p>
-                </div>
+    {{-- Order status counts (overall; not affected by search/filter fields) --}}
+    @php
+        $statusAccent = [
+            'pending_payment' => 'border-l-[var(--nb-warning-text)]',
+            'placed' => 'border-l-[var(--nb-text-secondary)]',
+            'confirmed' => 'border-l-[var(--nb-success-text)]',
+            'packing' => 'border-l-[var(--nb-warning-text)]',
+            'ready_for_dispatch' => 'border-l-[var(--nb-assigned-text)]',
+            'completed' => 'border-l-[var(--nb-delivered-text)]',
+            'cancelled' => 'border-l-[var(--nb-danger-text)]',
+            'return_pending' => 'border-l-[var(--nb-warning-text)]',
+            'returned_to_store' => 'border-l-[var(--nb-text-muted)]',
+        ];
+        $statCardTone = 'h-full border-l-4 p-4 shadow-card [&_.font-label-sm]:normal-case [&_.font-label-sm]:tracking-normal [&_.font-label-sm]:text-[var(--nb-text-secondary)] [&_.font-display-lg]:text-2xl [&_.font-display-lg]:font-semibold [&_.font-display-lg]:font-sans';
+    @endphp
+    <div class="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+        <button
+            type="button"
+            wire:click="filterByOrderStatus('')"
+            class="rounded-card text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nb-brand-secondary)]/40 {{ $orderStatus === '' ? 'ring-2 ring-[var(--nb-brand-secondary)]/30' : '' }}"
+        >
+            <x-admin.stat-card
+                label="Total orders"
+                :value="(string) $totalOrders"
+                class="{{ $statCardTone }} border-l-[var(--nb-brand-secondary)] {{ $orderStatus === '' ? 'bg-[var(--nb-surface-muted)]' : '' }}"
+            />
+        </button>
 
-                <button
-                    type="button"
-                    role="switch"
-                    aria-checked="{{ $autoAssignStoreEnabled ? 'true' : 'false' }}"
-                    aria-label="Automatically Assign Store"
-                    wire:click="toggleAutoAssignStore"
-                    wire:loading.attr="disabled"
-                    wire:target="toggleAutoAssignStore"
-                    @cannot('settings.update') disabled @endcannot
-                    class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 {{ $autoAssignStoreEnabled ? 'bg-[var(--nb-brand-secondary)]' : 'bg-[var(--nb-text-muted)]/40' }}"
-                >
-                    <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--nb-surface)] shadow-sm transition duration-200 {{ $autoAssignStoreEnabled ? 'translate-x-5' : 'translate-x-0' }}"></span>
-                </button>
-            </div>
-
-            {{-- Automatically Assign Independent Delivery Partner --}}
-            <div class="flex items-center justify-between gap-4 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-4">
-                <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                        <span class="text-sm font-semibold text-[var(--nb-text-primary)]">Automatically Assign Independent Delivery Partner</span>
-                        <x-admin.badge :variant="$autoAssignDeliveryPartnerEnabled ? 'success' : 'neutral'">
-                            {{ $autoAssignDeliveryPartnerEnabled ? 'Enabled' : 'Disabled' }}
-                        </x-admin.badge>
-                    </div>
-                    <p class="text-xs text-[var(--nb-text-secondary)]">
-                        Mutually exclusive with Store mode. Selects an eligible independent partner and a fulfillment store serving the same area.
-                    </p>
-                </div>
-
-                <button
-                    type="button"
-                    role="switch"
-                    aria-checked="{{ $autoAssignDeliveryPartnerEnabled ? 'true' : 'false' }}"
-                    aria-label="Automatically Assign Independent Delivery Partner"
-                    wire:click="toggleAutoAssignDeliveryPartner"
-                    wire:loading.attr="disabled"
-                    wire:target="toggleAutoAssignDeliveryPartner"
-                    @cannot('settings.update') disabled @endcannot
-                    class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 {{ $autoAssignDeliveryPartnerEnabled ? 'bg-[var(--nb-brand-secondary)]' : 'bg-[var(--nb-text-muted)]/40' }}"
-                >
-                    <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--nb-surface)] shadow-sm transition duration-200 {{ $autoAssignDeliveryPartnerEnabled ? 'translate-x-5' : 'translate-x-0' }}"></span>
-                </button>
-            </div>
-        </div>
-        <div class="mt-3 space-y-1 text-xs text-[var(--nb-text-secondary)]">
-            <p><strong>Store mode:</strong> selects a store and follows that store's Automatic/Manual partner-selection mode.</p>
-            <p><strong>Independent Partner mode:</strong> selects an independent partner and a fulfillment store serving the same area.</p>
-            <p><strong>Manual mode:</strong> when both modes are disabled, assignments are handled manually.</p>
-        </div>
-        <div wire:loading wire:target="toggleAutoAssignStore,toggleAutoAssignDeliveryPartner" class="mt-2 text-xs text-[var(--nb-text-secondary)]">
-            Saving automatic assignment setting...
-        </div>
-    </x-admin.card>
+        @foreach (\App\Enums\OrderStatus::cases() as $status)
+            @php
+                $isActive = $orderStatus === $status->value;
+                $accent = $statusAccent[$status->value] ?? 'border-l-[var(--nb-border-strong)]';
+            @endphp
+            <button
+                type="button"
+                wire:click="filterByOrderStatus('{{ $status->value }}')"
+                class="rounded-card text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nb-brand-secondary)]/40 {{ $isActive ? 'ring-2 ring-[var(--nb-brand-secondary)]/30' : '' }}"
+            >
+                <x-admin.stat-card
+                    :label="$status->label()"
+                    :value="(string) ($orderStatusCounts[$status->value] ?? 0)"
+                    class="{{ $statCardTone }} {{ $accent }} {{ $isActive ? 'bg-[var(--nb-surface-muted)]' : '' }}"
+                />
+            </button>
+        @endforeach
+    </div>
 
     <x-admin.card>
         <div class="grid grid-cols-1 gap-4 md:grid-cols-4">
@@ -261,6 +245,83 @@
             </div>
         @endif
     </x-admin.card>
+
+    {{-- Automatic Order Assignment Settings Modal --}}
+    <x-admin.modal name="auto-assign-settings-modal" title="Automatic Order Assignment" maxWidth="3xl">
+        <p class="mb-4 text-sm text-[var(--nb-text-secondary)]">
+            Global master settings applied when future eligible orders enter payment confirmation.
+        </p>
+
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {{-- Automatically Assign Store --}}
+            <div class="flex items-center justify-between gap-4 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-4">
+                <div class="min-w-0 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-sm font-semibold text-[var(--nb-text-primary)]">Automatically Assign Store</span>
+                        <x-admin.badge :variant="$autoAssignStoreEnabled ? 'success' : 'neutral'">
+                            {{ $autoAssignStoreEnabled ? 'Enabled' : 'Disabled' }}
+                        </x-admin.badge>
+                    </div>
+                    <p class="text-xs text-[var(--nb-text-secondary)]">
+                        Automatically selects an eligible active store covering the order's service area at confirmation.
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked="{{ $autoAssignStoreEnabled ? 'true' : 'false' }}"
+                    aria-label="Automatically Assign Store"
+                    wire:click="toggleAutoAssignStore"
+                    wire:loading.attr="disabled"
+                    wire:target="toggleAutoAssignStore"
+                    @cannot('settings.update') disabled @endcannot
+                    class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 {{ $autoAssignStoreEnabled ? 'bg-[var(--nb-brand-secondary)]' : 'bg-[var(--nb-text-muted)]/40' }}"
+                >
+                    <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--nb-surface)] shadow-sm transition duration-200 {{ $autoAssignStoreEnabled ? 'translate-x-5' : 'translate-x-0' }}"></span>
+                </button>
+            </div>
+
+            {{-- Automatically Assign Independent Delivery Partner --}}
+            <div class="flex items-center justify-between gap-4 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-4">
+                <div class="min-w-0 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-sm font-semibold text-[var(--nb-text-primary)]">Automatically Assign Independent Delivery Partner</span>
+                        <x-admin.badge :variant="$autoAssignDeliveryPartnerEnabled ? 'success' : 'neutral'">
+                            {{ $autoAssignDeliveryPartnerEnabled ? 'Enabled' : 'Disabled' }}
+                        </x-admin.badge>
+                    </div>
+                    <p class="text-xs text-[var(--nb-text-secondary)]">
+                        Mutually exclusive with Store mode. Selects an eligible independent partner and a fulfillment store serving the same area.
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked="{{ $autoAssignDeliveryPartnerEnabled ? 'true' : 'false' }}"
+                    aria-label="Automatically Assign Independent Delivery Partner"
+                    wire:click="toggleAutoAssignDeliveryPartner"
+                    wire:loading.attr="disabled"
+                    wire:target="toggleAutoAssignDeliveryPartner"
+                    @cannot('settings.update') disabled @endcannot
+                    class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 {{ $autoAssignDeliveryPartnerEnabled ? 'bg-[var(--nb-brand-secondary)]' : 'bg-[var(--nb-text-muted)]/40' }}"
+                >
+                    <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--nb-surface)] shadow-sm transition duration-200 {{ $autoAssignDeliveryPartnerEnabled ? 'translate-x-5' : 'translate-x-0' }}"></span>
+                </button>
+            </div>
+        </div>
+
+        <div class="mt-4 space-y-1 text-xs text-[var(--nb-text-secondary)]">
+            <p><strong>Store mode:</strong> selects a store and follows that store's Automatic/Manual partner-selection mode.</p>
+            <p><strong>Independent Partner mode:</strong> selects an independent partner and a fulfillment store serving the same area.</p>
+            <p><strong>Manual mode:</strong> when both modes are disabled, assignments are handled manually.</p>
+        </div>
+
+        <div wire:loading wire:target="toggleAutoAssignStore,toggleAutoAssignDeliveryPartner" class="mt-2 text-xs text-[var(--nb-text-secondary)]">
+            Saving automatic assignment setting...
+        </div>
+    </x-admin.modal>
 
     {{-- Store Details Modal --}}
     <x-admin.modal name="order-store-details-modal" title="Store Details" maxWidth="xl">

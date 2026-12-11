@@ -11,17 +11,40 @@
         'lg' => 'max-w-lg',
         'xl' => 'max-w-xl',
         '2xl' => 'max-w-2xl',
+        '3xl' => 'max-w-3xl',
     ];
     $maxWidthClass = $widths[$maxWidth] ?? $widths['lg'];
 @endphp
 
 <div
-    x-data="{ show: false }"
-    x-on:open-modal.window="if ($event.detail === '{{ $name }}' || $event.detail?.name === '{{ $name }}' || (Array.isArray($event.detail) && $event.detail[0] === '{{ $name }}')) show = true"
+    x-data="{
+        show: false,
+        focusables() {
+            return [...this.$refs.panel.querySelectorAll('a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex=\'-1\'])')]
+                .filter((el) => ! el.hasAttribute('disabled') && el.offsetParent !== null);
+        },
+        trapFocus(event) {
+            const items = this.focusables();
+            if (items.length === 0) {
+                return;
+            }
+            const first = items[0];
+            const last = items[items.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (! event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        },
+    }"
+    x-on:open-modal.window="if ($event.detail === '{{ $name }}' || $event.detail?.name === '{{ $name }}' || (Array.isArray($event.detail) && $event.detail[0] === '{{ $name }}')) { show = true; $nextTick(() => focusables()[0]?.focus()) }"
     x-on:close-modal.window="if (! $event.detail || $event.detail === '{{ $name }}' || $event.detail?.name === '{{ $name }}' || (Array.isArray($event.detail) && ($event.detail.length === 0 || $event.detail[0] === '{{ $name }}'))) show = false"
     x-on:keydown.escape.window="show = false"
     x-show="show"
     x-cloak
+    @click.self="show = false"
     class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
     role="dialog"
     aria-modal="true"
@@ -39,14 +62,16 @@
     ></div>
 
     <div
+        x-ref="panel"
         x-show="show"
+        x-on:keydown.tab="trapFocus($event)"
         x-transition:enter="transition ease-out duration-150"
         x-transition:enter-start="opacity-0 translate-y-2 scale-95"
         x-transition:enter-end="opacity-100 translate-y-0 scale-100"
         x-transition:leave="transition ease-in duration-100"
         x-transition:leave-start="opacity-100 translate-y-0 scale-100"
         x-transition:leave-end="opacity-0 translate-y-2 scale-95"
-        class="relative w-full {{ $maxWidthClass }} max-h-[90vh] flex flex-col rounded-modal bg-card border border-card-border shadow-modal overflow-hidden"
+        class="relative flex max-h-[90vh] w-full {{ $maxWidthClass }} flex-col overflow-hidden rounded-modal border border-card-border bg-card shadow-modal"
     >
         @if ($title || isset($header))
             <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-card-border shrink-0">
