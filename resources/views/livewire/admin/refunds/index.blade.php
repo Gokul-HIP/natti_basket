@@ -20,7 +20,7 @@
     </div>
 
     <x-admin.card>
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-[2fr_1fr]">
             <div>
                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Search Refund or Order</label>
                 <input type="text" wire:model.live.debounce.300ms="search" placeholder="NB-REF-..., NB-ORD-..." class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]" />
@@ -45,14 +45,14 @@
                 <table class="min-w-full divide-y divide-[var(--nb-border)] text-sm">
                     <thead class="bg-[var(--nb-surface-muted)] text-left text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">
                         <tr>
-                            <th class="px-4 py-3">Refund Ref</th>
-                            <th class="px-4 py-3">Order & Customer</th>
-                            <th class="px-4 py-3">Payment Ref</th>
-                            <th class="px-4 py-3">Amount</th>
-                            <th class="px-4 py-3">Reason</th>
-                            <th class="px-4 py-3">Status</th>
-                            <th class="px-4 py-3">Dates</th>
-                            <th class="px-4 py-3 text-right">Actions</th>
+                            <th class="whitespace-nowrap px-4 py-3">Refund Ref</th>
+                            <th class="whitespace-nowrap px-4 py-3">Order & Customer</th>
+                            <th class="whitespace-nowrap px-4 py-3">Payment Ref</th>
+                            <th class="whitespace-nowrap px-4 py-3">Amount</th>
+                            <th class="whitespace-nowrap px-4 py-3">Reason</th>
+                            <th class="whitespace-nowrap px-4 py-3">Status</th>
+                            <th class="whitespace-nowrap px-4 py-3">Dates</th>
+                            <th class="whitespace-nowrap px-4 py-3 text-right">Actions</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-[var(--nb-border)]">
@@ -69,18 +69,18 @@
                                 </td>
                                 <td class="px-4 py-3 text-xs text-[var(--nb-text-secondary)]">{{ $refund->payment?->payment_reference ?? 'N/A' }}</td>
                                 <td class="px-4 py-3 font-semibold text-[var(--nb-text-primary)]">₹{{ number_format($refund->amount_paise / 100, 2) }}</td>
-                                <td class="px-4 py-3 text-xs text-[var(--nb-text-secondary)]">
+                                <td class="max-w-[220px] px-4 py-3 align-top text-xs text-[var(--nb-text-secondary)]">
                                     <div class="font-medium text-[var(--nb-text-primary)]">{{ $refund->trigger_type }}</div>
-                                    <div>{{ $refund->reason }}</div>
+                                    <div class="break-words">{{ $refund->reason }}</div>
                                 </td>
                                 <td class="px-4 py-3"><x-admin.badge :variant="$refund->status->badgeColor()">{{ $refund->status->label() }}</x-admin.badge></td>
-                                <td class="px-4 py-3 text-xs text-[var(--nb-text-secondary)]">
+                                <td class="whitespace-nowrap px-4 py-3 align-top text-xs text-[var(--nb-text-secondary)]">
                                     <div>Req: {{ $refund->created_at?->format('d M H:i') }}</div>
                                     @if ($refund->processed_at)
                                         <div>Proc: {{ $refund->processed_at->format('d M H:i') }}</div>
                                     @endif
                                 </td>
-                                <td class="px-4 py-3 text-right">
+                                <td class="min-w-[260px] px-4 py-3 align-top text-right">
                                     <div class="flex flex-wrap justify-end gap-1.5">
                                         <x-admin.button wire:click="inspectRefund({{ $refund->id }})" variant="secondary" size="sm">View Details</x-admin.button>
                                         @if ($refund->order)
@@ -107,7 +107,7 @@
     @if ($inspectedRefund !== null)
         <x-admin.card title="Refund Details: {{ $inspectedRefund->refund_reference }}" subtitle="Refund history and Accounts Staff controls">
             <div class="mb-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
-                <div><span class="text-[var(--nb-text-secondary)]">Gateway Refund ID:</span> <span class="font-medium">{{ $inspectedRefund->gateway_refund_id ?? 'N/A' }}</span></div>
+                <div><span class="text-[var(--nb-text-secondary)]">Gateway Refund ID:</span> <span class="break-all font-medium">{{ $inspectedRefund->gateway_refund_id ?? 'N/A' }}</span></div>
                 <div><span class="text-[var(--nb-text-secondary)]">Requested By:</span> <span class="font-medium">{{ $inspectedRefund->requestedByUser?->name ?? 'System' }}</span></div>
                 <div><span class="text-[var(--nb-text-secondary)]">Approved By:</span> <span class="font-medium">{{ $inspectedRefund->approvedByUser?->name ?? 'Pending' }}</span></div>
             </div>
@@ -115,7 +115,7 @@
             @can('refunds.approve')
                 @if (in_array($inspectedRefund->status->value, ['pending', 'failed'], true))
                     <div class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3">
-                        <input type="text" wire:model="rejectReason" placeholder="Rejection reason (optional)..." class="flex-1 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs" />
+                        <input type="text" wire:model="rejectReason" placeholder="Rejection reason (optional)..." class="min-w-[180px] flex-1 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs text-[var(--nb-text-primary)]" />
                         <x-admin.button wire:click="rejectRefund({{ $inspectedRefund->id }})" variant="danger" size="sm">Reject Refund</x-admin.button>
                     </div>
                 @endif

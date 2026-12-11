@@ -51,34 +51,39 @@
     --nb-brand-accent-hover: #e5bc50;
 
     /* Layout Shell & Surfaces */
-    --nb-dashboard-bg: #eefdf4;
+    --nb-dashboard-bg: #f2f9f4;
+    --nb-canvas: #f2f9f4;
+    --nb-surface: #ffffff;
+    --nb-surface-muted: #f6faf7;
     --nb-surface-dim: #cfded5;
-    --nb-surface-bright: #eefdf4;
+    --nb-surface-bright: #f2f9f4;
     --nb-surface-tint: #426656;
     --nb-card-bg: #ffffff;
-    --nb-card-muted-bg: #e8f7ee;
-    --nb-card-subtle-bg: #f5f7f5;
-    --nb-surface-container: #e2f1e8;
+    --nb-card-muted-bg: #f6faf7;
+    --nb-card-subtle-bg: #f6faf7;
+    --nb-surface-container: #e8f3ec;
     --nb-surface-container-high: #ddece3;
     --nb-surface-container-highest: #d7e6dd;
     --nb-inverse-surface: #26332d;
     --nb-inverse-on-surface: #e5f4eb;
 
     --nb-sidebar-bg: #ffffff;
-    --nb-sidebar-border: #dde5df;
-    --nb-sidebar-text: #414844;
+    --nb-sidebar-border: #e5ede8;
+    --nb-sidebar-text: #5c6e64;
     --nb-sidebar-active-bg: #176b4a;
     --nb-sidebar-active-text: #ffffff;
 
     --nb-header-bg: #ffffff;
-    --nb-header-border: #dde5df;
+    --nb-header-border: #e5ede8;
 
     /* Text & Borders */
-    --nb-text-primary: #111e19;
-    --nb-text-secondary: #414844;
-    --nb-text-muted: #717974;
-    --nb-border-subtle: #dde5df;
-    --nb-border-strong: #c1c8c2;
+    --nb-primary: var(--nb-brand-primary);
+    --nb-text-primary: #13251b;
+    --nb-text-secondary: #5c6e64;
+    --nb-text-muted: #8a9a91;
+    --nb-border: #e5ede8;
+    --nb-border-subtle: #e5ede8;
+    --nb-border-strong: #d3e0d8;
 
     /* Semantic Status Colors */
     --nb-success-bg: #e6f7ec;
@@ -128,26 +133,27 @@
     --nb-btn-outline-border: var(--nb-border-subtle);
 
     --nb-input-bg: var(--nb-card-bg);
-    --nb-input-border: var(--nb-border-subtle);
+    --nb-input-border: var(--nb-border-strong);
     --nb-input-focus-border: var(--nb-brand-secondary);
+    --nb-focus-ring: 0 0 0 3px rgba(23, 107, 74, 0.22);
     --nb-input-text: var(--nb-text-primary);
     --nb-input-placeholder: var(--nb-text-muted);
 
-    --nb-table-head-bg: var(--nb-surface-container);
-    --nb-table-head-text: var(--nb-text-muted);
-    --nb-table-row-hover: var(--nb-card-muted-bg);
-    --nb-table-divider: var(--nb-card-muted-bg);
+    --nb-table-head-bg: #f6faf7;
+    --nb-table-head-text: var(--nb-text-secondary);
+    --nb-table-row-hover: #f6faf7;
+    --nb-table-divider: #edf3ef;
 
-    --nb-backdrop-bg: rgba(23, 59, 45, 0.35);
+    --nb-backdrop-bg: rgba(19, 37, 27, 0.32);
 
     /* Radii & Shadows */
-    --nb-radius-control: 0.5rem;
-    --nb-radius-card: 0.75rem;
+    --nb-radius-control: 0.625rem;
+    --nb-radius-card: 1rem;
     --nb-radius-modal: 1rem;
     --nb-radius-pill: 9999px;
 
-    --nb-shadow-card: 0 1px 3px rgba(23, 59, 45, 0.04), 0 1px 2px rgba(23, 59, 45, 0.02);
-    --nb-shadow-card-hover: 0 4px 12px rgba(23, 59, 45, 0.08);
+    --nb-shadow-card: 0 1px 2px rgba(16, 40, 28, 0.05), 0 6px 20px rgba(16, 40, 28, 0.05);
+    --nb-shadow-card-hover: 0 4px 12px rgba(16, 40, 28, 0.08), 0 10px 24px rgba(16, 40, 28, 0.06);
     --nb-shadow-modal: 0 12px 32px rgba(23, 59, 45, 0.16);
     --nb-shadow-sidebar: 0 1px 8px rgba(23, 59, 45, 0.06);
     --nb-shadow-header: 0 1px 8px rgba(23, 59, 45, 0.04);
@@ -231,6 +237,7 @@
     --color-outline: var(--nb-text-muted);
     --color-outline-variant: var(--nb-border-strong);
     --color-border-subtle: var(--nb-border-subtle);
+    --color-border-strong: var(--nb-border-strong);
 
     /* Brand Tokens */
     --color-brand-primary: var(--nb-brand-primary);
@@ -348,6 +355,11 @@
         color: var(--nb-text-primary);
         font-family: var(--nb-font-sans);
         overscroll-behavior: none;
+    }
+
+    input[type='checkbox'],
+    input[type='radio'] {
+        accent-color: var(--nb-brand-secondary);
     }
 
     [x-cloak] {
@@ -483,4 +495,90 @@
         background-color: var(--nb-surface-container-highest);
         border-radius: var(--nb-radius-pill);
     }
+}
+
+/*
+|--------------------------------------------------------------------------
+| Admin raw field styles (unlayered — wins over Tailwind utilities)
+|--------------------------------------------------------------------------
+| Matches x-admin.input / x-admin.select exactly:
+| rounded-control, border-input-border, bg-input-bg, px-3.5 py-2,
+| text-body-md, placeholder:text-input-placeholder,
+| focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15
+|
+| Skips fields that already use design-system classes (border-input-border /
+| border-danger / .nb-select) so Staff form components keep icon padding and
+| the Material chevron without a second ring or chevron.
+|
+| !important is required so existing utility classes such as
+| border-[var(--nb-border)] and px-* cannot override these tokens.
+*/
+main.bg-dashboard :is(
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='hidden']):not([type='button']):not([type='submit']):not([type='reset']):not([type='image']):not(.sr-only):not([class*='border-input-border']):not([class*='border-danger']),
+    select:not(.nb-select):not([class*='border-input-border']):not([class*='border-danger']),
+    textarea:not([class*='border-input-border']):not([class*='border-danger'])
+) {
+    width: 100%;
+    box-sizing: border-box;
+    border-width: 1px !important;
+    border-style: solid !important;
+    border-color: var(--nb-input-border) !important;
+    border-radius: var(--nb-radius-control) !important;
+    background-color: var(--nb-input-bg) !important;
+    color: var(--nb-input-text) !important;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    padding-block: 0.5rem !important;
+    outline: none !important;
+    outline-offset: 0 !important;
+    box-shadow: none !important;
+    -webkit-appearance: none;
+    appearance: none;
+    transition-property: color, background-color, border-color, box-shadow;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    transition-duration: 150ms;
+}
+
+/* Horizontal padding for text fields (select uses a wider end padding below). */
+main.bg-dashboard :is(
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='hidden']):not([type='button']):not([type='submit']):not([type='reset']):not([type='image']):not(.sr-only):not([class*='border-input-border']):not([class*='border-danger']),
+    textarea:not([class*='border-input-border']):not([class*='border-danger'])
+) {
+    padding-inline: 0.875rem !important;
+}
+
+main.bg-dashboard :is(
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='hidden']):not([type='button']):not([type='submit']):not([type='reset']):not([type='image']):not(.sr-only):not([class*='border-input-border']):not([class*='border-danger']),
+    select:not(.nb-select):not([class*='border-input-border']):not([class*='border-danger']),
+    textarea:not([class*='border-input-border']):not([class*='border-danger'])
+)::placeholder {
+    color: var(--nb-input-placeholder) !important;
+    opacity: 1;
+}
+
+main.bg-dashboard :is(
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='hidden']):not([type='button']):not([type='submit']):not([type='reset']):not([type='image']):not(.sr-only):not([class*='border-input-border']):not([class*='border-danger']),
+    select:not(.nb-select):not([class*='border-input-border']):not([class*='border-danger']),
+    textarea:not([class*='border-input-border']):not([class*='border-danger'])
+):is(:focus, :focus-visible) {
+    outline: none !important;
+    outline-offset: 0 !important;
+    border-color: var(--nb-input-focus-border) !important;
+    /* Same soft green ring as focus:ring-3 focus:ring-input-focus/15 (#176b4a @ 15%) */
+    box-shadow: 0 0 0 3px rgba(23, 107, 74, 0.15) !important;
+}
+
+main.bg-dashboard select:not(.nb-select):not([class*='border-input-border']):not([class*='border-danger']) {
+    /* pr-9 / pl-3.5 — keeps text clear of the neutral chevron */
+    padding-left: 0.875rem !important;
+    padding-right: 2.25rem !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%238a9a91' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 0.625rem center !important;
+    background-size: 1.125rem 1.125rem !important;
+    cursor: pointer;
+}
+
+main.bg-dashboard select:not(.nb-select):not([class*='border-input-border']):not([class*='border-danger'])::-ms-expand {
+    display: none;
 }

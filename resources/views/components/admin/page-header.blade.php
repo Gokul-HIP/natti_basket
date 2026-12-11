@@ -30,8 +30,11 @@
         @endif
     </div>
 
-    @if ($slot->isNotEmpty())
-        <div class="flex items-center flex-wrap gap-2">
+    @if (isset($actions) || $slot->isNotEmpty())
+        <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto [&>*]:w-full sm:[&>*]:w-auto">
+            @isset($actions)
+                {{ $actions }}
+            @endisset
             {{ $slot }}
         </div>
     @endif

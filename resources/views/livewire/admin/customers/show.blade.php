@@ -2,11 +2,11 @@
     <!-- Top Header & Lifecycle Actions -->
     <div class="bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card space-y-5">
         <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-            <div class="flex items-start sm:items-center gap-4">
+            <div class="flex items-start sm:items-center gap-4 min-w-0">
                 <div class="w-16 h-16 rounded-2xl bg-primary-container text-on-primary flex items-center justify-center font-headline-lg font-bold shrink-0">
                     {{ $user->initials() }}
                 </div>
-                <div class="space-y-1">
+                <div class="min-w-0 space-y-1">
                     <div class="flex flex-wrap items-center gap-2">
                         <h1 class="font-headline-lg text-primary font-bold tracking-tight">{{ $user->name }}</h1>
                         <x-admin.badge :variant="$status->badgeVariant()" :dot="true">{{ $status->label() }}</x-admin.badge>
@@ -67,7 +67,7 @@
         @endif
 
         <!-- Underlined Tab Bar -->
-        <div class="flex items-center gap-1 border-t border-border-subtle pt-3 overflow-x-auto">
+        <div class="-mx-1 flex items-center gap-1 overflow-x-auto border-t border-border-subtle px-1 pb-1 pt-3 [scrollbar-width:none]">
             @php
                 $tabs = [
                     ['key' => 'overview', 'label' => 'Overview', 'icon' => 'badge'],
@@ -96,46 +96,46 @@
     <!-- Tab 1: Overview -->
     @if ($tab === 'overview')
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div class="lg:col-span-5 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
-                <h2 class="font-headline-md text-primary font-bold border-b border-border-subtle pb-3">Identity &amp; Account Summary</h2>
+            <div class="lg:col-span-5 space-y-4 rounded-card border border-card-border bg-card p-4 shadow-card sm:p-6">
+                <h2 class="border-b border-border-subtle pb-3 font-headline-md font-bold text-primary">Identity &amp; Account Summary</h2>
 
                 <dl class="space-y-3 text-body-sm">
                     <div class="flex justify-between gap-4">
-                        <dt class="text-outline">Customer Code</dt>
-                        <dd class="font-data-mono font-bold text-primary">{{ $customer->customer_code }}</dd>
+                        <dt class="shrink-0 text-outline">Customer Code</dt>
+                        <dd class="break-words text-right font-data-mono font-bold text-primary">{{ $customer->customer_code }}</dd>
                     </div>
                     <div class="flex justify-between gap-4">
-                        <dt class="text-outline">Registration Source</dt>
-                        <dd class="font-semibold text-secondary">{{ $customer->registration_source?->label() }}</dd>
+                        <dt class="shrink-0 text-outline">Registration Source</dt>
+                        <dd class="break-words text-right font-semibold text-secondary">{{ $customer->registration_source?->label() }}</dd>
                     </div>
                     <div class="flex justify-between gap-4">
-                        <dt class="text-outline">Preferred Contact</dt>
-                        <dd class="font-semibold text-on-surface">{{ $customer->preferred_contact_method?->label() }}</dd>
+                        <dt class="shrink-0 text-outline">Preferred Contact</dt>
+                        <dd class="break-words text-right font-semibold text-on-surface">{{ $customer->preferred_contact_method?->label() }}</dd>
                     </div>
                     <div class="flex justify-between gap-4">
-                        <dt class="text-outline">Alternate Mobile</dt>
-                        <dd class="font-data-mono text-on-surface">{{ $customer->alternate_mobile_number ?? '—' }}</dd>
+                        <dt class="shrink-0 text-outline">Alternate Mobile</dt>
+                        <dd class="break-words text-right font-data-mono text-on-surface">{{ $customer->alternate_mobile_number ?? '—' }}</dd>
                     </div>
                     <div class="flex justify-between gap-4">
-                        <dt class="text-outline">Date of Birth</dt>
-                        <dd class="font-data-mono text-on-surface">{{ $customer->date_of_birth?->format('d M Y') ?? '—' }}</dd>
+                        <dt class="shrink-0 text-outline">Date of Birth</dt>
+                        <dd class="break-words text-right font-data-mono text-on-surface">{{ $customer->date_of_birth?->format('d M Y') ?? '—' }}</dd>
                     </div>
                     <div class="flex justify-between gap-4">
-                        <dt class="text-outline">Registered On</dt>
-                        <dd class="font-data-mono text-on-surface">{{ $customer->created_at?->format('d M Y, H:i') }}</dd>
+                        <dt class="shrink-0 text-outline">Registered On</dt>
+                        <dd class="break-words text-right font-data-mono text-on-surface">{{ $customer->created_at?->format('d M Y, H:i') }}</dd>
                     </div>
                     <div class="flex justify-between gap-4">
-                        <dt class="text-outline">Last Login</dt>
-                        <dd class="font-data-mono text-on-surface">{{ $user->last_login_at?->format('d M Y, H:i') ?? 'Never' }}</dd>
+                        <dt class="shrink-0 text-outline">Last Login</dt>
+                        <dd class="break-words text-right font-data-mono text-on-surface">{{ $user->last_login_at?->format('d M Y, H:i') ?? 'Never' }}</dd>
                     </div>
                 </dl>
             </div>
 
             <div class="lg:col-span-7 space-y-6">
                 <!-- Default Address Card -->
-                <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-3">
+                <div class="space-y-3 rounded-card border border-card-border bg-card p-4 shadow-card sm:p-6">
                     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
-                        <h2 class="font-headline-md text-primary font-bold">Default Delivery Address</h2>
+                        <h2 class="font-headline-md font-bold text-primary">Default Delivery Address</h2>
                         <div class="flex flex-wrap items-center gap-2">
                             <x-admin.button variant="ghost" size="xs" icon="pin_drop" wire:click="setTab('addresses')">
                                 All Addresses ({{ $addresses->count() }})
@@ -207,8 +207,8 @@
                 </div>
 
                 <!-- Future Integration Readiness -->
-                <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-3">
-                    <h2 class="font-headline-md text-primary font-bold">Linked Operations Modules</h2>
+                <div class="space-y-3 rounded-card border border-card-border bg-card p-4 shadow-card sm:p-6">
+                    <h2 class="font-headline-md font-bold text-primary">Linked Operations Modules</h2>
                     <p class="font-body-sm text-outline">
                         Phase 3 connects cleanly to future Orders, Payments, Wallet, and Support modules without duplicating customer identities.
                     </p>
@@ -233,10 +233,10 @@
 
     <!-- Tab 2: Addresses -->
     @if ($tab === 'addresses')
-        <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-subtle pb-3">
+        <div class="space-y-5 rounded-card border border-card-border bg-card p-4 shadow-card sm:p-6">
+            <div class="flex flex-col justify-between gap-3 border-b border-border-subtle pb-3 sm:flex-row sm:items-center">
                 <div>
-                    <h2 class="font-headline-md text-primary font-bold">Saved Delivery Addresses</h2>
+                    <h2 class="font-headline-md font-bold text-primary">Saved Delivery Addresses</h2>
                     <p class="font-body-sm text-outline">Only one active default address is permitted per customer. Historical orders will store snapshots.</p>
                 </div>
 
@@ -315,7 +315,7 @@
                             </div>
 
                             @can('update', $address)
-                                <div class="flex items-center gap-2 pt-2 border-t border-border-subtle/70">
+                                <div class="flex flex-wrap items-center gap-2 border-t border-border-subtle/70 pt-2">
                                     @if (! $address->is_default && $address->is_active)
                                         <x-admin.button variant="secondary" size="xs" wire:click="setDefaultAddress({{ $address->id }})">
                                             Set as Default
@@ -341,7 +341,7 @@
 
     <!-- Tab 3: Preferences & Consent -->
     @if ($tab === 'preferences')
-        <form wire:submit="savePreferences" class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-6">
+        <form wire:submit="savePreferences" class="bg-card rounded-card border border-card-border p-4 sm:p-6 shadow-card space-y-6">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-subtle pb-3">
                 <div>
                     <h2 class="font-headline-md text-primary font-bold">Communication Preferences &amp; Consent</h2>
@@ -415,7 +415,7 @@
     @if ($tab === 'notes' && auth()->user()->can('viewNotes', $customer))
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             @can('createNotes', $customer)
-                <form wire:submit="addNote" class="lg:col-span-5 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+                <form wire:submit="addNote" class="lg:col-span-5 bg-card rounded-card border border-card-border p-4 sm:p-6 shadow-card space-y-4">
                     <div class="border-b border-border-subtle pb-3">
                         <h2 class="font-headline-md text-primary font-bold">Add Internal Note</h2>
                         <p class="font-body-sm text-outline">Strictly internal — never visible to customers.</p>
@@ -443,7 +443,7 @@
                 </form>
             @endcan
 
-            <div class="{{ auth()->user()->can('createNotes', $customer) ? 'lg:col-span-7' : 'lg:col-span-12' }} bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+            <div class="{{ auth()->user()->can('createNotes', $customer) ? 'lg:col-span-7' : 'lg:col-span-12' }} bg-card rounded-card border border-card-border p-4 sm:p-6 shadow-card space-y-4">
                 <div class="flex items-center justify-between border-b border-border-subtle pb-3">
                     <h2 class="font-headline-md text-primary font-bold">Internal Notes History</h2>
                     <x-admin.badge variant="warning">Staff Only</x-admin.badge>
@@ -453,12 +453,12 @@
                     <div class="space-y-3">
                         @foreach ($notes as $note)
                             <div wire:key="cust-note-{{ $note->id }}" class="p-4 rounded-xl bg-surface-container-low/50 border border-border-subtle space-y-2">
-                                <div class="flex items-center justify-between gap-2">
-                                    <div class="flex items-center gap-2">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="flex flex-wrap items-center gap-2">
                                         <x-admin.badge variant="assigned">{{ $note->category?->label() }}</x-admin.badge>
                                         <span class="font-semibold text-body-sm text-primary">{{ $note->author?->name ?? 'Staff' }}</span>
                                     </div>
-                                    <div class="flex items-center gap-2">
+                                    <div class="flex flex-wrap items-center gap-2">
                                         <span class="font-data-mono text-xs text-outline">{{ $note->created_at?->format('d M Y, H:i') }}</span>
                                         @can('createNotes', $customer)
                                             <button type="button" wire:click="deleteNote({{ $note->id }})" class="text-outline hover:text-error cursor-pointer" title="Archive note">
@@ -485,14 +485,14 @@
     <!-- Tab 5: Activity & Linked Modules -->
     @if ($tab === 'activity')
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div class="lg:col-span-7 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+            <div class="lg:col-span-7 bg-card rounded-card border border-card-border p-4 sm:p-6 shadow-card space-y-4">
                 <h2 class="font-headline-md text-primary font-bold border-b border-border-subtle pb-3">Customer Account Activity</h2>
 
                 @if ($auditLogs->count() > 0)
                     <div class="space-y-3">
                         @foreach ($auditLogs as $entry)
                             <div wire:key="cust-audit-{{ $entry->id }}" class="p-3 rounded-lg bg-surface-container-low/50 border border-border-subtle text-body-sm space-y-1">
-                                <div class="flex items-center justify-between gap-2">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
                                     <span class="font-data-mono font-semibold text-primary">{{ $entry->action }}</span>
                                     <span class="font-data-mono text-xs text-outline">{{ $entry->created_at?->format('d M Y, H:i') }}</span>
                                 </div>
@@ -510,14 +510,14 @@
                 @endif
             </div>
 
-            <div class="lg:col-span-5 bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
+            <div class="lg:col-span-5 bg-card rounded-card border border-card-border p-4 sm:p-6 shadow-card space-y-4">
                 <h2 class="font-headline-md text-primary font-bold border-b border-border-subtle pb-3">Future Operations History</h2>
                 <p class="font-body-sm text-outline">Empty until Orders, Finance, Wallet, and Support phases are implemented:</p>
                 <div class="space-y-2.5">
                     @foreach (['Orders & Delivery Snapshots', 'Payments, Invoices & Refunds', 'Wallet, Cashback & Referrals', 'Wishlist & Support Tickets'] as $futureItem)
-                        <div class="p-3 rounded-lg bg-surface-container-low/40 border border-dashed border-outline-variant flex items-center justify-between text-body-sm">
-                            <span class="font-semibold text-primary">{{ $futureItem }}</span>
-                            <x-admin.badge variant="neutral">Phase 4+</x-admin.badge>
+                        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-outline-variant bg-surface-container-low/40 p-3 text-body-sm">
+                            <span class="min-w-0 font-semibold text-primary">{{ $futureItem }}</span>
+                            <x-admin.badge class="shrink-0" variant="neutral">Phase 4+</x-admin.badge>
                         </div>
                     @endforeach
                 </div>

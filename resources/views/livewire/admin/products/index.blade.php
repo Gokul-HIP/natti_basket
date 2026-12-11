@@ -1,8 +1,8 @@
 <div class="space-y-6">
     <!-- Page Header (matching screen(3).png, without Bulk Upload) -->
-    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
-            <nav class="flex items-center gap-1.5 text-body-sm text-outline mb-1" aria-label="Breadcrumb">
+            <nav class="mb-1 flex items-center gap-1.5 text-body-sm text-outline xl:hidden" aria-label="Breadcrumb">
                 <a href="{{ route('admin.dashboard') }}" class="hover:text-primary transition-colors">Home</a>
                 <span>/</span>
                 <span>Catalogue</span>
@@ -11,16 +11,16 @@
             </nav>
             <div class="flex flex-wrap items-center gap-2.5">
                 <h1 class="font-headline-lg text-primary">Product Catalogue</h1>
-                <span class="inline-flex items-center rounded-pill px-2.5 py-0.5 bg-badge-success-bg text-badge-success-text text-label-sm font-bold uppercase">
+                <span class="inline-flex items-center rounded-pill bg-badge-success-bg px-2.5 py-0.5 text-label-sm font-bold uppercase text-badge-success-text">
                     {{ $stats['active'] }} Live SKUs
                 </span>
             </div>
-            <p class="font-body-md text-on-surface-variant mt-0.5">
+            <p class="mt-0.5 font-body-md text-on-surface-variant">
                 Manage fresh farm produce, groceries, pricing, and storefront availability.
             </p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5">
+        <div class="flex w-full flex-wrap items-center gap-2.5 sm:w-auto [&>*]:w-full sm:[&>*]:w-auto">
             <x-admin.button variant="outline" icon="download" wire:click="exportCsv">
                 Export CSV
             </x-admin.button>
@@ -95,8 +95,8 @@
 
     <!-- Search, Filters & Quick Views -->
     <div class="bg-card rounded-card border border-card-border p-4 shadow-card space-y-3">
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-            <div class="md:col-span-4">
+        <div class="grid grid-cols-1 items-center gap-3 md:grid-cols-6 xl:grid-cols-12">
+            <div class="md:col-span-3 xl:col-span-4">
                 <x-admin.input
                     wire:model.live.debounce.400ms="search"
                     icon="search"
@@ -105,7 +105,7 @@
                 />
             </div>
 
-            <div class="md:col-span-3">
+            <div class="md:col-span-3 xl:col-span-3">
                 <x-admin.select
                     wire:model.live="categoryFilter"
                     :options="$categoryOptions"
@@ -115,7 +115,7 @@
                 />
             </div>
 
-            <div class="md:col-span-2">
+            <div class="md:col-span-2 xl:col-span-2">
                 <x-admin.select
                     wire:model.live="statusFilter"
                     :options="[
@@ -128,7 +128,7 @@
                 />
             </div>
 
-            <div class="md:col-span-2">
+            <div class="md:col-span-2 xl:col-span-2">
                 <x-admin.select
                     wire:model.live="sortBy"
                     :options="[
@@ -142,7 +142,7 @@
                 />
             </div>
 
-            <div class="md:col-span-1 flex justify-end">
+            <div class="flex justify-end md:col-span-2 xl:col-span-1">
                 <x-admin.button
                     variant="outline"
                     size="sm"
@@ -191,18 +191,18 @@
                         $unitShort = $product->unit_of_measure?->shortLabel() ?? '';
                     @endphp
                     <tr wire:key="prod-row-{{ $product->id }}" class="hover:bg-surface-container-low/40 transition-colors">
-                        <td class="py-3.5 px-3">
+                        <td class="min-w-[240px] px-3 py-3.5">
                             <div class="flex items-center gap-3">
                                 @if ($thumbUrl)
-                                    <img src="{{ $thumbUrl }}" alt="{{ $product->name }}" class="h-11 w-11 rounded-lg object-cover border border-border-subtle shrink-0" />
+                                    <img src="{{ $thumbUrl }}" alt="{{ $product->name }}" class="h-11 w-11 shrink-0 rounded-lg border border-border-subtle object-cover" />
                                 @else
-                                    <div class="h-11 w-11 rounded-lg bg-surface-subtle border border-border-subtle flex items-center justify-center text-outline shrink-0">
+                                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-subtle text-outline">
                                         <span class="material-symbols-outlined text-[20px]">spa</span>
                                     </div>
                                 @endif
                                 <div class="min-w-0">
-                                    <div class="flex items-center gap-1.5 flex-wrap">
-                                        <a href="{{ route('admin.products.show', $product) }}" class="font-semibold text-primary hover:text-secondary transition-colors">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <a href="{{ route('admin.products.show', $product) }}" class="truncate font-semibold text-primary transition-colors hover:text-secondary">
                                             {{ $product->name }}
                                         </a>
                                         @if ($product->is_featured)
@@ -255,11 +255,11 @@
                                 </x-admin.badge>
                             @endcan
                         </td>
-                        <td class="py-3.5 px-3 whitespace-nowrap">
+                        <td class="whitespace-nowrap px-3 py-3.5">
                             <div class="inline-flex items-center gap-1">
                                 <a
                                     href="{{ route('admin.products.show', $product) }}"
-                                    class="p-1.5 rounded-lg text-on-surface-variant hover:text-primary hover:bg-surface-subtle transition-colors"
+                                    class="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg p-2 text-on-surface-variant transition-colors hover:bg-surface-subtle hover:text-primary"
                                     title="View product details"
                                 >
                                     <span class="material-symbols-outlined text-[18px]">visibility</span>
@@ -267,7 +267,7 @@
                                 @can('update', $product)
                                     <a
                                         href="{{ route('admin.products.edit', $product) }}"
-                                        class="p-1.5 rounded-lg text-on-surface-variant hover:text-primary hover:bg-surface-subtle transition-colors"
+                                        class="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg p-2 text-on-surface-variant transition-colors hover:bg-surface-subtle hover:text-primary"
                                         title="Edit product"
                                     >
                                         <span class="material-symbols-outlined text-[18px]">edit</span>

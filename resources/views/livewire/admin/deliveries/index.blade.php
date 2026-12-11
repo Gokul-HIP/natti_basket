@@ -5,7 +5,7 @@
     />
 
     <x-admin.card>
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-[2fr_1fr]">
             <div>
                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Search Order Code</label>
                 <input type="text" wire:model.live.debounce.300ms="search" placeholder="NB-ORD-..." class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]" />
@@ -30,12 +30,12 @@
                 <table class="min-w-full divide-y divide-[var(--nb-border)] text-sm">
                     <thead class="bg-[var(--nb-surface-muted)] text-left text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">
                         <tr>
-                            <th class="px-4 py-3">Order</th>
-                            <th class="px-4 py-3">Area</th>
-                            <th class="px-4 py-3">Assigned Store</th>
-                            <th class="px-4 py-3">Delivery Partner</th>
-                            <th class="px-4 py-3">Delivery Status</th>
-                            <th class="px-4 py-3 text-right">Action</th>
+                            <th class="whitespace-nowrap px-4 py-3">Order</th>
+                            <th class="whitespace-nowrap px-4 py-3">Area</th>
+                            <th class="whitespace-nowrap px-4 py-3">Assigned Store</th>
+                            <th class="whitespace-nowrap px-4 py-3">Delivery Partner</th>
+                            <th class="whitespace-nowrap px-4 py-3">Delivery Status</th>
+                            <th class="whitespace-nowrap px-4 py-3 text-right">Action</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-[var(--nb-border)]">

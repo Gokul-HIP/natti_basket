@@ -53,11 +53,9 @@
                             Delivery Partners, Store Managers, Packing Staff, and other roles will see the branded maintenance page.
                         </div>
                     </div>
-                    <input
-                        type="checkbox"
+                    <x-admin.toggle
                         wire:model="maintenanceEnabled"
                         @cannot('settings.update') disabled @endcannot
-                        class="h-4 w-4"
                     />
                 </div>
 

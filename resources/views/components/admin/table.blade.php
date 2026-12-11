@@ -3,7 +3,7 @@
 ])
 
 <div {{ $attributes->merge(['class' => 'overflow-x-auto']) }}>
-    <table class="w-full text-left border-collapse">
+    <table class="min-w-[720px] w-full text-left border-collapse">
         @if ($headers !== [] || isset($head))
             <thead>
                 <tr class="bg-table-head text-table-head-text font-label-sm uppercase tracking-wider border-b border-border-subtle">
@@ -12,9 +12,9 @@
                     @else
                         @foreach ($headers as $header)
                             @if (is_array($header))
-                                <th class="py-2.5 px-3 {{ $header['class'] ?? '' }}">{{ $header['label'] }}</th>
+                                <th class="whitespace-nowrap py-2.5 px-3 {{ $header['class'] ?? '' }}">{{ $header['label'] }}</th>
                             @else
-                                <th class="py-2.5 px-3">{{ $header }}</th>
+                                <th class="whitespace-nowrap py-2.5 px-3">{{ $header }}</th>
                             @endif
                         @endforeach
                     @endisset

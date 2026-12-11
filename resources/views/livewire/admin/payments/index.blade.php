@@ -24,7 +24,7 @@
     </div>
 
     <x-admin.card>
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-[2fr_1fr]">
             <div>
                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Search Reference or Order</label>
                 <input type="text" wire:model.live.debounce.300ms="search" placeholder="NB-PAY-..., NB-ORD-..." class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]" />
@@ -49,13 +49,13 @@
                 <table class="min-w-full divide-y divide-[var(--nb-border)] text-sm">
                     <thead class="bg-[var(--nb-surface-muted)] text-left text-xs font-semibold uppercase tracking-wide text-[var(--nb-text-secondary)]">
                         <tr>
-                            <th class="px-4 py-3">Reference</th>
-                            <th class="px-4 py-3">Order & Customer</th>
-                            <th class="px-4 py-3">Method / Gateway</th>
-                            <th class="px-4 py-3">Expected</th>
-                            <th class="px-4 py-3">Captured</th>
-                            <th class="px-4 py-3">Status</th>
-                            <th class="px-4 py-3 text-right">Actions</th>
+                            <th class="whitespace-nowrap px-4 py-3">Reference</th>
+                            <th class="whitespace-nowrap px-4 py-3">Order & Customer</th>
+                            <th class="whitespace-nowrap px-4 py-3">Method / Gateway</th>
+                            <th class="whitespace-nowrap px-4 py-3">Expected</th>
+                            <th class="whitespace-nowrap px-4 py-3">Captured</th>
+                            <th class="whitespace-nowrap px-4 py-3">Status</th>
+                            <th class="whitespace-nowrap px-4 py-3 text-right">Actions</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-[var(--nb-border)]">
@@ -81,13 +81,13 @@
                                         <div class="text-xs text-[var(--nb-text-secondary)]">{{ $payment->order->customerProfile?->user?->name ?? 'Customer' }}</div>
                                     @endif
                                 </td>
-                                <td class="px-4 py-3 text-[var(--nb-text-secondary)]">
+                                <td class="min-w-[160px] whitespace-nowrap px-4 py-3 text-[var(--nb-text-secondary)]">
                                     {{ $payment->payment_method->label() }} — {{ ucfirst($payment->gateway) }}@if($payment->is_sandbox) (Sandbox)@endif
                                 </td>
                                 <td class="px-4 py-3">₹{{ number_format($payment->expected_amount_paise / 100, 2) }}</td>
                                 <td class="px-4 py-3 font-semibold text-[var(--nb-text-primary)]">₹{{ number_format($payment->captured_amount_paise / 100, 2) }}</td>
                                 <td class="px-4 py-3"><x-admin.badge :variant="$badgeVariant">{{ $payment->status->label() }}</x-admin.badge></td>
-                                <td class="px-4 py-3 text-right">
+                                <td class="min-w-[220px] px-4 py-3 align-top text-right">
                                     <div class="flex flex-wrap justify-end gap-1.5">
                                         <x-admin.button wire:click="inspectPayment({{ $payment->id }})" variant="secondary" size="sm">View Details</x-admin.button>
                                         @if ($payment->order)
@@ -110,9 +110,9 @@
     @if ($inspectedPayment !== null)
         <x-admin.card title="Payment Details: {{ $inspectedPayment->payment_reference }}" subtitle="Gateway references and immutable transaction event history">
             <div class="mb-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
-                <div><span class="text-[var(--nb-text-secondary)]">Gateway Order ID:</span> <span class="font-medium">{{ $inspectedPayment->gateway_order_id ?? 'N/A' }}</span></div>
-                <div><span class="text-[var(--nb-text-secondary)]">Gateway Payment ID:</span> <span class="font-medium">{{ $inspectedPayment->gateway_payment_id ?? 'N/A' }}</span></div>
-                <div><span class="text-[var(--nb-text-secondary)]">Failure / Notes:</span> <span class="font-medium">{{ $inspectedPayment->failure_reason ?? $inspectedPayment->reconciliation_notes ?? 'None' }}</span></div>
+                <div><span class="text-[var(--nb-text-secondary)]">Gateway Order ID:</span> <span class="break-all font-medium">{{ $inspectedPayment->gateway_order_id ?? 'N/A' }}</span></div>
+                <div><span class="text-[var(--nb-text-secondary)]">Gateway Payment ID:</span> <span class="break-all font-medium">{{ $inspectedPayment->gateway_payment_id ?? 'N/A' }}</span></div>
+                <div><span class="text-[var(--nb-text-secondary)]">Failure / Notes:</span> <span class="break-words font-medium">{{ $inspectedPayment->failure_reason ?? $inspectedPayment->reconciliation_notes ?? 'None' }}</span></div>
             </div>
             <div class="space-y-2 text-xs">
                 @foreach ($inspectedPayment->events as $event)

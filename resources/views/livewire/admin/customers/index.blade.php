@@ -142,7 +142,7 @@
                                 <div class="w-7 h-7 rounded-full bg-surface-container-low text-primary-container font-bold text-xs flex items-center justify-center shrink-0">
                                     {{ $user?->initials() ?? 'CU' }}
                                 </div>
-                                <div class="min-w-0 max-w-[155px] xl:max-w-[185px]">
+                                <div class="min-w-0 max-w-[155px] xl:max-w-[220px]">
                                     <a href="{{ route('admin.customers.show', $customer) }}" wire:navigate class="font-semibold text-primary hover:text-secondary truncate block">
                                         {{ $user?->name }}
                                     </a>
