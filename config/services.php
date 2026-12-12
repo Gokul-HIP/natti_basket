@@ -35,4 +35,12 @@ return [
         ],
     ],
 
+    /*
+    | SMS OTP / mobile recovery. Leave unset until a provider is configured and tested.
+    */
+    'sms' => [
+        'driver' => env('SMS_DRIVER'),
+        'key' => env('SMS_API_KEY'),
+    ],
+
 ];

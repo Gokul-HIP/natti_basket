@@ -75,7 +75,6 @@ use App\Livewire\Storefront\Cart as StorefrontCart;
 use App\Livewire\Storefront\Checkout as StorefrontCheckout;
 use App\Livewire\Storefront\ErrorPage as StorefrontErrorPage;
 use App\Livewire\Storefront\Home as StorefrontHome;
-use App\Livewire\Storefront\Login as StorefrontLogin;
 use App\Livewire\Storefront\NotFound as StorefrontNotFound;
 use App\Livewire\Storefront\OrderConfirmation as StorefrontOrderConfirmation;
 use App\Livewire\Storefront\Orders as StorefrontOrders;
@@ -89,7 +88,7 @@ use App\Services\SystemSettingService;
 use Illuminate\Support\Facades\Route;
 
 /*
-| Customer storefront (demo UI). Fortify /login remains staff auth.
+| Customer storefront. Shared Fortify /login uses storefront Livewire auth UI.
 | welcome.blade.php is unused but retained.
 */
 Route::livewire('/', StorefrontHome::class)->name('storefront.home');
@@ -103,7 +102,7 @@ Route::livewire('/profile', StorefrontProfile::class)->name('storefront.profile'
 Route::livewire('/orders', StorefrontOrders::class)->name('storefront.orders');
 Route::livewire('/wallet', StorefrontWallet::class)->name('storefront.wallet');
 Route::livewire('/referral', StorefrontReferral::class)->name('storefront.referral');
-Route::livewire('/storefront/login', StorefrontLogin::class)->name('storefront.login');
+Route::redirect('/storefront/login', '/login')->name('storefront.login');
 Route::livewire('/register', StorefrontRegister::class)->name('storefront.register');
 Route::livewire('/storefront/404', StorefrontNotFound::class)->name('storefront.404');
 Route::livewire('/storefront/error', StorefrontErrorPage::class)->name('storefront.error');

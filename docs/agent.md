@@ -1,221 +1,243 @@
-# NaatiBasket — Stage 2: Convert Storefront to Livewire + Blade
+# NaatiBasket — Authentication UI Restoration
 
-## Authorization
+## Objective
 
-I authorize converting all 15 imported customer storefront pages into Laravel Livewire components with Blade views.
+The unified authentication backend is implemented, but the original storefront login and registration UI has been changed and some original content or elements have been removed.
 
-The project already uses Laravel 13 and Livewire 4.
+**Correct this without changing or weakening the authentication implementation.**
 
-**Component namespace:** `App\Livewire\Storefront`
+The required outcome is:
 
-**Blade view directory:** `resources/views/storefrontend/`
+- Restore the original storefront login design.
+- Restore the original storefront registration design.
+- Preserve every original UI section and element.
+- Connect the restored forms to the existing unified authentication backend.
+- Keep the same login page for customers, employees, administrators and agronomists.
 
-This stage is limited to component and view creation. Do not implement backend business logic or integrate the storefront with existing admin functionality.
+**UI preservation has priority. Do not redesign, simplify or replace the original frontend.**
 
-## 1. Protect existing project state
+## 1. Establish the original design reference
 
-Before starting:
+The original storefront source is available at:
 
-- Check the current branch, commit SHA and Git working-tree status.
-- Preserve the existing uncommitted `docs/agent.md` modification.
-- Preserve the previously imported `resources/storefront/` and `public/storefront/` files.
-- Do not reset, stash, discard or commit existing changes.
-- Inspect whether any target component or view files already exist.
-- Never overwrite existing files without inspecting and reporting conflicts.
+`C:\xampp\htdocs\naati-basket-html-main`
 
-## 2. Create 15 Livewire components
+The pre-authentication Laravel storefront was also available at commit:
 
-Create these components under `app/Livewire/Storefront/`:
+`8b08dcb`
 
-| Component | Original page |
-|---|---|
-| Home.php | index.php |
-| Product.php | product.php |
-| Cart.php | cart.php |
-| Checkout.php | checkout.php |
-| OrderConfirmation.php | order-confirmation.php |
-| Wishlist.php | wishlist.php |
-| Address.php | address.php |
-| Profile.php | profile.php |
-| Orders.php | orders.php |
-| Wallet.php | wallet.php |
-| Referral.php | referral.php |
-| Login.php | login.php |
-| Register.php | register.php |
-| NotFound.php | 404.php |
-| ErrorPage.php | error.php |
+Before editing:
 
-Use proper Livewire 4 component conventions and namespaces.
+1. Inspect the original `login.php` and `register.php` from the supplied frontend package.
+2. Inspect their CSS, JavaScript, icons, images and referenced components.
+3. Inspect the corresponding Laravel Blade pages and layouts at the pre-authentication commit.
+4. Compare these against the current implementation at `7db3cf5`.
+5. Identify every removed, modified or simplified element.
 
-Each component must render its corresponding Blade view. Avoid putting large HTML templates inside PHP component classes.
+Do not assume the current login and registration templates are accurate design references.
 
-## 3. Create Blade views
+## 2. Restore the login UI exactly
 
-Create all page templates under:
+Restore the original storefront login page, including:
 
-`resources/views/storefrontend/pages/`
+- Original page layout and column structure.
+- Original logo and branding.
+- Original headings and descriptive text.
+- Original typography and font hierarchy.
+- Original colors and background.
+- Original spacing, padding and alignment.
+- Original input styling.
+- Original buttons and button states.
+- Original icons and illustrations.
+- Original responsive/mobile layout.
+- Original footer and navigation elements.
+- Original decorative elements and visual sections.
+- All other original content and elements.
 
-Required files:
+Restore all login UI sections that existed before authentication integration.
 
-- `home.blade.php`
-- `product.blade.php`
-- `cart.blade.php`
-- `checkout.blade.php`
-- `order-confirmation.blade.php`
-- `wishlist.blade.php`
-- `address.blade.php`
-- `profile.blade.php`
-- `orders.blade.php`
-- `wallet.blade.php`
-- `referral.blade.php`
-- `login.blade.php`
-- `register.blade.php`
-- `404.blade.php`
-- `error.blade.php`
+Do not remove an element simply because it is not required for authentication.
 
-Convert the original HTML into valid Blade syntax.
+### Authentication functionality to connect
+
+Within the restored original design, connect:
+
+- Email or mobile number + password.
+- OTP login option.
+- Forgot password by email.
+- Mobile password recovery availability message when SMS is not configured.
+- Links to customer registration.
+
+Use the original interaction patterns wherever possible.
+
+If the original page has tabs, switches, password visibility controls, or modal dialogs, preserve them.
+
+Do not replace the original page with a generic login form.
+
+## 3. Restore the registration UI exactly
+
+Restore the original storefront registration design, including all original visual sections and elements.
 
 Preserve:
-- Original visual design and styling.
-- All page sections and content.
-- Responsive behaviour.
-- Existing CSS class names and HTML structure wherever possible.
-- Existing image references and frontend assets.
-- Product and order query-string handling.
-- Referral query-string handling.
 
-Do not simplify or redesign the frontend.
+- Original page layout.
+- Branding and logo.
+- Headings and descriptive text.
+- Original typography.
+- Original colors.
+- Original input styles.
+- Original buttons.
+- Original icons and illustrations.
+- Original responsive behaviour.
+- Original footer and navigation.
+- All other original registration-page elements.
 
-## 4. Shared storefront layout
+Connect the existing registration backend to these original form fields:
 
-Create a separate storefront layout:
+| Field | Backend requirement |
+|---|---|
+| Full name | Required |
+| Mobile number | Required and unique |
+| Email address | Required and unique |
+| Password | Required |
+| Confirm password | Must match |
+| Terms and conditions | Required acceptance |
 
-`resources/views/storefrontend/layouts/app.blade.php`
+If the original design already contains these fields, retain their exact presentation.
 
-If appropriate, create:
+If a required backend field is missing from the original design, add it using the existing design language without changing the page structure unnecessarily.
 
-`resources/views/storefrontend/partials/header.blade.php`
+Do not remove existing registration content or elements to make room for backend fields.
 
-`resources/views/storefrontend/partials/footer.blade.php`
+## 4. Preserve the authentication implementation
 
-Use Blade layout sections or the appropriate Livewire layout mechanism.
+The following implementation already exists and must continue working:
 
-Ensure every storefront page uses the storefront layout consistently.
+- `/login` shared login route.
+- `/storefront/login` redirect.
+- `/register` customer registration.
+- `PasswordLoginService`.
+- `CustomerPortalService`.
+- `PostAuthenticationRedirector`.
+- Email/mobile password login.
+- Email OTP login.
+- Email password reset.
+- Terms acceptance.
+- Customer-only public registration.
+- Existing employee role assignment.
+- Existing Spatie permissions.
+- Existing account status checks.
+- Existing Fortify integration.
+- Existing session security.
 
-Do not use or modify:
-- `resources/views/layouts/admin.blade.php`
-- Existing guest/authentication layouts
-- Existing admin components
+Do not rewrite these services or introduce a second authentication implementation.
 
-## 5. Existing CSS, JavaScript and image assets
+Do not modify the role-based redirect rules.
 
-Use the already imported assets:
+Do not change database migrations or authentication schemas as part of this UI restoration unless a specific integration defect is discovered and reported first.
+
+## 5. Livewire integration
+
+Keep the restored pages as Livewire-compatible Blade views.
+
+Use existing Livewire properties, validation and action methods to connect the original form elements.
+
+Important:
+
+- Preserve the original HTML structure and CSS classes.
+- Add `wire:model` or equivalent bindings without changing the original visual presentation.
+- Connect submit buttons to existing authentication actions.
+- Preserve existing JavaScript interactions.
+- Avoid duplicate event listeners.
+- Avoid unnecessary `wire:ignore`.
+- Ensure Livewire validation errors appear within the original design.
+- Ensure loading and disabled states use the original button styling.
+- Preserve password visibility toggles.
+- Preserve all responsive behaviour.
+
+Do not rewrite the original CSS just to accommodate Livewire.
+
+## 6. CSS and JavaScript protection
+
+Inspect these directories:
 
 - `resources/storefront/css/`
 - `resources/storefront/js/`
-- `public/storefront/assets/`
+- `public/storefront/css/`
+- `public/storefront/js/`
 
-Important requirements:
+Restore any original login or registration styling and interactions that were accidentally removed or changed.
 
-- Do not rename, delete or rewrite imported asset files.
+Requirements:
+
 - Do not modify admin CSS or JavaScript.
-- Keep storefront CSS isolated from the admin.
-- Preserve JavaScript ES module imports.
-- Verify all relative image paths.
-- Do not assume files inside `resources/` are directly accessible to browsers.
-- Identify the correct asset-loading strategy for the existing Laravel setup.
+- Do not change the overall storefront design tokens.
+- Do not introduce a new generic authentication stylesheet that replaces the original styles.
+- Do not remove existing frontend JavaScript functionality.
+- Keep public assets synchronized with their source files if any changes are necessary.
 
-Do not modify Vite configuration, `resources/css/app.css` or `resources/js/app.js` without separate approval.
+If the original styles were not changed and the issue is caused by Blade markup or class removal, fix the markup rather than rewriting CSS.
 
-If a separate Vite entry or asset-copy operation is necessary, report the requirement instead of making unauthorized changes.
+## 7. Visual verification
 
-## 6. Preserve existing frontend demo behaviour
+Compare the restored login and registration pages against the original supplied frontend.
 
-The original frontend uses JavaScript modules and browser storage.
+Check desktop and mobile layouts.
 
-Preserve the existing demo behaviour for:
+Verify:
 
-- Cart
-- Wishlist
-- Checkout
-- Addresses
-- Customer profile
-- Orders
-- Wallet
-- Referral
+1. Original visual layout is restored.
+2. No original section is missing.
+3. Original typography and colors are preserved.
+4. Original input and button styling is preserved.
+5. Original icons and images are present.
+6. Original responsive behaviour is preserved.
+7. Password visibility works.
+8. Email/mobile password login works.
+9. OTP login by email works.
+10. Forgot-password email flow works.
+11. Customer registration works.
+12. Terms acceptance validation works.
+13. Validation errors do not break the layout.
+14. Loading states do not break the design.
+15. Staff and customer login still use the same page.
 
-Do not replace existing demo behaviour with new implementations.
+Do not claim exact visual restoration without comparing screenshots or the actual rendered pages.
 
-Do not move existing JavaScript interactions into Livewire actions merely to make the pages appear more integrated.
+## 8. Strict exclusions
 
-Livewire components may initially act as page-level rendering components. Add Livewire state and actions only where necessary for the existing page to render correctly without changing its demo behaviour.
+Do not:
 
-### Livewire and JavaScript compatibility
-
-Pay particular attention to Livewire DOM morphing.
-
-- Avoid having Livewire and JavaScript independently manipulate the same DOM elements.
-- Use `wire:ignore` only where necessary and document why.
-- Do not initialize page scripts repeatedly after every Livewire update.
-- Preserve event listeners and module initialization.
-- Do not introduce duplicate event handlers.
-- Avoid global JavaScript namespace pollution.
-
-## 7. Strict exclusions
-
-This authorization does not include:
-
-- Adding or modifying Laravel routes.
-- Changing the `/` welcome route.
-- Changing existing `/admin/*` or `/agronomist/*` routes.
-- Modifying Fortify authentication or login redirects.
-- Implementing customer authentication.
-- Creating controllers.
-- Creating database tables, migrations or seeders.
-- Connecting storefront pages to production database records.
-- Implementing cart persistence or order creation.
-- Implementing payment processing.
-- Implementing wallet, cashback, coupon or referral backend logic.
-- Modifying Phase 10 functionality.
-- Starting Phase 11 implementation.
-- Installing or updating dependencies.
-- Modifying admin layouts, views, styles or scripts.
-- Modifying the original supplied frontend package.
-
-**Do not add routes in this stage.** Route integration will be separately authorized after the component conversion is reviewed.
-
-## 8. Verification
-
-After conversion:
-
-1. Confirm all 15 Livewire component classes exist.
-2. Confirm all 15 corresponding Blade views exist.
-3. Confirm component namespaces and view references are correct.
-4. Confirm the shared storefront layout is valid.
-5. Run PHP syntax checks on all new component classes.
-6. Run appropriate Laravel/Livewire view validation.
-7. Verify asset references and JavaScript module paths.
-8. Inspect all Blade directives for syntax errors.
-9. Check that original page content and design have been preserved.
-10. Inspect `git diff` and `git status`.
-11. Confirm existing admin, authentication, routes, database and Vite files remain unchanged.
-12. Preserve the existing `docs/agent.md` modification.
-
-Do not claim the storefront is runnable through Laravel URLs because routes have not yet been authorized.
+- Redesign the login page.
+- Redesign the registration page.
+- Remove original content or UI elements.
+- Simplify the supplied frontend.
+- Change the authentication architecture.
+- Change staff roles or permissions.
+- Modify admin layouts.
+- Modify agronomist layouts.
+- Modify Phase 10 or Phase 11.
+- Implement cart, checkout or order backend logic.
+- Modify unrelated storefront pages.
+- Install dependencies.
+- Commit changes.
 
 ## 9. Final report
 
 Provide:
 
-- All 15 Livewire components created.
-- All 15 Blade views created.
-- Shared layouts and partials created.
-- Asset-loading approach and any outstanding requirements.
-- JavaScript/Livewire compatibility findings.
-- PHP and Blade verification results.
-- Any missing or unresolved frontend functionality.
+- Original login elements restored.
+- Original registration elements restored.
+- Elements that were previously missing or changed.
+- Files modified.
+- CSS and JavaScript changes.
+- Authentication functionality preserved.
+- Desktop visual comparison results.
+- Mobile visual comparison results.
+- Authentication test results.
+- Confirmation that existing staff/admin access still works.
 - Git status before and after.
-- Exact list of changed and created files.
-- Confirmation that existing admin, auth, database, routes and Phase 10/11 functionality were not modified.
 
-**Stop after conversion and verification. Wait for separate approval before adding routes or integrating backend functionality.**
+Preserve all unrelated uncommitted changes.
+
+**Stop after restoring and verifying the original login and registration UI.**

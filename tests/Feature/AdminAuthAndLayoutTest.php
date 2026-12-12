@@ -26,19 +26,20 @@ class AdminAuthAndLayoutTest extends TestCase
         $this->get('/admin')->assertRedirect(route('login'));
     }
 
-    public function test_public_registration_is_disabled(): void
+    public function test_public_registration_is_customer_storefront_only(): void
     {
-        $this->assertFalse(Route::has('register'));
-        $this->get('/register')->assertNotFound();
+        $this->assertTrue(Route::has('storefront.register'));
+        $this->get('/register')
+            ->assertOk()
+            ->assertSee('Create Your Account');
     }
 
     public function test_login_forgot_password_and_reset_password_views_render(): void
     {
         $this->get(route('login'))
             ->assertOk()
-            ->assertSee('Sign in to Operations')
-            ->assertSee('name="email"', false)
-            ->assertSee('name="password"', false);
+            ->assertSee('Welcome Back!')
+            ->assertSee('Mobile Number or Email Address');
 
         $this->get(route('password.request'))
             ->assertOk()

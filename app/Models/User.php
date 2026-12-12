@@ -27,6 +27,8 @@ use Spatie\Permission\Traits\HasRoles;
     'last_login_at',
     'last_login_ip',
     'password_changed_at',
+    'terms_accepted_at',
+    'terms_version',
 ])]
 #[Hidden([
     'password',
@@ -51,6 +53,7 @@ class User extends Authenticatable
             'mobile_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'password_changed_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
             'account_status' => AccountStatus::class,
         ];

@@ -43,6 +43,8 @@ class CustomerPortalService
                 'password' => Hash::make((string) $data['password']),
                 'account_status' => AccountStatus::Active,
                 'password_changed_at' => now(),
+                'terms_accepted_at' => $data['terms_accepted_at'] ?? now(),
+                'terms_version' => $data['terms_version'] ?? config('naatibasket.terms_version', '1.0'),
             ]);
 
             $user->assignRole(CustomerRole::Customer->value);
