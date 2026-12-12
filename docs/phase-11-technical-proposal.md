@@ -3,9 +3,9 @@
 **Status:** Owner decisions incorporated — awaiting explicit go-ahead before any Phase 11 implementation  
 **Date:** 2026-12-12  
 **Sources:** `docs/agent.md` Phase 11 refinement brief; owner-approved Phase 11 decisions; existing Phase 1–10 codebase inventory; `docs/phase-10-technical-proposal.md` (Phase 10 CLOSED)  
-**Revision:** Consistency refinement — confirmation-time cashback snapshots; mandatory completed+settled credit gate; precise wallet/lot/recovery accounting; expiry vs recovery distinction; referral campaign post-end reward eligibility; `cashback.multiple_credits_enabled`; FIFO spend/expiry semantics; required Coupon settings slice; cleaned technical questions.
+**Revision:** Validation pass — D43 Option A reconfirmed; storefront §20 planned-only; consistency fixes (§4 status, §9 refunds, §15 vs §20); confirmation-time cashback snapshots; mandatory completed+settled credit gate; precise wallet/lot/recovery accounting; expiry vs recovery distinction; referral campaign post-end reward eligibility; `cashback.multiple_credits_enabled`; FIFO spend/expiry semantics; required Coupon settings slice.
 
-> This document is documentation only. No migrations, application code, seeders, tests, permissions, routes, or database records were created or modified by this planning pass—only this proposal file.
+> This document is documentation only. No migrations, application code, seeders, tests, permissions, routes, database records, or frontend asset copies were created or modified by this planning pass—only this proposal file. The supplied storefront HTML package was **inspected** for planning; it has **not** been integrated.
 
 ---
 
@@ -26,7 +26,7 @@ Both databases remain unchanged. When implementation is explicitly authorized, s
 - No Cash on Delivery.
 - No GPS or live delivery tracking.
 - No Filament; keep custom Livewire/Blade admin UI.
-- Customer-facing storefront remains owned by the external frontend developer.
+- Customer-facing storefront remains owned by the external frontend developer. A static HTML/CSS/JS package was delivered for later Laravel Blade/Livewire adaptation (**§20**); that package is **customer storefront UI**, not the admin panel. Integration is **not authorized** by this documentation pass.
 - Do not reopen Phase 10 promotion/coupon/deal **math or redemption state machines** as redesign work; Phase 11 **requires** Admin Coupon policy settings that expose previously approved Phase 10 business policies as configurable knobs with the same initial defaults (§3.8, §12, §16).
 - Preserve accepted Phase 1–10 functionality.
 
@@ -228,7 +228,13 @@ These defaults lock architecture for the proposal. They are **not** implementati
 4. Both referrer and referred-customer rewards are configurable; initial defaults **₹50** referrer / **₹0** referred (**D20**, **D21**).
 5. Reward trigger: referred customer’s **first eligible** order is **completed** and payment **successfully settled** (**D27**).
 6. Post wallet credits per snapshotted amounts; create `referral_reward_events` + credit lots (`expires_at` from credit time + snapshotted days, or null if non-expiring).
-7. Successful refunds of the **qualifying** order reverse referral rewards (**D28**); immutable original credits + separate reversal ledger entries; spent shortfall → outstanding recovery (same wallet rules as cashback). **Partial vs full referral refund proportionality remains an unresolved owner decision (§17).**
+7. Successful refunds of the **qualifying** order reverse referral rewards (**D28**, **D43** — Option A):
+   - **Partial refund:** reverse proportionally to the refunded eligible merchandise amount (integer paise only).
+   - **Full refund:** reverse the entire referral reward (any remaining unreversed amount).
+   - Cumulative referral reward reversals **must never exceed** the original referral reward amount.
+   - Preserve the original referral reward ledger entry as **immutable**; record every reversal as a **separate** immutable wallet ledger entry.
+   - Repeated refund processing must be **idempotent** (no duplicate reversals).
+   - Spent shortfall on a reversal → outstanding recovery (same wallet rules as cashback).
 8. Expiry configurable independently per reward type (**D29**); FIFO processing (**D31**).
 9. Unlimited referrals initially permitted (**D30**).
 10. Anti-abuse: no self-referral; block if referrer == referee; optional same-mobile/email checks.
@@ -240,8 +246,9 @@ These defaults lock architecture for the proposal. They are **not** implementati
 - Rewards only via wallet ledger.
 - Attribution snapshots immutable after set.
 - Campaign off: no new attribution; prior attributions still reward on qualifying order.
+- Partial/full refund reversals follow **D43**; cumulative reversals capped at original reward; original credit ledger row never mutated.
 
-**Test scenarios:** attribute on create; reject self-referral; reward after campaign ended if attributed earlier; reward once on first completed+settled order; second order no extra reward; refund reversal path; expiry FIFO; unlimited referrals; separate referrer/referee expiry including null=non-expiring.
+**Test scenarios:** attribute on create; reject self-referral; reward after campaign ended if attributed earlier; reward once on first completed+settled order; second order no extra reward; proportional partial-refund reversal; multiple partials cumulative with cap; full refund clears remaining; idempotent re-process; expiry FIFO; unlimited referrals; separate referrer/referee expiry including null=non-expiring.
 
 ---
 
@@ -540,13 +547,13 @@ Keep `customer_profiles.referred_by` as the pointer (set once).
 | referred_customer_profile_id | FK | |
 | order_id | FK nullable | |
 | reward_type | string | `referrer` / `referee` |
-| amount_paise | bigint | from attribution snapshot |
+| amount_paise | bigint | from attribution snapshot (immutable original reward `R`) |
 | expires_days_snapshot | int nullable | |
 | expires_at | timestamp nullable | set at credit time |
-| wallet_ledger_entry_id | FK nullable | |
+| wallet_ledger_entry_id | FK nullable | original credit entry only |
 | wallet_credit_lot_id | FK nullable | |
-| status | string | `posted`, `reversed`, `expired`, `skipped` |
-| idempotency_key | string unique | |
+| status | string | `posted`, `partially_reversed`, `reversed`, `expired`, `skipped` — use `partially_reversed` while cumulative ledger reversals `Ra` are in `(0, R)`; set `reversed` only when `Ra = R` (**D43**). Never mutate `amount_paise` |
+| idempotency_key | string unique | credit posting key; refund reversals use separate idempotency keys per refund event |
 | timestamps | | |
 
 #### Settings storage
@@ -614,7 +621,7 @@ When spending (future storefront / later API; admin spend deferred for manual or
 **Refund reversals** (may create recovery):
 
 1. Identify the original credit lot via accrual/reward → `wallet_credit_lot_id` (or `source_ledger_entry_id`).
-2. Let `target =` reversal amount due (full or proportional for cashback; referral partial policy — §17).
+2. Let `target =` reversal amount due (cashback: full or proportional per **D13**; referral: full or proportional per **D43** / §7).
 3. `unspent = lot.remaining_paise`.
 4. `from_lot = min(target, unspent)`; `shortfall = target − from_lot` (previously consumed amount).
 5. Debit `from_lot` from balance; allocate `purpose = refund_reversal`; reduce `remaining_paise`.
@@ -681,7 +688,17 @@ At step 3: original credit ledger row remains; separate `cashback_reversal` debi
 4. **Campaign off / ended:** **no new attributions**. Existing attributions **keep** snapshotted eligibility and **still receive rewards** when first qualifying order completes with settled payment.
 5. **Reward trigger / amounts:** first eligible completed + settled order; amounts from attribution snapshots.
 6. **Posting:** ledger + reward events + lots; `expires_at` at credit time from snapshotted days.
-7. **Refund of qualifying order:** reverse rewards; spent shortfall → recovery. **Partial referral refund policy is an unresolved owner decision (§17)** — do not assume cashback-style proportionality.
+7. **Refund of qualifying order (Option A — proportional; Owner Approved D43):**
+   - Let `R` = original referral reward amount in paise (per reward type / event; immutable).
+   - Let `M0` = original eligible merchandise amount in paise for the qualifying order (the merchandise base used when the reward was granted; integer paise).
+   - Let `Mr` = **cumulative** refunded eligible merchandise amount in paise for that order after this refund settles (integer paise; never exceed `M0`).
+   - **Desired cumulative reversal** `Rc = floor((R × Mr) / M0)` when `M0 > 0` (integer-paise only; round toward zero / floor). If the refund is a **full** refund of the order (or `Mr` covers the entire eligible merchandise), set `Rc = R`.
+   - Let `Ra` = sum of referral reversal amounts already posted for this reward event (integer paise).
+   - **This refund’s reversal** `Δ = min(Rc − Ra, R − Ra)`. Cap so cumulative reversals never exceed `R` (`Ra + Δ ≤ R`).
+   - If `Δ ≤ 0`, no new reversal (idempotent / no-op).
+   - Otherwise post a **separate** immutable `referral_reversal` ledger debit of `Δ` paise; **never** mutate the original `referral_reward` credit row.
+   - Multiple partial refunds accumulate via `Mr` / `Ra`; the final reversal is always capped at remaining unreversed reward (`R − Ra`).
+   - Spent shortfall on each reversal → outstanding recovery (§5.4).
 8. **Unlimited** referrals initially (`max_referrals_per_referrer` null).
 
 ---
@@ -751,7 +768,7 @@ flowchart LR
 |---|---|
 | Customers | Extend Show tabs; add `orders()` relation |
 | Orders | Confirmation → cashback snapshot; list on 360; reorder path |
-| Payments / refunds | Settled payment + completed → cashback/referral **credit**; successful refund → reversal / recovery. **Refund-to-wallet deferred** |
+| Payments / refunds | Settled payment + completed → cashback/referral **credit**; successful refund → cashback reverse (**D13**) + referral reverse (**D43** proportional / full remaining) via shared wallet recovery rules (§5.4). **Refund-to-wallet deferred** |
 | Inventory | Unchanged; enforced at order create / reorder |
 | Coupons / deals | Via `CartPricingService`; Phase 10 math unchanged; **required** Coupon policy settings UI |
 | Settings | Cashback / Coupon / Referral pages; view vs update permissions; prospective; audited |
@@ -908,6 +925,7 @@ Each slice: migrations (approved), models, services, Livewire, permissions, feat
 | D29 | Expiry configured **separately** for referrer vs referred; **null = non-expiring** allowed as Admin choice |
 | D30 | Unlimited referrals initially |
 | D31 | Referral expiry FIFO (unspent remaining only) |
+| D43 | **Owner Approved — Option A:** Referral rewards are reversed **proportionally** based on the refunded eligible merchandise amount when a qualifying order is partially refunded. Full refunds reverse the entire referral reward. **Mandatory safeguards:** integer-paise precision only; cumulative reversals never exceed the original reward; original reward ledger entry immutable; each reversal is a separate immutable ledger entry; refund reprocessing idempotent |
 
 ### 14.4 Cart, wishlist, wallet ops, reorder
 
@@ -925,14 +943,15 @@ Each slice: migrations (approved), models, services, Livewire, permissions, feat
 
 ## 15. Explicit non-goals for Phase 11 implementation (when later approved)
 
-- Customer-facing REST APIs.
-- Replacing external storefront.
+- Customer-facing REST APIs (unless separately requested).
+- Building a **competing** customer UI that discards the supplied storefront package — when storefront work is authorized, **adapt** `naati-basket-html-main` into Laravel Blade/Livewire per **§20** (planned only; not started).
 - Redesigning Phase 10 coupon/deal/LMA math or redemption state machines (policy settings only).
 - COD, GPS, live tracking.
 - Multi-currency wallets.
 - Wallet spend on admin manual orders (deferred).
 - Refund-to-wallet destination (deferred).
 - Support ticket system (placeholder until a later phase).
+- Restyling or replacing the **admin** panel with storefront CSS/chrome.
 
 ---
 
@@ -940,30 +959,27 @@ Each slice: migrations (approved), models, services, Livewire, permissions, feat
 
 | Kind | Meaning | Examples |
 |---|---|---|
-| **Approved owner decision** | Locked product rule (§14) | Recovery blocks spend; confirmation-time cashback snapshot; campaign end still pays existing attributions |
+| **Approved owner decision** | Locked product rule (§14) | Recovery blocks spend; confirmation-time cashback snapshot; campaign end still pays existing attributions; referral partial-refund **D43** Option A |
 | **Initial configurable default** | Setting value at seed; Admin may change prospectively (§3.8.1) | `stacking_enabled=false`; `multiple_credits_enabled=true`; referrer ₹50; claim TTL 30m |
-| **Mandatory non-bypassable safeguard** | Enforced in services; no settings toggle (§3.8.2) | Completed+settled credit gate; ledger immutability; expiry does not create recovery for spent amounts |
-| **Unresolved question** | Needs owner or implementation clarification (§17) | Partial referral refund proportionality; payment status enum mapping |
+| **Mandatory non-bypassable safeguard** | Enforced in services; no settings toggle (§3.8.2) | Completed+settled credit gate; ledger immutability; expiry does not create recovery for spent amounts; referral reversal cumulative cap + integer paise (**D43**) |
+| **Unresolved question** | Needs owner or implementation clarification (§17) | Payment status enum mapping; cashback proportional refund basis confirmation |
 
 ---
 
-## 17. Unresolved technical / owner questions
+## 17. Unresolved technical questions
 
-Only genuinely open items remain. Do not treat these as approved defaults.
+Only genuinely open **implementation** items remain. There is **no** remaining unresolved owner decision on referral partial-refund treatment (resolved as **D43** / Option A). Do not treat the items below as approved product defaults.
 
-### 17.1 Unresolved owner decision
-
-1. **Partial referral refunds:** On a successful **partial** refund of the qualifying order, should referral rewards reverse in full, proportionally (like cashback), or not at all until full refund? **Owner decision required — do not invent.**
-
-### 17.2 Implementation clarifications
+### 17.1 Implementation clarifications
 
 1. **Payment “successfully settled” / order “confirmation” mapping:** which existing order/payment statuses constitute confirmation (for snapshot) vs settled+completed (for credit), and which refund statuses trigger reversal?
 2. **Cashback proportional refund basis:** confirm `refunded_merchandise_paise / original_merchandise_net_paise` vs other bases.
 3. **Cashback tie-break** when rewards are equal: priority ascending vs descending, then lower rule id?
 4. **Initial seed cashback rule:** seed a default rule (e.g. 1% / 100 bps) or start with zero rules?
 5. **Referral code pad length** for `NB-REF-` sequence.
-6. **Phase 11 attribution channels:** admin create only vs also storefront registration with optional code.
+6. **Phase 11 attribution channels:** admin create only vs also storefront registration with optional code (the delivered storefront `register.php` accepts `?ref=` in demo JS only — real attribution still needs an authorized backend path).
 7. **Coupon settings v1 editability:** which Phase 10 knobs are editable vs read-only constants (bps scale / round mode likely read-only)?
+8. **Storefront hosting model:** when authorized, Blade/Livewire inside this Laravel app vs continuing as a separate frontend talking to future APIs (Phase 11 default remains **no customer REST APIs** unless separately requested — see §20).
 
 ---
 
@@ -974,10 +990,11 @@ Only genuinely open items remain. Do not treat these as approved defaults.
 | Phases 1–9 | Complete |
 | Phase 10 | Closed |
 | Phase 10 browser checks | Pending (verification only) |
-| Phase 11 requirements / technical proposal | **This document (refined)** |
+| Phase 11 requirements / technical proposal | **This document (D43 + storefront UI plan recorded)** |
 | Phase 11 implementation | **Not authorized** |
+| Storefront HTML → Laravel integration | **Planned only (§20) — not started** |
 
-**Next action:** Owner review of this refined proposal (especially §17.1 partial referral refunds). Implementation starts only on a later explicit approval prompt. No coding, migrations, or database changes until then.
+**Next action:** Owner may review remaining §17.1 clarifications and the §20 storefront integration plan. Phase 11 backend implementation and frontend integration each require a later explicit approval prompt. No coding, migrations, asset copies, Blade conversion, or database changes until then.
 
 ---
 
@@ -985,17 +1002,157 @@ Only genuinely open items remain. Do not treat these as approved defaults.
 
 | Section | Update |
 |---|---|
-| Header / §0–§1 | Revision note; confirmation-time snapshot + required Coupon slice in scope |
-| §3.4–§3.6 | Wallet/cashback/referral workflows corrected (expiry vs recovery; campaign post-end rewards; multiple credits) |
-| §3.8 | Removed `cashback.credit_requires_completed_and_settled`; added `multiple_credits_enabled`; mandatory credit gate; null expiry = non-expiring; view/update permissions |
-| §4 | Accrual confirmation vs credit fields; `wallet_credit_lot_allocations` table |
-| **§5 (rewritten)** | Precise accounting model; FIFO spend/expiry; expiry≠recovery; numerical example; reason codes |
-| §6–§7 | Cashback confirmation→credit pipeline; referral campaign clarification; partial referral refund left open |
-| §9–§11 | Confirmation/credit/refund hooks; settings UI permissions |
-| §12 | **11.G required** (not optional) |
-| §13 | Tests for snapshot timing, multiple credits, expiry-only-unspent, coupon settings |
-| §14 | Added D40–D42; clarified D10/D11/D19/D23/D29 |
-| §16–§17 | Distinction guide; trimmed questions; owner decision on partial referral refunds called out |
-| §18–§19 | Status + this summary |
+| Header / §0 | D43 + storefront plan retained; documentation-only / not integrated |
+| §3.6 / §7 / §14 | **D43** Owner Approved Option A reconfirmed — no reopen |
+| §4 `referral_reward_events` | Status model aligned with cumulative partial reversals (`partially_reversed` / `reversed` when `Ra = R`); original `amount_paise` immutable |
+| §9 | Refund integration row cites **D13** + **D43** + §5.4 recovery |
+| §15 | Clarified non-goal: do not replace/discard supplied storefront; adapt per §20 when authorized; do not restyle admin with storefront CSS |
+| §16 | D43 listed under approved decisions / safeguards |
+| §17 | Referral partial-refund **not** unresolved; technical clarifications retained |
+| §20 | Storefront inventory + planned Blade/Livewire integration — **not implemented** |
+| §18–§19 | Status + this validation summary |
 
-**Confirmation:** Only `docs/phase-11-technical-proposal.md` was modified. No application implementation files, migrations, seeders, tests, routes, permissions, configuration, or database records were changed.
+**Confirmation:** Only `docs/phase-11-technical-proposal.md` was modified. No application implementation files, migrations, seeders, tests, routes, permissions, configuration, database records, or frontend assets were changed or copied. **Phase 11 implementation and storefront integration remain unauthorized.**
+
+---
+
+## 20. Frontend storefront UI integration (planned — not implemented)
+
+**Status:** Planning / inventory only. Files were inspected at `C:\xampp\htdocs\naati-basket-html-main`. **Nothing from that directory has been copied into this Laravel repository.**
+
+### 20.1 Classification (admin vs customer)
+
+| Question | Finding |
+|---|---|
+| Is this the admin panel? | **No.** No Operations Dashboard, staff/roles, deal/coupon admin, inventory, or delivery-ops chrome. |
+| Is this the customer storefront? | **Yes.** Home shop, product detail, basket, checkout, wishlist, wallet, referral, profile, addresses, orders, login/register. |
+| Ambiguity | Low. README states static conversion of the Naati Basket React **website**; demo storage is browser-only. Treat as the external frontend developer’s customer UI deliverable. |
+
+### 20.2 UI inventory (as found)
+
+**Pages (`.php` extension; content is static HTML — no PHP backend in the package):**
+
+| Page group | Files | Notes |
+|---|---|---|
+| Shop / marketing | `index.php`, `product.php` | Hero, categories, product grid, baskets, recipes/about sections |
+| Commerce | `cart.php`, `checkout.php`, `order-confirmation.php` | Basket, checkout, confirmation (`?id=`) |
+| Account | `profile.php`, `orders.php`, `address.php`, `wishlist.php`, `wallet.php`, `referral.php` | Account hub surfaces |
+| Auth | `login.php`, `register.php` | Password / OTP / reset UI (demo only) |
+| Errors | `404.php`, `error.php` | Standalone error shells |
+
+**CSS (`css/`):** `tokens.css`, `base.css`, `layout.css`, `components.css`, `pages.css`, plus scoped sheets `shop-pages.css`, `checkout-pages.css`, `account-pages.css`, `account-hub.css`, `auth-pages.css`. Design tokens use **oklch** CSS variables; fonts **Fraunces** + **Inter** via Google Fonts (not vendored in-folder).
+
+**JavaScript (ES modules under `js/`):**
+
+| Area | Modules |
+|---|---|
+| Chrome | `layout.js`, `home-nav.js`, `icons.js`, `ui.js`, `format.js`, `store.js`, `product-card.js`, `address-sheet.js` |
+| Domain (demo) | `cart.js`, `checkout.js`, `orders.js`, `wishlist.js`, `wallet.js`, `referral.js`, `addresses.js`, `profile.js`, `auth.js`, `validate.js` |
+| Page entrypoints | `js/pages/{home,product,cart,checkout,confirmation,address,wishlist,wallet,referral,profile,orders,login,register}.js` |
+| Demo data | `js/data/products.js`, `product-content.js`, `demo-orders.js` |
+
+**Assets:** `assets/images/*.jpg` (hero + produce), `assets/agronomist/agronomist.jpg`, empty `favicon.ico`, `robots.txt`, `README.md`.
+
+**Reusable chrome:** Header/footer injected by `js/layout.js` (except auth / 404 / error). Mobile deliver-to strip, wishlist/cart counts, category nav on home. Checkout address bottom sheet (`address-sheet.js`). Icon system via `data-icon` + `icons.js`.
+
+**Responsive behaviour:** Viewport meta on all pages; layout CSS + mobile header deliver link; cart/checkout as dedicated page bodies. Visual QA at multiple widths is required after Blade conversion (not done here).
+
+**Client storage (demo only — must not remain the source of truth after integration):**
+
+| Concern | Browser store | Key |
+|---|---|---|
+| Cart / checkout draft / profile edits | `sessionStorage` | `naati_basket_*_v1` |
+| Wishlist / addresses / orders / wallet / referral | `localStorage` | `naati_basket_*_v1` |
+
+### 20.3 Laravel integration approach (when later authorized)
+
+**Preserve design:** Prefer shipping the supplied `css/` and `assets/` largely as-is (scoped under e.g. `public/storefront/` or Vite `resources/css/storefront/`) rather than restyling to match admin Tailwind tokens. Do **not** merge storefront tokens into the admin shell globally.
+
+**Blade / layouts / components (suggested):**
+
+| Storefront concern | Laravel shape |
+|---|---|
+| Shared `<head>` (tokens, fonts, favicon) | `resources/views/layouts/storefront.blade.php` |
+| Header / footer markup currently built in `layout.js` | Blade partials / components (`x-storefront.header`, `x-storefront.footer`) — prefer server-rendered chrome over JS HTML injection once Livewire owns state |
+| Product card, category card, buttons | Blade components mirroring `components.css` class names |
+| Auth shells | Layout variant without shop header nav |
+| Error pages | Blade views for 404 / generic error using supplied markup |
+
+**Livewire (suggested) for interactive commerce/account:**
+
+| UI page | Likely Livewire (or hybrid) | Why |
+|---|---|---|
+| Home product grid / filters | Livewire or Blade + small Alpine | Catalogue from DB; filters |
+| Product detail | Livewire | Packs, qty, add-to-cart, related |
+| Cart | Livewire | Lines, LMA, gifts, summary — server cart |
+| Checkout / address sheet | Livewire | Address pick, delivery instructions, place order |
+| Wishlist / addresses / profile | Livewire | Persisted customer data |
+| Orders list/detail / reorder | Livewire | Real orders + Phase 11 reorder |
+| Wallet / referral | Livewire | Real ledger / codes (Phase 11) |
+| Login / register | Fortify / Livewire auth views | Real accounts; replace demo OTP |
+
+**Assets / CSS:** Copy or Vite-import storefront CSS as a **separate** entry (e.g. `storefront.css`) so admin `app.css` / Material Symbols chrome do not collide. Keep Google Fonts or self-host Fraunces/Inter under license review. Map image paths to `public/` or media library URLs.
+
+**JavaScript:** Treat demo `js/data/*` and browser storage as **throwaway**. Prefer Livewire + Alpine for UI state. Reuse only presentational helpers (icons, format) if they do not fight Livewire morphing. ES module page scripts must not remain the authority for cart/orders/wallet.
+
+**AuthZ:** Customer sessions via existing Fortify/customer auth; never reuse admin permission gates. Enforce customer ownership on cart, wishlist, addresses, orders, wallet views.
+
+### 20.4 Data and functionality mapping
+
+| Storefront page | Existing / planned Laravel anchors | Already available? | Gaps / additional development |
+|---|---|---|---|
+| Home / categories / products | `Product`, `Category`, catalogue admin, images | Catalogue **yes** (admin) | Storefront-facing product queries, publish rules, search; replace demo `products.js` |
+| Product detail (recipes, nutrition, agronomist) | Products, recipes, agronomist, verification | Partially | Public product DTO; recipe linkage; agronomist display rules |
+| Cart / LMA / deals / coupons | Phase 10 `CartPricingService`, deals, coupons, LMA; Phase 11 persisted cart (§3.2) | Pricing services **yes**; **persisted customer cart tables planned, not built** | Cart persistence, storefront add/update/remove, gift rules if in UI |
+| Checkout / payment | `OrderService`, payments, delivery slots/areas | Admin manual order **yes** | Customer checkout path, gateway session, payment status mapping (§17.1) |
+| Order confirmation / orders / reorder | Orders domain; Phase 11 reorder (§3.7 / §8) | Orders **yes**; reorder **planned** | Customer order list/detail; tracking UI is demo — no GPS (out of scope) |
+| Wishlist | Phase 11 wishlist (§3.3) | **Planned** | Tables/services/UI |
+| Addresses | `CustomerAddressService` | **Yes** (admin) | Customer self-service CRUD + checkout picker |
+| Profile / preferences | Customer profile / preferences | Partially (admin) | Customer self-service profile |
+| Wallet | Phase 11 wallet ledger (§3.4) | **Planned** | Full wallet UI wired to ledger; demo balance discard |
+| Referral | Phase 11 referrals (§3.6); `referred_by` unused today | **Planned** | Codes, share, history, `?ref=` on register (**D24–D27**, **D43**) |
+| Login / register | Fortify / customer users | Auth stack exists | OTP/SMS if required; wire `?ref=` attribution |
+| Stock | Inventory | Backend **yes** | Storefront availability (demo always-in-stock) |
+
+**Do not invent schemas here** beyond requirements already in this proposal (cart, wishlist, wallet, referral, cashback). Any extra fields implied only by demo UI (e.g. weekly basket subscriptions, gift thresholds) must be listed as **new product questions** before migrations.
+
+**UI-implied extras to confirm with owner (not approved schemas):**
+
+- Weekly vegetable basket / subscription SKUs on home.
+- Cart “free gift” thresholds.
+- In-page order tracking map/timeline (conflicts with “no GPS / live tracking” unless reduced to status timeline only).
+
+### 20.5 Integration risks
+
+| Risk | Detail |
+|---|---|
+| CSS conflicts | Storefront oklch tokens + Fraunces/Inter vs admin Material/Tailwind/`--nb-*` variables — isolate stylesheets and body classes |
+| JS vs Livewire | Demo ES modules mutate DOM and storage; Livewire morph can fight them — retire storage-backed modules early |
+| Asset paths | Relative `css/`, `js/`, `assets/` break under Laravel URL roots — use Vite/`asset()` |
+| Auth | Demo login must not ship; session fixation / OTP theatre |
+| Authorization | Customer IDOR if order/wallet/referral pages omit ownership checks |
+| Responsive regression | Header/nav/checkout sheet need 390px + desktop QA after conversion |
+| Phase 10 regression | Storefront must call `CartPricingService` / promotion rules — do not reimplement coupon/deal math in JS |
+| Scope creep | Admin panel must not be restyled by storefront CSS |
+
+### 20.6 Proposed implementation sequence (authorization-gated)
+
+Each stage requires explicit go-ahead. Dependencies are noted.
+
+1. **Asset & layout shell** — Import CSS/assets; Blade `layouts/storefront`; static home chrome without Livewire commerce. *Independent of Phase 11 tables.*
+2. **Catalogue browse** — Home + product detail from DB; read-only. *Depends on existing catalogue.*
+3. **Auth + profile + addresses** — Real Fortify/customer session; address book. *Depends on customer domain.*
+4. **Persisted cart + wishlist** — Replace browser storage; LMA/deal/coupon pricing via existing services. *Depends on Phase 11 cart/wishlist authorization + schema.*
+5. **Checkout + payment + confirmation** — Server order create; gateway; no COD. *Depends on payment mapping (§17.1) + order services.*
+6. **Orders + reorder** — List/detail; reorder into cart. *Depends on Phase 11 reorder.*
+7. **Wallet + referral + cashback surfaces** — Ledger-backed UI; registration `?ref=`. *Depends on Phase 11 wallet/referral/cashback authorization + **D43** reversals on refunds.*
+8. **Hardening** — Remove demo JS/data; permission/IDOR tests; visual regression 1440/390; ensure admin suite unaffected.
+
+**Separation of concerns:** (A) UI conversion to Blade/CSS, (B) data integration to Laravel services, (C) additional backend (Phase 11 modules) — do not conflate A with C.
+
+### 20.7 Explicit non-claims
+
+- No files from `naati-basket-html-main` were copied into `natti_basket`.
+- No Blade/Livewire storefront routes were created.
+- Phase 11 implementation remains unauthorized.
+- Frontend integration remains unauthorized until a separate owner prompt.
