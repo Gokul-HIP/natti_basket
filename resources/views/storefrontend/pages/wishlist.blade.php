@@ -1,6 +1,137 @@
-{{-- Single root required by Livewire. wire:ignore: demo ES modules own header/main/footer. --}}
-<div wire:ignore>
+{{-- Livewire owns wishlist list state; page JS only mounts chrome / cart helpers. --}}
+<div>
     @include('storefrontend.partials.header')
-    <main id="main"></main>
+    @include('storefrontend.partials.catalogue-bootstrap')
+
+    <main id="main" data-testid="wishlist-main">
+        <div class="wrap page-pad">
+            <nav class="crumbs" aria-label="Breadcrumb">
+                <a href="{{ route('storefront.home') }}">Home</a>
+                <span data-icon="chevron-right" data-icon-class="icon-3"></span>
+                <a href="{{ route('storefront.profile') }}">My Account</a>
+                <span data-icon="chevron-right" data-icon-class="icon-3"></span>
+                <span>Wishlist</span>
+            </nav>
+
+            <div class="page-head">
+                <div>
+                    <div class="title-row">
+                        <h1 class="display-title">My Wishlist</h1>
+                        <span class="count-chip" data-testid="wishlist-saved-count">
+                            <span data-icon="heart" data-icon-class="icon-sm icon-fill count-chip__heart"></span>
+                            {{ $wishlistCount }} Saved {{ $wishlistCount === 1 ? 'Item' : 'Items' }}
+                        </span>
+                    </div>
+                    <p class="lede">Your favourite farm-fresh picks, all in one place.</p>
+                </div>
+            </div>
+
+            @if ($wishlistCount === 0)
+                <div class="empty empty--wishlist" data-testid="wishlist-empty">
+                    <span class="empty-icon"><span data-icon="heart" data-icon-class="icon-5"></span></span>
+                    <h2>Your wishlist is waiting!</h2>
+                    <p>Save your favourite farm-fresh products here and find them whenever you need them.</p>
+                    <a class="btn btn-primary" href="{{ route('storefront.home') }}#products">Explore Products</a>
+                </div>
+            @else
+                <div class="tool-row">
+                    <div role="group" aria-label="Availability filter" class="filter-pills">
+                        @foreach ([
+                            'all' => 'All Products',
+                            'in_stock' => 'In Stock',
+                            'out_of_stock' => 'Out of Stock',
+                        ] as $id => $label)
+                            <button
+                                type="button"
+                                wire:click="$set('filter', '{{ $id }}')"
+                                aria-pressed="{{ $filter === $id ? 'true' : 'false' }}"
+                            >{{ $label }}</button>
+                        @endforeach
+                    </div>
+                    <label class="sort-label">
+                        <span>Sort by:</span>
+                        <select aria-label="Sort wishlist" wire:model.live="sort">
+                            <option value="recent">Recently Added</option>
+                            <option value="price_asc">Price – Low to High</option>
+                            <option value="price_desc">Price – High to Low</option>
+                            <option value="name">Name</option>
+                        </select>
+                    </label>
+                </div>
+
+                @if ($wishlistItems === [])
+                    <p class="muted center filter-empty">No saved products match this filter.</p>
+                @else
+                    <div class="product-grid" id="product-grid" data-testid="wishlist-product-grid">
+                        @foreach ($wishlistItems as $item)
+                            @php
+                                $slug = (string) ($item['slug'] ?? $item['id'] ?? '');
+                                $name = (string) ($item['name'] ?? '');
+                                $href = route('storefront.product', ['id' => $slug]);
+                                $unitSuffix = (string) ($item['unit'] ?? 'kg');
+                                $sizesLabel = $item['availableSizesLabel']
+                                    ?? (isset($item['availableSizes']) && is_array($item['availableSizes']) && $item['availableSizes'] !== []
+                                        ? 'Available: '.implode(', ', $item['availableSizes'])
+                                        : null);
+                            @endphp
+                            <article
+                                class="product-card"
+                                data-testid="wishlist-product-{{ $slug }}"
+                                wire:key="wishlist-{{ $slug }}"
+                            >
+                                <div class="product-card__media">
+                                    <a href="{{ $href }}">
+                                        <img
+                                            src="{{ $item['img'] }}"
+                                            alt="{{ $name }}"
+                                            loading="lazy"
+                                            width="640"
+                                            height="480"
+                                        >
+                                    </a>
+                                    <span class="product-card__tag">{{ $item['tag'] ?? 'Farm Fresh' }}</span>
+                                    <button
+                                        type="button"
+                                        class="product-card__wish is-saved"
+                                        aria-label="Remove from wishlist"
+                                        aria-pressed="true"
+                                        wire:click="remove('{{ $slug }}')"
+                                        wire:loading.attr="disabled"
+                                        data-testid="wishlist-remove-{{ $slug }}"
+                                    >
+                                        <span data-icon="heart" data-icon-class="icon-4 icon-fill"></span>
+                                    </button>
+                                </div>
+                                <p class="product-card__stock-line">
+                                    <span class="product-card__dot"></span> In Stock
+                                </p>
+                                <h3><a href="{{ $href }}">{{ $name }}</a></h3>
+                                <p class="product-card__meta">{{ $item['meta'] ?? '' }}</p>
+                                @if (filled($sizesLabel))
+                                    <p class="product-card__sizes">{{ $sizesLabel }}</p>
+                                @endif
+                                <div class="product-card__row">
+                                    <div>
+                                        <b>₹{{ $item['price'] }}</b>
+                                        <span class="product-card__unit">/{{ $unitSuffix }}</span>
+                                        @if (! empty($item['mrp']))
+                                            <p class="product-card__mrp">₹{{ $item['mrp'] }}</p>
+                                        @endif
+                                    </div>
+                                    <button
+                                        type="button"
+                                        class="product-card__add"
+                                        data-add="{{ $name }}"
+                                        data-delta="1"
+                                    >Add</button>
+                                </div>
+                            </article>
+                        @endforeach
+                    </div>
+                @endif
+            @endif
+        </div>
+    </main>
+
     @include('storefrontend.partials.footer')
 </div>

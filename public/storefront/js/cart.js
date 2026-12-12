@@ -8,7 +8,7 @@
  */
 
 import { KEYS, notifyStore, readJson, writeJson } from "./store.js";
-import { packsFor, products } from "./data/products.js";
+import { packsFor, productsFromCatalogue } from "./data/products.js";
 
 export const MIN_ORDER = 200;
 export const FARM_DISCOUNT = 15;
@@ -79,8 +79,16 @@ export function cartCount() {
 
 /** Same rule as the React shop store: add a delta, and never go below zero. */
 export function addToCart(key, delta = 1) {
+  if (!key) {
+    return;
+  }
   const cart = readCart();
-  cart[key] = Math.max(0, (cart[key] ?? 0) + delta);
+  const next = Math.max(0, (cart[key] ?? 0) + Number(delta || 0));
+  if (next <= 0) {
+    delete cart[key];
+  } else {
+    cart[key] = next;
+  }
   saveCart(cart);
 }
 
@@ -103,15 +111,19 @@ export function clearCart() {
 
 export function resolveLine(key, qty) {
   if (key.startsWith(GIFT_PREFIX)) return null;
-  for (const product of products) {
+  const catalogue = productsFromCatalogue();
+  for (const product of catalogue) {
     const packs = packsFor(product);
     if (key === product.name) {
-      const pack = packs.find((item) => item.price === product.price);
+      const pack =
+        packs.find((item) => item.isDefault || item.id === product.defaultPackId) ||
+        packs.find((item) => item.price === product.price) ||
+        packs[0];
       return {
         key,
         qty,
         name: product.name,
-        pack: pack?.label ?? `1 ${product.unit}`,
+        pack: pack?.label ?? product.unitLabel ?? `1 ${product.unit}`,
         unitPrice: product.price,
         product,
       };
@@ -142,7 +154,9 @@ export function isProductInCart(cart, productName) {
 }
 
 export function lastMinuteProducts(cart, limit = 8) {
-  return products.filter((product) => !isProductInCart(cart, product.name)).slice(0, limit);
+  return productsFromCatalogue()
+    .filter((product) => !isProductInCart(cart, product.name))
+    .slice(0, limit);
 }
 
 export function summarize(lines) {

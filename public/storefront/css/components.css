@@ -446,10 +446,17 @@
 
 .product-card__meta,
 .product-card__unit,
-.product-card__mrp {
+.product-card__mrp,
+.product-card__sizes {
   color: var(--muted-foreground);
   font-size: 0.75rem;
   line-height: 1rem;
+}
+
+.product-card__sizes {
+  margin-top: 0.25rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .product-card__mrp {

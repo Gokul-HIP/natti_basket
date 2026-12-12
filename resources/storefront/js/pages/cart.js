@@ -151,9 +151,23 @@ function init() {
     const suggest = event.target.closest("[data-suggest]");
     const blocked = event.target.closest("a.is-disabled");
     if (blocked) event.preventDefault();
-    if (delta) addToCart(delta.dataset.key, Number(delta.dataset.delta));
-    if (remove) removeFromCart(remove.dataset.remove);
-    if (claim) setQty(GIFT_PREFIX + claim.dataset.claim, 1);
+    if (delta) {
+      if (delta.disabled) {
+        return;
+      }
+      event.preventDefault();
+      addToCart(delta.dataset.key, Number(delta.dataset.delta));
+      return;
+    }
+    if (remove) {
+      event.preventDefault();
+      removeFromCart(remove.dataset.remove);
+      return;
+    }
+    if (claim) {
+      setQty(GIFT_PREFIX + claim.dataset.claim, 1);
+      return;
+    }
     if (suggest) addToCart(suggest.dataset.suggest, 1);
   });
   subscribeStore(render);

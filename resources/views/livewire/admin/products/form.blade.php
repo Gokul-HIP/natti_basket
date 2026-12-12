@@ -13,7 +13,7 @@
             </nav>
             <h1 class="font-headline-lg text-primary">{{ $productId ? 'Edit Product' : 'Add New Product' }}</h1>
             <p class="font-body-md text-on-surface-variant mt-0.5">
-                Configure bilingual produce details, multiple product images, pricing, and pack units.
+                Configure bilingual produce details, images, package selling options, and shelf life.
             </p>
         </div>
 
@@ -71,6 +71,15 @@
                         <p class="text-body-sm text-danger">{{ $message }}</p>
                     @enderror
                 </div>
+
+                <x-admin.input
+                    label="Shelf Life"
+                    name="shelf_life"
+                    wire:model="shelf_life"
+                    placeholder="e.g. 3–5 days"
+                    data-testid="product-shelf-life"
+                />
+                <p class="text-body-sm text-outline -mt-2">Shown on the storefront product details. Examples: 3–5 days, 5–7 days, 2 weeks, 30 days.</p>
             </div>
 
             <!-- Multiple Product Images with Live Preview & Primary Selection -->
@@ -204,49 +213,103 @@
                 @endif
             </div>
 
-            <!-- Pricing & Pack Unit -->
-            <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
-                <h2 class="font-title-md text-primary border-b border-border-subtle pb-3">Pricing & Unit</h2>
-
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <x-admin.input
-                        label="Selling Price (₹)"
-                        name="selling_price_rupees"
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        wire:model="selling_price_rupees"
-                        placeholder="e.g. 38.00"
-                        required
-                    />
-                    <x-admin.input
-                        label="Actual Price / MRP (₹)"
-                        name="actual_price_rupees"
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        wire:model="actual_price_rupees"
-                        placeholder="e.g. 45.00"
-                        required
-                    />
-                    <x-admin.input
-                        label="Pack Quantity"
-                        name="unit_quantity"
-                        type="number"
-                        step="0.001"
-                        min="0.001"
-                        wire:model="unit_quantity"
-                        placeholder="e.g. 1 or 250"
-                        required
-                    />
-                    <x-admin.select
-                        label="Unit of Measure"
-                        name="unit_of_measure"
-                        wire:model="unit_of_measure"
-                        :options="$unitOptions"
-                        required
-                    />
+            <!-- Package Sizes / Selling Options (single pricing source) -->
+            <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4" data-testid="product-packages-section">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
+                    <div>
+                        <h2 class="font-title-md text-primary">Package Sizes / Selling Options</h2>
+                        <p class="text-body-sm text-outline">Configure every selling pack here. The default package sets the home-page listing price and unit.</p>
+                    </div>
+                    <x-admin.button type="button" variant="secondary" size="sm" icon="add" wire:click="addPackage">
+                        Add Package
+                    </x-admin.button>
                 </div>
+
+                @error('packages') <p class="text-xs text-danger" data-testid="packages-error">{{ $message }}</p> @enderror
+
+                @if ($packages === [])
+                    <p class="text-body-sm text-outline" data-testid="packages-empty-prompt">Add at least one package option before saving. Legacy catalogue prices stay until packages are configured.</p>
+                @else
+                    <div class="space-y-3">
+                        @foreach ($packages as $index => $package)
+                            <div class="rounded-xl border border-border-subtle bg-surface-subtle/40 p-4 space-y-3" data-testid="product-package-row-{{ $index }}">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <p class="text-body-sm font-semibold text-primary">Package {{ $index + 1 }}</p>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        @if ($index > 0)
+                                            <x-admin.button type="button" variant="secondary" size="sm" icon="arrow_upward" wire:click="movePackageUp({{ $index }})" title="Move up" />
+                                        @endif
+                                        @if ($index < count($packages) - 1)
+                                            <x-admin.button type="button" variant="secondary" size="sm" icon="arrow_downward" wire:click="movePackageDown({{ $index }})" title="Move down" />
+                                        @endif
+                                        <label class="inline-flex items-center gap-2 text-body-sm text-on-surface">
+                                            <input
+                                                type="radio"
+                                                name="default_package"
+                                                class="h-4 w-4 border-border-strong text-secondary"
+                                                wire:click="setDefaultPackage({{ $index }})"
+                                                @checked($package['is_default'])
+                                            />
+                                            Default
+                                        </label>
+                                        <x-admin.button type="button" variant="outline" size="sm" icon="delete" wire:click="removePackage({{ $index }})" title="Remove package" />
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                    <div>
+                                        <label class="mb-1 block text-body-sm font-semibold text-on-surface">Quantity</label>
+                                        <input
+                                            type="number"
+                                            step="0.001"
+                                            min="0.001"
+                                            wire:model="packages.{{ $index }}.quantity"
+                                            class="w-full rounded-lg border border-border-strong bg-card px-3 py-2 text-body-md"
+                                            data-testid="package-quantity-{{ $index }}"
+                                        />
+                                        @error("packages.{$index}.quantity") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div data-testid="package-unit-wrap-{{ $index }}">
+                                        <x-admin.select
+                                            label="Unit"
+                                            wire:model="packages.{{ $index }}.unit_of_measure"
+                                            :options="$unitOptions"
+                                            data-testid="package-unit-{{ $index }}"
+                                            :error="$errors->first('packages.'.$index.'.unit_of_measure')"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label class="mb-1 block text-body-sm font-semibold text-on-surface">Selling Price (₹)</label>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            wire:model="packages.{{ $index }}.selling_price_rupees"
+                                            class="w-full rounded-lg border border-border-strong bg-card px-3 py-2 text-body-md"
+                                            data-testid="package-selling-{{ $index }}"
+                                        />
+                                        @error("packages.{$index}.selling_price_paise") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                        @error("packages.{$index}.selling_price_rupees") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <label class="mb-1 block text-body-sm font-semibold text-on-surface">MRP / Compare (₹)</label>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            wire:model="packages.{{ $index }}.actual_price_rupees"
+                                            class="w-full rounded-lg border border-border-strong bg-card px-3 py-2 text-body-md"
+                                            data-testid="package-mrp-{{ $index }}"
+                                        />
+                                        @error("packages.{$index}.actual_price_paise") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                        @error("packages.{$index}.actual_price_rupees") <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                    </div>
+                                </div>
+                                @error("packages.{$index}.id") <p class="text-xs text-danger">{{ $message }}</p> @enderror
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
             </div>
 
             @can('products.manage-highlights')

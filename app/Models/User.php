@@ -100,6 +100,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Customer wishlist entries.
+     */
+    public function wishlists(): HasMany
+    {
+        return $this->hasMany(Wishlist::class);
+    }
+
+    /**
      * Scope users who belong to operational staff (have a staff profile or any staff role).
      */
     public function scopeOperationalStaff(Builder $query): Builder

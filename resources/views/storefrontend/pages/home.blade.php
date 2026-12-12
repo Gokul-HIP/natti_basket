@@ -1,6 +1,7 @@
-{{-- wire:ignore: home.js fills icons, product-grid, header/footer; avoid Livewire morph conflicts. --}}
-<div wire:ignore>
+{{-- Catalogue data is Livewire/Eloquent; home.js paints cards and owns cart/wishlist demo hooks. --}}
+<div>
   @include('storefrontend.partials.header')
+  @include('storefrontend.partials.catalogue-bootstrap')
 
   <section id="home" class="hero scroll-target">
     <div class="wrap hero__grid">
@@ -36,37 +37,21 @@
           </div>
           <p class="section-lede">Explore our daily selection of native Indian varieties, crisp leafy greens, and curated family baskets.</p>
         </div>
-        <div class="category-grid">
-          <a class="category-card" href="#products">
-            <img src="{{ asset('storefront/assets/images/hero-basket.jpg') }}" alt="All Vegetables" loading="lazy" width="512" height="512">
-            <h3>All Vegetables</h3>
-            <p>45+ varieties</p>
-          </a>
-          <a class="category-card" href="#products">
-            <img src="{{ asset('storefront/assets/images/spinach.jpg') }}" alt="Leafy Greens" loading="lazy" width="512" height="512">
-            <h3>Leafy Greens</h3>
-            <p>Picked at dawn</p>
-          </a>
-          <a class="category-card" href="#products">
-            <img src="{{ asset('storefront/assets/images/carrot.jpg') }}" alt="Root Vegetables" loading="lazy" width="512" height="512">
-            <h3>Root Vegetables</h3>
-            <p>Farm-cured</p>
-          </a>
-          <a class="category-card" href="#products">
-            <img src="{{ asset('storefront/assets/images/greens-beans.jpg') }}" alt="Seasonal Vegetables" loading="lazy" width="512" height="512">
-            <h3>Seasonal Vegetables</h3>
-            <p>Peak flavour</p>
-          </a>
-          <a class="category-card" href="#products">
-            <img src="{{ asset('storefront/assets/images/onion.jpg') }}" alt="Organic / Naati" loading="lazy" width="512" height="512">
-            <h3>Organic / Naati</h3>
-            <p>Desi heirloom</p>
-          </a>
-          <a class="category-card" href="#products">
-            <img src="{{ asset('storefront/assets/images/tomato.jpg') }}" alt="Vegetable Baskets" loading="lazy" width="512" height="512">
-            <h3>Vegetable Baskets</h3>
-            <p>Save up to 15%</p>
-          </a>
+        <div class="category-grid" data-testid="catalogue-categories">
+          @forelse ($catalogueCategories as $category)
+            <button
+              type="button"
+              class="category-card"
+              wire:click="setFilter('category:{{ $category['slug'] }}')"
+              data-testid="category-card-{{ $category['slug'] }}"
+            >
+              <img src="{{ $category['img'] }}" alt="{{ $category['name'] }}" loading="lazy" width="512" height="512">
+              <h3>{{ $category['name'] }}</h3>
+              <p>{{ $category['count'] }} {{ $category['count'] === 1 ? 'variety' : 'varieties' }}</p>
+            </button>
+          @empty
+            <p class="muted" data-testid="catalogue-categories-empty">Categories will appear here once the catalogue is published.</p>
+          @endforelse
         </div>
       </section>
 
@@ -77,13 +62,42 @@
             <h2 id="product-heading" class="section-title">Popular Products</h2>
           </div>
           <div class="product-tools" role="group" aria-label="Product filters">
-            <button type="button" data-filter="all" aria-pressed="true">All</button>
-            <button type="button" data-filter="naati" aria-pressed="false">Naati Specials</button>
-            <button type="button" data-filter="under50" aria-pressed="false">Under ₹50</button>
-            <button type="button" data-filter="leafy" aria-pressed="false">Leafy</button>
+            <button type="button" wire:click="setFilter('all')" data-filter="all" aria-pressed="{{ $filter === 'all' && $category === '' ? 'true' : 'false' }}">All</button>
+            <button type="button" wire:click="setFilter('naati')" data-filter="naati" aria-pressed="{{ $filter === 'naati' ? 'true' : 'false' }}">Naati Specials</button>
+            <button type="button" wire:click="setFilter('under50')" data-filter="under50" aria-pressed="{{ $filter === 'under50' ? 'true' : 'false' }}">Under ₹50</button>
+            <button type="button" wire:click="setFilter('leafy')" data-filter="leafy" aria-pressed="{{ $filter === 'leafy' ? 'true' : 'false' }}">Leafy</button>
+            <label class="product-tools__search">
+              <span class="sr-only">Search products</span>
+              <input type="search" wire:model.live.debounce.300ms="search" placeholder="Search produce…" value="{{ $search }}" data-testid="catalogue-search">
+            </label>
+            <label class="product-tools__sort">
+              <span class="sr-only">Sort products</span>
+              <select wire:model.live="sort" data-testid="catalogue-sort">
+                <option value="featured">Featured</option>
+                <option value="name_asc">Name A–Z</option>
+                <option value="name_desc">Name Z–A</option>
+                <option value="price_asc">Price low–high</option>
+                <option value="price_desc">Price high–low</option>
+              </select>
+            </label>
           </div>
         </div>
-        <div id="product-grid" class="product-grid" wire:ignore></div>
+        <div id="product-grid" class="product-grid" wire:ignore data-testid="catalogue-product-grid"></div>
+        <p class="muted catalogue-empty" data-testid="catalogue-empty" @if ($catalogueMeta['count'] > 0) hidden @endif>
+          No published products match this filter yet.
+        </p>
+        {{-- Server-rendered mirror for tests and no-JS readers; visually hidden when JS paints the grid. --}}
+        <ul class="sr-only" data-testid="catalogue-product-list">
+          @foreach ($catalogueProducts as $product)
+            <li data-testid="catalogue-product-{{ $product['slug'] }}">
+              <a href="{{ route('storefront.product', ['id' => $product['slug']]) }}">{{ $product['name'] }}</a>
+              <span data-price-paise="{{ $product['selling_price_paise'] }}">₹{{ $product['price'] }}</span>
+              @if (! empty($product['availableSizesLabel']))
+                <span data-testid="catalogue-product-sizes-{{ $product['slug'] }}">{{ $product['availableSizesLabel'] }}</span>
+              @endif
+            </li>
+          @endforeach
+        </ul>
       </section>
 
       <section id="seasonal" class="seasonal scroll-target">

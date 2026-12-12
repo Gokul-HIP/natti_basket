@@ -239,6 +239,8 @@
 
 .product-tools {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.25rem;
   border-radius: 9999px;
   background: var(--secondary);
@@ -255,6 +257,27 @@
 .product-tools button[aria-pressed="true"] {
   background: var(--primary);
   color: var(--primary-foreground);
+}
+
+.product-tools__search,
+.product-tools__sort {
+  display: inline-flex;
+  align-items: center;
+}
+
+.product-tools__search input,
+.product-tools__sort select {
+  min-width: 9rem;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--card);
+  padding: 0.3rem 0.75rem;
+  color: var(--foreground);
+  font: inherit;
+}
+
+.catalogue-empty {
+  margin-top: 1rem;
 }
 
 .product-grid {

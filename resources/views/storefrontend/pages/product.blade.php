@@ -1,6 +1,7 @@
-{{-- Single root required by Livewire. wire:ignore: demo ES modules own header/main/footer. --}}
-<div wire:ignore>
+{{-- Product detail: server resolves publishable product; JS paints the shop layout. --}}
+<div>
     @include('storefrontend.partials.header')
-    <main id="main"></main>
+    @include('storefrontend.partials.catalogue-bootstrap')
+    <main id="main" wire:ignore></main>
     @include('storefrontend.partials.footer')
 </div>

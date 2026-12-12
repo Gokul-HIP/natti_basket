@@ -20,6 +20,7 @@ class ProductService
 {
     public function __construct(
         private readonly AuditLogger $auditLogger,
+        private readonly ProductPackageService $packageService,
     ) {}
 
     public function generateNextSku(): string
@@ -98,6 +99,9 @@ class ProductService
                 'slug' => $slug,
                 'short_description' => trim((string) ($data['short_description'] ?? '')) ?: null,
                 'description' => trim((string) ($data['description'] ?? '')) ?: null,
+                'shelf_life' => array_key_exists('shelf_life', $data)
+                    ? (trim((string) ($data['shelf_life'] ?? '')) ?: null)
+                    : null,
                 'unit_quantity' => (float) $data['unit_quantity'],
                 'unit_of_measure' => $data['unit_of_measure'],
                 'selling_price_paise' => $sellingPaise,
@@ -142,7 +146,12 @@ class ProductService
                 }
             }
 
-            return $product->load(['category', 'images', 'primaryImage']);
+            if (array_key_exists('packages', $data)) {
+                $this->packageService->syncForProduct($product, is_array($data['packages']) ? $data['packages'] : []);
+                $product->refresh();
+            }
+
+            return $product->load(['category', 'images', 'primaryImage', 'packages']);
         });
 
         $this->auditLogger->log(
@@ -309,6 +318,9 @@ class ProductService
                 'name_kn' => trim((string) ($data['name_kn'] ?? '')) ?: null,
                 'short_description' => trim((string) ($data['short_description'] ?? '')) ?: null,
                 'description' => trim((string) ($data['description'] ?? '')) ?: null,
+                'shelf_life' => array_key_exists('shelf_life', $data)
+                    ? (trim((string) ($data['shelf_life'] ?? '')) ?: null)
+                    : $locked->shelf_life,
                 'unit_quantity' => (float) $data['unit_quantity'],
                 'unit_of_measure' => $data['unit_of_measure'],
                 'selling_price_paise' => $sellingPaise,
@@ -329,6 +341,11 @@ class ProductService
 
             if ($nutritionFacts !== null) {
                 $this->syncNutritionFacts($locked, $nutritionFacts);
+            }
+
+            if (array_key_exists('packages', $data)) {
+                $this->packageService->syncForProduct($locked, is_array($data['packages']) ? $data['packages'] : []);
+                $locked->refresh();
             }
 
             // Remove deleted existing images
@@ -390,7 +407,7 @@ class ProductService
             }
 
             return [
-                'product' => $locked->fresh(['category', 'images', 'primaryImage']),
+                'product' => $locked->fresh(['category', 'images', 'primaryImage', 'packages']),
                 'previous_approved' => $previousApproved,
                 'auto_revoked' => $nutritionDataChanged && $previousApproved,
             ];

@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Admin\CatalogueMediaController;
 use App\Http\Controllers\Admin\PartnerMediaController;
+use App\Http\Controllers\Storefront\CatalogueMediaController as StorefrontCatalogueMediaController;
+use App\Http\Controllers\Storefront\WishlistController as StorefrontWishlistController;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureActiveAgronomist;
 use App\Http\Middleware\EnsureNotAgronomist;
@@ -93,6 +95,9 @@ use Illuminate\Support\Facades\Route;
 */
 Route::livewire('/', StorefrontHome::class)->name('storefront.home');
 Route::livewire('/product', StorefrontProduct::class)->name('storefront.product');
+Route::get('/storefront/catalogue-media/{path}', StorefrontCatalogueMediaController::class)
+    ->where('path', '.*')
+    ->name('storefront.catalogue.media');
 Route::livewire('/cart', StorefrontCart::class)->name('storefront.cart');
 Route::livewire('/checkout', StorefrontCheckout::class)->name('storefront.checkout');
 Route::livewire('/order-confirmation', StorefrontOrderConfirmation::class)->name('storefront.order-confirmation');
@@ -100,6 +105,12 @@ Route::livewire('/wishlist', StorefrontWishlist::class)->name('storefront.wishli
 Route::livewire('/address', StorefrontAddress::class)->name('storefront.address');
 Route::middleware(['auth', EnsureAccountIsActive::class])->group(function (): void {
     Route::livewire('/profile', StorefrontProfile::class)->name('storefront.profile');
+    Route::get('/wishlist/status', [StorefrontWishlistController::class, 'status'])
+        ->name('storefront.wishlist.status');
+    Route::post('/wishlist/{product}', [StorefrontWishlistController::class, 'toggle'])
+        ->name('storefront.wishlist.toggle');
+    Route::delete('/wishlist/{product}', [StorefrontWishlistController::class, 'destroy'])
+        ->name('storefront.wishlist.destroy');
 });
 Route::livewire('/orders', StorefrontOrders::class)->name('storefront.orders');
 Route::livewire('/wallet', StorefrontWallet::class)->name('storefront.wallet');

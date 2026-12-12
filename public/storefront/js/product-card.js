@@ -30,6 +30,13 @@ export function renderProductCard(product, cart, saved) {
   const mrp = product.mrp
     ? `<p class="product-card__mrp">₹${product.mrp}</p>`
     : "";
+  const sizesLabel = product.availableSizesLabel
+    || (Array.isArray(product.availableSizes) && product.availableSizes.length > 0
+      ? `Available: ${product.availableSizes.join(", ")}`
+      : "");
+  const sizes = sizesLabel
+    ? `<p class="product-card__sizes">${escapeHtml(sizesLabel)}</p>`
+    : "";
 
   return `<article class="product-card" data-testid="product-card-${escapeHtml(product.id)}">
     <div class="product-card__media">
@@ -40,6 +47,7 @@ export function renderProductCard(product, cart, saved) {
     <p class="product-card__stock-line"><span class="product-card__dot${inStock ? "" : " is-out"}"></span> ${inStock ? "In Stock" : "Out of Stock"}</p>
     <h3><a href="${href}">${name}</a></h3>
     <p class="product-card__meta">${escapeHtml(product.meta)}</p>
+    ${sizes}
     <div class="product-card__row">
       <div>
         <b>₹${product.price}</b><span class="product-card__unit">/${escapeHtml(product.unit)}</span>

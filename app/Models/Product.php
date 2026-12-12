@@ -24,6 +24,7 @@ use Illuminate\Support\Collection;
     'slug',
     'short_description',
     'description',
+    'shelf_life',
     'unit_quantity',
     'unit_of_measure',
     'selling_price_paise',
@@ -99,6 +100,24 @@ class Product extends Model
     public function activeHighlights(): HasMany
     {
         return $this->highlights()->where('is_active', true);
+    }
+
+    public function packages(): HasMany
+    {
+        return $this->hasMany(ProductPackage::class, 'product_id')
+            ->orderBy('display_order')
+            ->orderBy('id');
+    }
+
+    public function defaultPackage(): HasOne
+    {
+        return $this->hasOne(ProductPackage::class, 'product_id')
+            ->where('is_default', true);
+    }
+
+    public function wishlists(): HasMany
+    {
+        return $this->hasMany(Wishlist::class, 'product_id');
     }
 
     public function nutritionFacts(): HasMany

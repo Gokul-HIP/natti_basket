@@ -1,5 +1,11 @@
 import { addToCart, getCart } from "../cart.js";
-import { escapeHtml, getProduct, packsFor, products } from "../data/products.js";
+import {
+  cataloguePayload,
+  escapeHtml,
+  getProduct,
+  packsFor,
+  productsFromCatalogue,
+} from "../data/products.js";
 import { AGRONOMIST, formatRecipeTime, nutritionRows } from "../data/product-content.js";
 import { icon } from "../icons.js";
 import { fillIcons } from "../icons.js";
@@ -22,8 +28,12 @@ const tabs = [
   ["details", "Product Details"],
 ];
 
+const payload = cataloguePayload();
 const params = new URLSearchParams(window.location.search);
-const product = getProduct(params.get("id") || "");
+const product =
+  payload.notFound
+    ? null
+    : payload.product || getProduct(params.get("id") || "") || null;
 
 let packIdx = 0;
 let qty = 1;
@@ -41,13 +51,20 @@ function checks(item) {
 }
 
 function renderNotFound() {
-  document.title = "Product — Naati Basket";
+  document.title = "Product not found — Naati Basket";
   document.getElementById("main").innerHTML = `<div class="center-screen">
     <div>
-      <h1 class="font-display" style="font-size:1.875rem;font-weight:500">Product not found</h1>
+      <h1 class="font-display" style="font-size:1.875rem;font-weight:500" data-testid="product-not-found">Product not found</h1>
       <a class="text-link" href="/">Back to home</a>
     </div>
   </div>`;
+}
+
+function productGallery(item) {
+  if (Array.isArray(item.images) && item.images.length > 0) {
+    return item.images;
+  }
+  return item.img ? [item.img] : [];
 }
 
 function render() {
@@ -55,16 +72,23 @@ function render() {
   const defaultPack = Math.max(0, packs.findIndex((pack) => pack.price === product.price));
   const pack = packs[packIdx] ?? packs[0];
   const cartKey = packIdx === defaultPack ? product.name : `${product.name} (${pack.label})`;
-  const gallery = [product.img, ...products.filter((item) => item.id !== product.id).slice(0, 3).map((item) => item.img)];
+  const gallery = productGallery(product);
   const off = pack.mrp ? Math.round((1 - pack.price / pack.mrp) * 100) : 0;
-  const related = products.filter((item) => item.id !== product.id).slice(0, 4);
+  const related = productsFromCatalogue().filter((item) => item.id !== product.id).slice(0, 4);
   const cart = getCart();
   const saved = isInWishlist(product.id);
   const name = displayName(product);
   const love = ["Fresh and naturally flavourful", "Carefully selected for quality", "Versatile for everyday cooking", "A great addition to traditional Indian recipes"];
   const use = ["Rinse under cool running water before use", "Trim ends and cut just before cooking", "Ideal for curries, sambar, palya and salads", "Cook on medium heat to keep natural flavour"];
   const store = ["Store in a cool, dry place away from sunlight", "Refrigerate after cutting and use within 2 days", "Keep away from moisture to avoid spoilage", "Best consumed within 3–5 days of delivery"];
-  const details = [`Variety: ${product.meta.split(" • ")[0]}`, `Sourced from: ${product.farm}`, `Pack size: ${pack.label}`, "Shelf life: 3–5 days"];
+  const details = [
+    `Variety: ${product.meta.split(" • ")[0]}`,
+    `Sourced from: ${product.farm}`,
+    `Pack size: ${pack.label}`,
+  ];
+  if (product.shelfLife) {
+    details.push(`Shelf life: ${product.shelfLife}`);
+  }
   const panel = { love, use, store, details }[tab];
   const recipe = (product.recipes || []).find((item) => item.id === recipeId) || null;
 
@@ -229,7 +253,10 @@ function init() {
   }
   mountChrome({ home: false });
   const packs = packsFor(product);
-  packIdx = Math.max(0, packs.findIndex((pack) => pack.price === product.price));
+  const defaultIdx = packs.findIndex(
+    (pack) => pack.isDefault || pack.id === product.defaultPackId || pack.price === product.price,
+  );
+  packIdx = Math.max(0, defaultIdx);
   render();
   probePhoto();
   document.getElementById("main").addEventListener("click", (event) => {
@@ -241,7 +268,10 @@ function init() {
     const nextTab = event.target.closest("[data-tab]");
     const recipe = event.target.closest("[data-recipe]");
     const close = event.target.closest("[data-close]");
-    if (wish) toggleWishlist(wish.dataset.wish);
+    if (wish) {
+      void toggleWishlist(wish.dataset.wish).then(() => render());
+      return;
+    }
     if (image) img = Number(image.dataset.img);
     if (pack) packIdx = Number(pack.dataset.pack);
     if (step) qty = Math.max(1, qty + Number(step.dataset.qty));
@@ -253,7 +283,7 @@ function init() {
     if (nextTab) tab = nextTab.dataset.tab;
     if (recipe) recipeId = recipe.dataset.recipe;
     if (close) recipeId = null;
-    if (wish || image || pack || step || add || nextTab || recipe || close) render();
+    if (image || pack || step || add || nextTab || recipe || close) render();
   });
   subscribeStore(render);
 }

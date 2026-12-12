@@ -33,6 +33,8 @@ class Form extends Component
 
     public string $description = '';
 
+    public string $shelf_life = '';
+
     public string $category_id = '';
 
     public string $unit_quantity = '1';
@@ -77,13 +79,20 @@ class Form extends Component
     /** @var list<array{nutrition_type: string, value: string}> */
     public array $nutritionFacts = [];
 
+    /**
+     * Configurable selling packages. Empty keeps legacy single pack pricing.
+     *
+     * @var list<array{id: ?int, quantity: string, unit_of_measure: string, selling_price_rupees: string, actual_price_rupees: string, is_default: bool}>
+     */
+    public array $packages = [];
+
     public function mount(?Product $product = null, ?ProductService $service = null): void
     {
         $service ??= app(ProductService::class);
 
         if ($product !== null && $product->exists) {
             Gate::authorize('update', $product);
-            $product->load(['images', 'highlights', 'nutritionFacts']);
+            $product->load(['images', 'highlights', 'nutritionFacts', 'packages']);
 
             $this->productId = $product->id;
             $this->name = $product->name;
@@ -91,6 +100,7 @@ class Form extends Component
             $this->sku = $product->sku;
             $this->short_description = (string) ($product->short_description ?? '');
             $this->description = (string) ($product->description ?? '');
+            $this->shelf_life = (string) ($product->shelf_life ?? '');
             $this->category_id = (string) $product->category_id;
             $this->unit_quantity = rtrim(rtrim(number_format((float) $product->unit_quantity, 3, '.', ''), '0'), '.');
             $this->unit_of_measure = $product->unit_of_measure?->value ?? UnitOfMeasure::Kilogram->value;
@@ -133,10 +143,87 @@ class Form extends Component
             if ($this->primaryImageKey === '' && $this->existingImages !== []) {
                 $this->primaryImageKey = 'existing:'.$this->existingImages[0]['id'];
             }
+
+            $this->packages = $product->packages->map(static fn ($package): array => [
+                'id' => $package->id,
+                'quantity' => rtrim(rtrim(number_format((float) $package->quantity, 3, '.', ''), '0'), '.'),
+                'unit_of_measure' => $package->unit_of_measure?->value ?? UnitOfMeasure::Kilogram->value,
+                'selling_price_rupees' => number_format($package->selling_price_paise / 100, 2, '.', ''),
+                'actual_price_rupees' => number_format($package->actual_price_paise / 100, 2, '.', ''),
+                'is_default' => $package->is_default,
+            ])->all();
+
+            if ($this->packages === []) {
+                $this->packages = [[
+                    'id' => null,
+                    'quantity' => $this->unit_quantity,
+                    'unit_of_measure' => $this->unit_of_measure,
+                    'selling_price_rupees' => $this->selling_price_rupees,
+                    'actual_price_rupees' => $this->actual_price_rupees,
+                    'is_default' => true,
+                ]];
+            }
         } else {
             Gate::authorize('create', Product::class);
             $this->sku = $service->generateNextSku();
+            $this->addPackage();
         }
+    }
+
+    public function addPackage(): void
+    {
+        $this->packages[] = [
+            'id' => null,
+            'quantity' => '',
+            'unit_of_measure' => $this->unit_of_measure !== '' ? $this->unit_of_measure : UnitOfMeasure::Kilogram->value,
+            'selling_price_rupees' => '',
+            'actual_price_rupees' => '',
+            'is_default' => $this->packages === [],
+        ];
+    }
+
+    public function removePackage(int $index): void
+    {
+        if (! isset($this->packages[$index])) {
+            return;
+        }
+
+        $wasDefault = (bool) ($this->packages[$index]['is_default'] ?? false);
+        unset($this->packages[$index]);
+        $this->packages = array_values($this->packages);
+
+        if ($wasDefault && $this->packages !== []) {
+            $this->packages[0]['is_default'] = true;
+        }
+    }
+
+    public function setDefaultPackage(int $index): void
+    {
+        if (! isset($this->packages[$index])) {
+            return;
+        }
+
+        foreach ($this->packages as $i => $package) {
+            $this->packages[$i]['is_default'] = $i === $index;
+        }
+    }
+
+    public function movePackageUp(int $index): void
+    {
+        if ($index <= 0 || ! isset($this->packages[$index])) {
+            return;
+        }
+
+        [$this->packages[$index - 1], $this->packages[$index]] = [$this->packages[$index], $this->packages[$index - 1]];
+    }
+
+    public function movePackageDown(int $index): void
+    {
+        if (! isset($this->packages[$index + 1])) {
+            return;
+        }
+
+        [$this->packages[$index], $this->packages[$index + 1]] = [$this->packages[$index + 1], $this->packages[$index]];
     }
 
     public function updatedPendingUploads(): void
@@ -365,12 +452,41 @@ class Form extends Component
 
     public function save(ProductService $service, CatalogueMediaService $media, bool $addAnother = false): void
     {
+        $packagePayload = [];
+        foreach ($this->packages as $index => $package) {
+            $sellingPackagePaise = (int) round(((float) ($package['selling_price_rupees'] ?? 0)) * 100);
+            $actualPackagePaise = (int) round(((float) ($package['actual_price_rupees'] ?? 0)) * 100);
+
+            $packagePayload[] = [
+                'id' => $package['id'] ?? null,
+                'quantity' => (float) ($package['quantity'] ?? 0),
+                'unit_of_measure' => (string) ($package['unit_of_measure'] ?? ''),
+                'selling_price_paise' => $sellingPackagePaise,
+                'actual_price_paise' => $actualPackagePaise,
+                'is_default' => (bool) ($package['is_default'] ?? false),
+                'display_order' => $index,
+            ];
+        }
+
+        if ($packagePayload === []) {
+            $this->addError('packages', 'Add at least one package size before saving. Package options are the product pricing source.');
+
+            return;
+        }
+
+        $defaultPackage = collect($packagePayload)->firstWhere('is_default', true) ?? $packagePayload[0];
+        $this->unit_quantity = rtrim(rtrim(number_format((float) $defaultPackage['quantity'], 3, '.', ''), '0'), '.');
+        $this->unit_of_measure = (string) $defaultPackage['unit_of_measure'];
+        $this->selling_price_rupees = number_format($defaultPackage['selling_price_paise'] / 100, 2, '.', '');
+        $this->actual_price_rupees = number_format($defaultPackage['actual_price_paise'] / 100, 2, '.', '');
+
         $this->validate([
             'name' => ['required', 'string', 'max:160'],
             'name_kn' => ['nullable', 'string', 'max:200'],
             'sku' => ['required', 'string', 'max:64'],
             'short_description' => ['nullable', 'string', 'max:300'],
             'description' => ['nullable', 'string', 'max:5000'],
+            'shelf_life' => ['nullable', 'string', 'max:80'],
             'category_id' => ['required', 'integer', 'exists:categories,id'],
             'unit_quantity' => ['required', 'numeric', 'gt:0'],
             'unit_of_measure' => ['required', 'in:'.implode(',', array_keys(UnitOfMeasure::options()))],
@@ -378,6 +494,11 @@ class Form extends Component
             'actual_price_rupees' => ['required', 'numeric', 'min:0'],
             'is_active' => ['boolean'],
             'is_featured' => ['boolean'],
+            'packages' => ['required', 'array', 'min:1'],
+            'packages.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'packages.*.unit_of_measure' => ['required', 'in:'.implode(',', array_keys(UnitOfMeasure::options()))],
+            'packages.*.selling_price_rupees' => ['required', 'numeric', 'min:0'],
+            'packages.*.actual_price_rupees' => ['required', 'numeric', 'min:0'],
         ]);
 
         if ((count($this->existingImages) + count($this->stagedImages)) > CatalogueMediaService::MAX_PRODUCT_IMAGES) {
@@ -390,7 +511,7 @@ class Form extends Component
         $actualPaise = (int) round(((float) $this->actual_price_rupees) * 100);
 
         if ($sellingPaise > $actualPaise) {
-            $this->addError('selling_price_rupees', 'Selling price cannot exceed Actual Price (MRP).');
+            $this->addError('packages', 'Default package selling price cannot exceed its MRP.');
 
             return;
         }
@@ -440,8 +561,10 @@ class Form extends Component
                 'unit_of_measure' => $this->unit_of_measure,
                 'selling_price_paise' => $sellingPaise,
                 'actual_price_paise' => $actualPaise,
+                'shelf_life' => trim($this->shelf_life) !== '' ? trim($this->shelf_life) : null,
                 'is_active' => $this->is_active,
                 'is_featured' => $this->is_featured,
+                'packages' => $packagePayload,
             ];
 
             $actor = auth()->user();
@@ -566,6 +689,7 @@ class Form extends Component
         $this->sku = $service->generateNextSku();
         $this->short_description = '';
         $this->description = '';
+        $this->shelf_life = '';
         $this->category_id = '';
         $this->unit_quantity = '1';
         $this->unit_of_measure = UnitOfMeasure::Kilogram->value;
@@ -584,6 +708,8 @@ class Form extends Component
         $this->nutrition_source_note = '';
         $this->nutrition_approved = false;
         $this->nutritionFacts = [];
+        $this->packages = [];
+        $this->addPackage();
         $this->resetValidation();
     }
 }
