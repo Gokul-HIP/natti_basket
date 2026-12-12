@@ -32,6 +32,21 @@ function deliverLink(className, address) {
   return `<a class="deliver-to ${className}" href="/address" data-deliver-link aria-label="${escapeHtml(state.label)}">${icon("map-pin", "icon-3")}<span data-deliver-label>${state.html}</span></a>`;
 }
 
+function accountActionHtml() {
+  const template = document.getElementById("site-header-account-action");
+  if (template) {
+    return template.innerHTML.trim();
+  }
+
+  const header = document.getElementById("site-header");
+  const authenticated = header?.dataset.authenticated === "1";
+  if (authenticated) {
+    return `<a class="avatar-link" href="/profile" aria-label="My profile" data-testid="header-profile">A</a>`;
+  }
+
+  return `<a class="btn btn-primary btn-sm header-signin" href="/login" data-testid="header-signin">Sign In</a>`;
+}
+
 function headerHtml(home, address) {
   const search = home
     ? `<label class="search">${icon("search", "icon-4")}<input type="text" placeholder="Search for fresh vegetables..." aria-label="Search for fresh vegetables"></label>`
@@ -52,7 +67,7 @@ function headerHtml(home, address) {
       <div class="header-actions">
         <a class="icon-link" href="/wishlist" aria-label="My wishlist" data-testid="wishlist-count" data-count-link="wishlist">${icon("heart", "icon-5")}</a>
         <a class="icon-link" href="/cart" aria-label="Open basket" data-testid="cart-count" data-count-link="cart">${icon("shopping-basket", "icon-5")}</a>
-        <a class="avatar-link" href="/profile" aria-label="My profile">A</a>
+        ${accountActionHtml()}
       </div>
     </div>
     <div class="wrap site-header__mobile-deliver">${deliverLink("", address)}</div>

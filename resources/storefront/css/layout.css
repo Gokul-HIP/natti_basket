@@ -157,6 +157,13 @@
   line-height: 1;
 }
 
+.header-signin {
+  white-space: nowrap;
+  padding-inline: 0.875rem;
+  min-height: 2rem;
+  font-size: 0.75rem;
+}
+
 .category-nav {
   display: flex;
   gap: 0.5rem;
