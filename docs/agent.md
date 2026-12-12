@@ -1,124 +1,221 @@
-Review and validate **`docs/phase-11-technical-proposal.md` only**.
+# NaatiBasket — Stage 2: Convert Storefront to Livewire + Blade
 
-## Current status
+## Authorization
 
-The proposal has already been updated with the following:
+I authorize converting all 15 imported customer storefront pages into Laravel Livewire components with Blade views.
 
-### 1. Referral partial-refund decision — D43
+The project already uses Laravel 13 and Livewire 4.
 
-**Owner Approved: Option A — Proportional reversal.**
+**Component namespace:** `App\Livewire\Storefront`
 
-This decision is already documented in:
-- §3.6 — Referral workflow
-- §7 — Referral lifecycle and calculation
-- §14.3 — Owner decision register
-- Related wallet accounting and integration references
+**Blade view directory:** `resources/views/storefrontend/`
 
-The approved rules are:
-- Successful partial refunds reverse referral rewards proportionally to the refunded eligible merchandise amount.
-- Successful full refunds reverse the entire remaining referral reward.
-- Calculations use integer paise only.
-- Cumulative reversals cannot exceed the original reward.
-- Original reward ledger entries remain immutable.
-- Each reversal is a separate immutable ledger entry.
-- Repeated refund processing is idempotent.
+This stage is limited to component and view creation. Do not implement backend business logic or integrate the storefront with existing admin functionality.
 
-**Do not reopen D43 or list referral partial-refund treatment as an unresolved owner decision.**
+## 1. Protect existing project state
 
-### 2. Frontend storefront package — inspected
+Before starting:
 
-The frontend developer supplied this directory:
+- Check the current branch, commit SHA and Git working-tree status.
+- Preserve the existing uncommitted `docs/agent.md` modification.
+- Preserve the previously imported `resources/storefront/` and `public/storefront/` files.
+- Do not reset, stash, discard or commit existing changes.
+- Inspect whether any target component or view files already exist.
+- Never overwrite existing files without inspecting and reporting conflicts.
 
-`C:\xampp\htdocs\naati-basket-html-main`
+## 2. Create 15 Livewire components
 
-The package has already been inspected and classified as the **customer-facing storefront**, not the admin panel.
+Create these components under `app/Livewire/Storefront/`:
 
-The findings are documented in §20:
+| Component | Original page |
+|---|---|
+| Home.php | index.php |
+| Product.php | product.php |
+| Cart.php | cart.php |
+| Checkout.php | checkout.php |
+| OrderConfirmation.php | order-confirmation.php |
+| Wishlist.php | wishlist.php |
+| Address.php | address.php |
+| Profile.php | profile.php |
+| Orders.php | orders.php |
+| Wallet.php | wallet.php |
+| Referral.php | referral.php |
+| Login.php | login.php |
+| Register.php | register.php |
+| NotFound.php | 404.php |
+| ErrorPage.php | error.php |
 
-- Static HTML pages with `.php` filenames; no PHP backend.
-- Pages for home, product, cart, checkout, order confirmation, wishlist, addresses, profile, orders, wallet, referral, login, registration, 404 and error.
-- Ten CSS stylesheets covering design tokens, base styles, layout, components and page-specific styling.
-- ES modules for layout, icons, store functionality, domain functionality, page entrypoints and demo data.
-- JPG product/hero images and an agronomist image.
-- Google Fonts: Fraunces and Inter.
-- Demo browser storage using `sessionStorage` and `localStorage`.
-- No real Laravel backend integration.
+Use proper Livewire 4 component conventions and namespaces.
 
-The proposed integration approach is already documented:
-- Separate storefront Blade layout and reusable components.
-- Livewire for interactive commerce and account functionality where appropriate.
-- Preserve supplied CSS and assets while isolating storefront styles from the existing admin UI.
-- Replace demo browser storage and demo data with Laravel-backed functionality.
-- Reuse existing Laravel models and services wherever possible.
-- Preserve Fortify authentication and enforce customer ownership.
-- Avoid introducing customer-facing REST APIs unless separately requested.
+Each component must render its corresponding Blade view. Avoid putting large HTML templates inside PHP component classes.
 
-The proposal also contains a page-to-backend mapping, integration risks and an eight-stage implementation sequence in §20.
+## 3. Create Blade views
 
-**Do not repeat the frontend inspection or claim that integration has started.**
+Create all page templates under:
 
-## Required review
+`resources/views/storefrontend/pages/`
 
-Review the complete `docs/phase-11-technical-proposal.md` and verify the following:
+Required files:
 
-1. D43 is consistently recorded as Owner Approved.
-2. Referral partial-refund treatment is not listed as unresolved in §17.
-3. The proportional reversal calculation in §7 is consistent with the approved D43 decision.
-4. Wallet recovery and immutable-ledger rules do not contradict the referral reversal workflow.
-5. The storefront is consistently identified as customer-facing UI, not admin UI.
-6. §20 clearly distinguishes existing Laravel functionality, planned Phase 11 functionality and additional storefront integration work.
-7. The eight proposed integration stages have sensible dependencies.
-8. No section claims that storefront files have been copied, converted to Blade, or integrated.
-9. The document preserves all previously approved Phase 1–10 and Phase 11 decisions.
-10. Phase 10 coupon, deal, pricing and redemption logic remains unchanged.
-11. Any genuinely unresolved technical questions remain unresolved; do not silently invent owner decisions.
+- `home.blade.php`
+- `product.blade.php`
+- `cart.blade.php`
+- `checkout.blade.php`
+- `order-confirmation.blade.php`
+- `wishlist.blade.php`
+- `address.blade.php`
+- `profile.blade.php`
+- `orders.blade.php`
+- `wallet.blade.php`
+- `referral.blade.php`
+- `login.blade.php`
+- `register.blade.php`
+- `404.blade.php`
+- `error.blade.php`
 
-If you find contradictions, correct them in the proposal while preserving its existing structure and terminology. Do not change approved business rules.
+Convert the original HTML into valid Blade syntax.
 
-## Architectural constraints
+Preserve:
+- Original visual design and styling.
+- All page sections and content.
+- Responsive behaviour.
+- Existing CSS class names and HTML structure wherever possible.
+- Existing image references and frontend assets.
+- Product and order query-string handling.
+- Referral query-string handling.
 
-Preserve these project decisions:
+Do not simplify or redesign the frontend.
 
-- Laravel 13 custom Livewire/Blade application.
-- Existing Fortify authentication and authorization architecture.
-- No Filament.
-- No customer-facing REST APIs unless separately requested.
-- No Cash on Delivery.
-- No GPS or live delivery tracking.
-- Customer storefront UI is supplied by the external frontend developer.
-- Preserve existing admin styling and functionality.
-- Do not redesign Phase 10 pricing, coupon, deal or redemption state machines.
-- Preserve accepted Phase 1–10 functionality.
+## 4. Shared storefront layout
 
-## Strict authorization restrictions
+Create a separate storefront layout:
 
-This is a **documentation review only**.
+`resources/views/storefrontend/layouts/app.blade.php`
 
-You may inspect the proposal and relevant existing project files to validate technical references.
+If appropriate, create:
 
-You must not:
+`resources/views/storefrontend/partials/header.blade.php`
 
-- Copy or integrate storefront files.
-- Convert HTML pages into Blade.
-- Modify CSS, JavaScript or assets.
-- Create or modify Livewire components, models, migrations, services, routes or permissions.
-- Modify seeders, tests, configuration or database records.
-- Run migrations or alter either database.
-- Begin Phase 11 implementation.
-- Begin storefront integration.
+`resources/views/storefrontend/partials/footer.blade.php`
 
-**Only `docs/phase-11-technical-proposal.md` may be modified.**
+Use Blade layout sections or the appropriate Livewire layout mechanism.
 
-## Final validation and report
+Ensure every storefront page uses the storefront layout consistently.
 
-After the review:
+Do not use or modify:
+- `resources/views/layouts/admin.blade.php`
+- Existing guest/authentication layouts
+- Existing admin components
 
-1. Confirm whether D43 is consistently documented.
-2. Confirm referral partial-refund treatment is no longer unresolved.
-3. Confirm §20 accurately documents the inspected storefront package and planned integration.
-4. Report any contradictions found and corrected.
-5. Confirm only `docs/phase-11-technical-proposal.md` was modified.
-6. Confirm no application code, database, migrations or frontend assets were changed.
-7. Explicitly state that **Phase 11 implementation and storefront integration remain unauthorized**.
+## 5. Existing CSS, JavaScript and image assets
 
-Do not proceed beyond this documentation review.
+Use the already imported assets:
+
+- `resources/storefront/css/`
+- `resources/storefront/js/`
+- `public/storefront/assets/`
+
+Important requirements:
+
+- Do not rename, delete or rewrite imported asset files.
+- Do not modify admin CSS or JavaScript.
+- Keep storefront CSS isolated from the admin.
+- Preserve JavaScript ES module imports.
+- Verify all relative image paths.
+- Do not assume files inside `resources/` are directly accessible to browsers.
+- Identify the correct asset-loading strategy for the existing Laravel setup.
+
+Do not modify Vite configuration, `resources/css/app.css` or `resources/js/app.js` without separate approval.
+
+If a separate Vite entry or asset-copy operation is necessary, report the requirement instead of making unauthorized changes.
+
+## 6. Preserve existing frontend demo behaviour
+
+The original frontend uses JavaScript modules and browser storage.
+
+Preserve the existing demo behaviour for:
+
+- Cart
+- Wishlist
+- Checkout
+- Addresses
+- Customer profile
+- Orders
+- Wallet
+- Referral
+
+Do not replace existing demo behaviour with new implementations.
+
+Do not move existing JavaScript interactions into Livewire actions merely to make the pages appear more integrated.
+
+Livewire components may initially act as page-level rendering components. Add Livewire state and actions only where necessary for the existing page to render correctly without changing its demo behaviour.
+
+### Livewire and JavaScript compatibility
+
+Pay particular attention to Livewire DOM morphing.
+
+- Avoid having Livewire and JavaScript independently manipulate the same DOM elements.
+- Use `wire:ignore` only where necessary and document why.
+- Do not initialize page scripts repeatedly after every Livewire update.
+- Preserve event listeners and module initialization.
+- Do not introduce duplicate event handlers.
+- Avoid global JavaScript namespace pollution.
+
+## 7. Strict exclusions
+
+This authorization does not include:
+
+- Adding or modifying Laravel routes.
+- Changing the `/` welcome route.
+- Changing existing `/admin/*` or `/agronomist/*` routes.
+- Modifying Fortify authentication or login redirects.
+- Implementing customer authentication.
+- Creating controllers.
+- Creating database tables, migrations or seeders.
+- Connecting storefront pages to production database records.
+- Implementing cart persistence or order creation.
+- Implementing payment processing.
+- Implementing wallet, cashback, coupon or referral backend logic.
+- Modifying Phase 10 functionality.
+- Starting Phase 11 implementation.
+- Installing or updating dependencies.
+- Modifying admin layouts, views, styles or scripts.
+- Modifying the original supplied frontend package.
+
+**Do not add routes in this stage.** Route integration will be separately authorized after the component conversion is reviewed.
+
+## 8. Verification
+
+After conversion:
+
+1. Confirm all 15 Livewire component classes exist.
+2. Confirm all 15 corresponding Blade views exist.
+3. Confirm component namespaces and view references are correct.
+4. Confirm the shared storefront layout is valid.
+5. Run PHP syntax checks on all new component classes.
+6. Run appropriate Laravel/Livewire view validation.
+7. Verify asset references and JavaScript module paths.
+8. Inspect all Blade directives for syntax errors.
+9. Check that original page content and design have been preserved.
+10. Inspect `git diff` and `git status`.
+11. Confirm existing admin, authentication, routes, database and Vite files remain unchanged.
+12. Preserve the existing `docs/agent.md` modification.
+
+Do not claim the storefront is runnable through Laravel URLs because routes have not yet been authorized.
+
+## 9. Final report
+
+Provide:
+
+- All 15 Livewire components created.
+- All 15 Blade views created.
+- Shared layouts and partials created.
+- Asset-loading approach and any outstanding requirements.
+- JavaScript/Livewire compatibility findings.
+- PHP and Blade verification results.
+- Any missing or unresolved frontend functionality.
+- Git status before and after.
+- Exact list of changed and created files.
+- Confirmation that existing admin, auth, database, routes and Phase 10/11 functionality were not modified.
+
+**Stop after conversion and verification. Wait for separate approval before adding routes or integrating backend functionality.**

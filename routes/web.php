@@ -70,12 +70,43 @@ use App\Livewire\AgronomistPortal\Dashboard as AgronomistDashboard;
 use App\Livewire\AgronomistPortal\Profile as AgronomistProfile;
 use App\Livewire\AgronomistPortal\ReviewHistory as AgronomistReviewHistory;
 use App\Livewire\AgronomistPortal\ReviewProduct as AgronomistReviewProduct;
+use App\Livewire\Storefront\Address as StorefrontAddress;
+use App\Livewire\Storefront\Cart as StorefrontCart;
+use App\Livewire\Storefront\Checkout as StorefrontCheckout;
+use App\Livewire\Storefront\ErrorPage as StorefrontErrorPage;
+use App\Livewire\Storefront\Home as StorefrontHome;
+use App\Livewire\Storefront\Login as StorefrontLogin;
+use App\Livewire\Storefront\NotFound as StorefrontNotFound;
+use App\Livewire\Storefront\OrderConfirmation as StorefrontOrderConfirmation;
+use App\Livewire\Storefront\Orders as StorefrontOrders;
+use App\Livewire\Storefront\Product as StorefrontProduct;
+use App\Livewire\Storefront\Profile as StorefrontProfile;
+use App\Livewire\Storefront\Referral as StorefrontReferral;
+use App\Livewire\Storefront\Register as StorefrontRegister;
+use App\Livewire\Storefront\Wallet as StorefrontWallet;
+use App\Livewire\Storefront\Wishlist as StorefrontWishlist;
 use App\Services\SystemSettingService;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+/*
+| Customer storefront (demo UI). Fortify /login remains staff auth.
+| welcome.blade.php is unused but retained.
+*/
+Route::livewire('/', StorefrontHome::class)->name('storefront.home');
+Route::livewire('/product', StorefrontProduct::class)->name('storefront.product');
+Route::livewire('/cart', StorefrontCart::class)->name('storefront.cart');
+Route::livewire('/checkout', StorefrontCheckout::class)->name('storefront.checkout');
+Route::livewire('/order-confirmation', StorefrontOrderConfirmation::class)->name('storefront.order-confirmation');
+Route::livewire('/wishlist', StorefrontWishlist::class)->name('storefront.wishlist');
+Route::livewire('/address', StorefrontAddress::class)->name('storefront.address');
+Route::livewire('/profile', StorefrontProfile::class)->name('storefront.profile');
+Route::livewire('/orders', StorefrontOrders::class)->name('storefront.orders');
+Route::livewire('/wallet', StorefrontWallet::class)->name('storefront.wallet');
+Route::livewire('/referral', StorefrontReferral::class)->name('storefront.referral');
+Route::livewire('/storefront/login', StorefrontLogin::class)->name('storefront.login');
+Route::livewire('/register', StorefrontRegister::class)->name('storefront.register');
+Route::livewire('/storefront/404', StorefrontNotFound::class)->name('storefront.404');
+Route::livewire('/storefront/error', StorefrontErrorPage::class)->name('storefront.error');
 
 Route::get('/maintenance', function (SystemSettingService $settings) {
     return response()->view('maintenance', [

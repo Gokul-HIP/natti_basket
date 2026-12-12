@@ -1,0 +1,261 @@
+import { addToCart, getCart } from "../cart.js";
+import { escapeHtml, getProduct, packsFor, products } from "../data/products.js";
+import { AGRONOMIST, formatRecipeTime, nutritionRows } from "../data/product-content.js";
+import { icon } from "../icons.js";
+import { fillIcons } from "../icons.js";
+import { mountChrome } from "../layout.js";
+import { subscribeStore } from "../store.js";
+import { bindLayer } from "../ui.js";
+import { isInWishlist, toggleWishlist } from "../wishlist.js";
+
+const standards = [
+  { icon: "clipboard-check", title: "Freshness Checked", desc: "Carefully inspected before delivery." },
+  { icon: "badge-check", title: "Quality Selected", desc: "Handpicked vegetables with attention to quality." },
+  { icon: "box", title: "Safe Handling", desc: "Carefully packed to maintain freshness." },
+  { icon: "tractor", title: "Farm Fresh", desc: "Sourced from trusted local farmers and suppliers." },
+];
+
+const tabs = [
+  ["love", "Why You'll Love It"],
+  ["use", "How to Use"],
+  ["store", "How to Store"],
+  ["details", "Product Details"],
+];
+
+const params = new URLSearchParams(window.location.search);
+const product = getProduct(params.get("id") || "");
+
+let packIdx = 0;
+let qty = 1;
+let img = 0;
+let tab = "love";
+let recipeId = null;
+let photoOk = false;
+
+function displayName(item) {
+  return item.name.startsWith("Fresh") ? item.name : `Fresh ${item.name}`;
+}
+
+function checks(item) {
+  return `<p class="check-line">${icon("check-circle-2", "icon-4")} ${escapeHtml(item)}</p>`;
+}
+
+function renderNotFound() {
+  document.title = "Product — Naati Basket";
+  document.getElementById("main").innerHTML = `<div class="center-screen">
+    <div>
+      <h1 class="font-display" style="font-size:1.875rem;font-weight:500">Product not found</h1>
+      <a class="text-link" href="/">Back to home</a>
+    </div>
+  </div>`;
+}
+
+function render() {
+  const packs = packsFor(product);
+  const defaultPack = Math.max(0, packs.findIndex((pack) => pack.price === product.price));
+  const pack = packs[packIdx] ?? packs[0];
+  const cartKey = packIdx === defaultPack ? product.name : `${product.name} (${pack.label})`;
+  const gallery = [product.img, ...products.filter((item) => item.id !== product.id).slice(0, 3).map((item) => item.img)];
+  const off = pack.mrp ? Math.round((1 - pack.price / pack.mrp) * 100) : 0;
+  const related = products.filter((item) => item.id !== product.id).slice(0, 4);
+  const cart = getCart();
+  const saved = isInWishlist(product.id);
+  const name = displayName(product);
+  const love = ["Fresh and naturally flavourful", "Carefully selected for quality", "Versatile for everyday cooking", "A great addition to traditional Indian recipes"];
+  const use = ["Rinse under cool running water before use", "Trim ends and cut just before cooking", "Ideal for curries, sambar, palya and salads", "Cook on medium heat to keep natural flavour"];
+  const store = ["Store in a cool, dry place away from sunlight", "Refrigerate after cutting and use within 2 days", "Keep away from moisture to avoid spoilage", "Best consumed within 3–5 days of delivery"];
+  const details = [`Variety: ${product.meta.split(" • ")[0]}`, `Sourced from: ${product.farm}`, `Pack size: ${pack.label}`, "Shelf life: 3–5 days"];
+  const panel = { love, use, store, details }[tab];
+  const recipe = (product.recipes || []).find((item) => item.id === recipeId) || null;
+
+  document.title = `${product.name} — Naati Basket`;
+  const desc = document.querySelector('meta[name="description"]');
+  if (desc) desc.setAttribute("content", product.blurb);
+
+  document.getElementById("main").innerHTML = `<div class="wrap page-pad">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="/">Home</a>${icon("chevron-right", "icon-3")}<a href="/#products">Vegetables</a>${icon("chevron-right", "icon-3")}<span>${escapeHtml(name)}</span>
+    </nav>
+    <section class="split-2">
+      <div>
+        <div class="gallery-main">
+          <img src="${escapeHtml(gallery[img])}" alt="${escapeHtml(product.name)}" width="1024" height="1024">
+          <span class="gallery-tag">${icon("sprout", "icon-3")} ${escapeHtml(product.tag)}</span>
+          <span class="gallery-trace">${icon("check-circle-2", "icon-4 icon-fill")} 100% Traceable • ${escapeHtml(product.farm)}</span>
+          <button type="button" class="gallery-wish${saved ? " is-saved" : ""}" aria-label="${saved ? "Remove from wishlist" : "Add to wishlist"}" aria-pressed="${saved}" data-wish="${escapeHtml(product.id)}">${icon("heart", saved ? "icon-4 icon-fill" : "icon-4")}</button>
+        </div>
+        <div class="gallery-thumbs">
+          ${gallery.map((src, index) => `<button type="button" aria-label="View image ${index + 1}" data-img="${index}" class="${img === index ? "is-active" : ""}"><img src="${escapeHtml(src)}" alt=""></button>`).join("")}
+        </div>
+      </div>
+      <div class="buy-card">
+        <p class="stock-line"><span class="product-card__dot"></span> In Stock • Ready for morning dispatch</p>
+        <h1>${escapeHtml(name)}</h1>
+        <p class="muted">${escapeHtml(product.blurb)}</p>
+        <div class="price-band">
+          <span class="price-band__now">₹${pack.price}</span>
+          ${pack.mrp ? `<span class="price-band__mrp">₹${pack.mrp}</span>` : ""}
+          ${off > 0 ? `<span class="price-band__off">${off}% OFF</span>` : ""}
+          <span class="price-band__badge">${icon("badge-check", "icon-3")} Best Farm Price</span>
+        </div>
+        <div class="pack-head"><p>Select Pack Size</p><p class="muted">Standard Farm Packaging</p></div>
+        <div class="pack-grid">
+          ${packs.map((item, index) => `<button type="button" data-pack="${index}" aria-pressed="${packIdx === index}" class="pack-btn${packIdx === index ? " is-active" : ""}"><span>${escapeHtml(item.label)}</span><span>₹${item.price}</span></button>`).join("")}
+        </div>
+        <div class="qty-row">
+          <div>
+            <p>Quantity</p>
+            <div class="qty-stepper">
+              <button type="button" aria-label="Decrease quantity" data-qty="-1">${icon("minus", "icon-3")}</button>
+              <span data-testid="qty">${qty}</span>
+              <button type="button" aria-label="Increase quantity" data-qty="1">${icon("plus", "icon-3")}</button>
+            </div>
+          </div>
+          <div class="qty-total"><p>Total Amount</p><p>Total: ₹${pack.price * qty}</p></div>
+        </div>
+        <div class="buy-actions">
+          <button type="button" data-add="${escapeHtml(cartKey)}">${icon("shopping-bag", "icon-4")} ${cart[cartKey] ? `Added (${cart[cartKey]})` : "Add to Cart"}</button>
+          <button type="button" data-buy="${escapeHtml(cartKey)}">${icon("zap", "icon-4")} Buy Now</button>
+        </div>
+        <div class="dispatch-note"><span class="dispatch-note__icon">${icon("truck", "icon-4")}</span><p>Fresh vegetables delivered to your doorstep.</p><span>Morning Slot 7 AM</span></div>
+      </div>
+    </section>
+    <section class="section-block">
+      <p class="eyebrow">01 / Our standard</p>
+      <h2>Quality You Can Trust</h2>
+      ${agronomistHtml()}
+      <div class="quad-grid">${standards.map((item) => `<article class="plain-card"><span data-icon="${item.icon}" data-icon-class="icon-5"></span><h3>${item.title}</h3><p class="muted">${item.desc}</p></article>`).join("")}</div>
+    </section>
+    <section class="plain-card detail-tabs">
+      <div class="line-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${tab === id}" data-tab="${id}">${label}</button>`).join("")}</div>
+      <div role="tabpanel" id="panel-${tab}" aria-labelledby="tab-${tab}" class="tab-panel">${panel.map(checks).join("")}${tab === "use" ? recipesHtml(product.recipes) : ""}${tab === "details" ? nutritionHtml(product.nutrition) : ""}</div>
+    </section>
+    <section class="section-block">
+      <div class="section-head"><div><p class="eyebrow">02 / Fresh pairings</p><h2>You May Also Like</h2></div><a href="/#products">View All ${icon("arrow-right", "icon-4")}</a></div>
+      <div class="related-grid">${related.map((item) => relatedCard(item, cart)).join("")}</div>
+    </section>
+  </div>
+  ${recipe ? recipeDialog(recipe) : ""}`;
+  fillIcons(document.getElementById("main"));
+  if (recipe) bindLayer(document.getElementById("recipe-dialog")).open();
+}
+
+function agronomistHtml() {
+  const photo = photoOk
+    ? `<img src="${escapeHtml(AGRONOMIST.photo)}" alt="${escapeHtml(AGRONOMIST.photoAlt)}" width="160" height="160" data-testid="agronomist-photo">`
+    : `<div role="img" aria-label="Agronomist photo placeholder" data-testid="agronomist-photo-placeholder" class="agronomist-fallback"><span data-icon="image" data-icon-class="icon-5"></span>Agronomist photo<span>(placeholder)</span></div>`;
+  return `<section class="agronomist" aria-labelledby="agronomist-heading" data-testid="agronomist-section">
+    <div class="agronomist__photo">${photo}<span class="agronomist__badge" aria-hidden="true">${icon("shield-check", "icon-5")}</span></div>
+    <div class="agronomist__body">
+      <p class="eyebrow">Quality verification</p>
+      <h2 id="agronomist-heading">Checked by a Quality Agronomist</h2>
+      <p class="agronomist__name" data-testid="agronomist-name">${escapeHtml(AGRONOMIST.name)}</p>
+      <p class="muted" data-testid="agronomist-designation">${escapeHtml(AGRONOMIST.designation)}</p>
+      <p class="muted">${escapeHtml(AGRONOMIST.qualification)}</p>
+      <p class="agronomist__msg">${escapeHtml(AGRONOMIST.message)}</p>
+      <div class="agronomist__pills"><span>${icon("shield-check", "icon-3")} ${escapeHtml(AGRONOMIST.verificationLabel)}</span>${AGRONOMIST.isPlaceholder ? `<span class="pill-dashed">Placeholder content</span>` : ""}</div>
+    </div>
+  </section>`;
+}
+
+function recipesHtml(recipes) {
+  if (!recipes || recipes.length === 0) {
+    return `<div class="coming" data-testid="recipes-empty">Recipes for this product are coming soon.</div>`;
+  }
+  return `<div data-testid="recipes-section" class="recipe-block">
+    <h3>Recipes</h3>
+    <p class="muted">Simple farm-to-table ideas using this vegetable.</p>
+    <div class="recipe-grid">${recipes.map((recipe) => `<button type="button" class="recipe-card" data-recipe="${escapeHtml(recipe.id)}" data-testid="recipe-card-${escapeHtml(recipe.id)}"><img src="${escapeHtml(recipe.image)}" alt="" loading="lazy"><span class="recipe-card__body"><span class="recipe-card__name">${escapeHtml(recipe.name)}</span><span class="recipe-card__desc">${escapeHtml(recipe.description)}</span><span class="recipe-card__meta"><span>${icon("clock", "icon-3")} Prep ${formatRecipeTime(recipe.prepMinutes)}</span>${recipe.cookMinutes !== undefined ? `<span>${icon("flame", "icon-3")} Cook ${formatRecipeTime(recipe.cookMinutes)}</span>` : ""}<span class="recipe-card__level">${escapeHtml(recipe.difficulty)}</span></span></span></button>`).join("")}</div>
+  </div>`;
+}
+
+function nutritionHtml(nutrition) {
+  if (!nutrition) return `<div class="coming" data-testid="nutrition-unavailable">Nutrition information coming soon.</div>`;
+  const rows = nutritionRows(nutrition);
+  return `<div data-testid="nutrition-section" class="nutrition-block">
+    <h3>Nutrition Information</h3>
+    <p class="muted">${escapeHtml(nutrition.basis)}</p>
+    ${nutrition.isDemo ? `<p class="demo-note">${icon("info", "icon-4")} Demo placeholder values for layout — not verified lab nutrition facts.</p>` : ""}
+    <div class="nutrition-table"><table><thead><tr><th>Nutrient</th><th>Amount</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${escapeHtml(row.label)}</td><td>${escapeHtml(row.value)}</td></tr>`).join("")}</tbody></table></div>
+  </div>`;
+}
+
+function relatedCard(item, cart) {
+  const saved = isInWishlist(item.id);
+  const qtyInCart = cart[item.name] ?? 0;
+  return `<article class="related-card">
+    <div class="related-card__media"><a href="/product?id=${encodeURIComponent(item.id)}"><img src="${escapeHtml(item.img)}" alt="${escapeHtml(item.name)}"></a><span>${escapeHtml(item.tag)}</span><button type="button" aria-label="${saved ? "Remove from wishlist" : "Add to wishlist"}" aria-pressed="${saved}" data-wish="${escapeHtml(item.id)}">${icon("heart", saved ? "icon-4 icon-fill" : "icon-4")}</button></div>
+    <div class="related-card__body"><p class="stock-line"><span class="product-card__dot"></span> In Stock</p><h3><a href="/product?id=${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a></h3><p class="muted">${escapeHtml(item.meta)}</p>
+    <div class="related-card__buy"><div><b>₹${item.price}</b><span class="muted">/${escapeHtml(item.unit)}</span>${item.mrp ? `<span class="muted strike related-card__mrp">₹${item.mrp}</span>` : ""}</div><button type="button" data-add-name="${escapeHtml(item.name)}">${qtyInCart ? `Added (${qtyInCart})` : "Add"}</button></div></div>
+  </article>`;
+}
+
+function recipeDialog(recipe) {
+  const time = `${formatRecipeTime(recipe.prepMinutes)} prep${recipe.cookMinutes ? ` • ${formatRecipeTime(recipe.cookMinutes)} cook` : ""}`;
+  return `<div class="dialog" id="recipe-dialog">
+    <button type="button" class="dialog__overlay" data-close aria-label="Close recipe"></button>
+    <div class="dialog__panel dialog__panel--wide" role="dialog" aria-modal="true" aria-labelledby="recipe-title">
+      <button type="button" class="dialog__close" data-close aria-label="Close">${icon("x", "icon-4")}</button>
+      <img class="recipe-hero" src="${escapeHtml(recipe.image)}" alt="">
+      <h2 class="dialog__title" id="recipe-title">${escapeHtml(recipe.name)}</h2>
+      <p class="dialog__desc">${escapeHtml(recipe.description)}</p>
+      <p class="muted">${time} • ${escapeHtml(recipe.difficulty)} • Serves ${recipe.servings}</p>
+      <h3>Ingredients</h3>
+      <ul>${recipe.ingredients.map((item) => `<li><b>${escapeHtml(item.quantity)}</b> ${escapeHtml(item.item)}</li>`).join("")}</ul>
+      <h3>Method</h3>
+      <ol>${recipe.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
+    </div>
+  </div>`;
+}
+
+function probePhoto() {
+  const probe = new Image();
+  probe.onload = () => {
+    photoOk = true;
+    render();
+  };
+  probe.onerror = () => {
+    photoOk = false;
+  };
+  probe.src = AGRONOMIST.photo;
+}
+
+function init() {
+  if (!product) {
+    document.getElementById("site-header")?.remove();
+    document.getElementById("site-footer")?.remove();
+    renderNotFound();
+    return;
+  }
+  mountChrome({ home: false });
+  const packs = packsFor(product);
+  packIdx = Math.max(0, packs.findIndex((pack) => pack.price === product.price));
+  render();
+  probePhoto();
+  document.getElementById("main").addEventListener("click", (event) => {
+    const wish = event.target.closest("[data-wish]");
+    const image = event.target.closest("[data-img]");
+    const pack = event.target.closest("[data-pack]");
+    const step = event.target.closest("[data-qty]");
+    const add = event.target.closest("[data-add], [data-buy], [data-add-name]");
+    const nextTab = event.target.closest("[data-tab]");
+    const recipe = event.target.closest("[data-recipe]");
+    const close = event.target.closest("[data-close]");
+    if (wish) toggleWishlist(wish.dataset.wish);
+    if (image) img = Number(image.dataset.img);
+    if (pack) packIdx = Number(pack.dataset.pack);
+    if (step) qty = Math.max(1, qty + Number(step.dataset.qty));
+    if (add) {
+      const key = add.dataset.add || add.dataset.buy || add.dataset.addName;
+      const delta = add.dataset.addName ? 1 : qty;
+      addToCart(key, delta);
+    }
+    if (nextTab) tab = nextTab.dataset.tab;
+    if (recipe) recipeId = recipe.dataset.recipe;
+    if (close) recipeId = null;
+    if (wish || image || pack || step || add || nextTab || recipe || close) render();
+  });
+  subscribeStore(render);
+}
+
+init();

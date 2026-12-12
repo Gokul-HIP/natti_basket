@@ -1,0 +1,190 @@
+import { getDefaultAddress } from "./addresses.js";
+import { cartCount } from "./cart.js";
+import { HOME_NAV, categoryFromHash, categoryFromSectionId } from "./home-nav.js";
+import { icon } from "./icons.js";
+import { subscribeStore } from "./store.js";
+import { wishlistCount } from "./wishlist.js";
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function deliverInner(address) {
+  if (!address) {
+    return {
+      label: "Add delivery address",
+      html: `<b class="truncate">Add delivery address</b>`,
+    };
+  }
+  const place = `${address.area}, ${address.pin}`;
+  return {
+    label: `Deliver to ${place}. Manage addresses`,
+    html: `<span class="truncate">Deliver to: <b>${escapeHtml(place)}</b></span>`,
+  };
+}
+
+function deliverLink(className, address) {
+  const state = deliverInner(address);
+  return `<a class="deliver-to ${className}" href="/address" data-deliver-link aria-label="${escapeHtml(state.label)}">${icon("map-pin", "icon-3")}<span data-deliver-label>${state.html}</span></a>`;
+}
+
+function headerHtml(home, address) {
+  const search = home
+    ? `<label class="search">${icon("search", "icon-4")}<input type="text" placeholder="Search for fresh vegetables..." aria-label="Search for fresh vegetables"></label>`
+    : "";
+  const nav = home
+    ? `<nav class="wrap category-nav" aria-label="Product categories" data-testid="header-category-nav">${HOME_NAV.map(
+        (item) => {
+          const href = item.hash ? `/#${item.hash}` : "/";
+          return `<a href="${href}" data-nav="${escapeHtml(item.name)}" data-section="${escapeHtml(item.sectionId)}" data-hash="${escapeHtml(item.hash)}" data-testid="nav-category-${escapeHtml(item.name)}">${escapeHtml(item.name)}</a>`;
+        },
+      ).join("")}</nav>`
+    : "";
+
+  return `<div class="wrap site-header__bar">
+      <a class="logo" href="/">${icon("leaf", "icon-5")} NAATI BASKET</a>
+      ${deliverLink("deliver-to--desktop", address)}
+      ${search}
+      <div class="header-actions">
+        <a class="icon-link" href="/wishlist" aria-label="My wishlist" data-testid="wishlist-count" data-count-link="wishlist">${icon("heart", "icon-5")}</a>
+        <a class="icon-link" href="/cart" aria-label="Open basket" data-testid="cart-count" data-count-link="cart">${icon("shopping-basket", "icon-5")}</a>
+        <a class="avatar-link" href="/profile" aria-label="My profile">A</a>
+      </div>
+    </div>
+    <div class="wrap site-header__mobile-deliver">${deliverLink("", address)}</div>
+    ${nav}`;
+}
+
+function footerHtml() {
+  const links = ["About Us", "Contact", "FAQs", "Privacy Policy", "Terms"]
+    .map((label) => `<li>${label}</li>`)
+    .join("");
+  return `<div class="wrap site-footer__grid">
+      <div>
+        <p class="site-footer__brand">NAATI BASKET</p>
+        <p class="site-footer__blurb">Farm-fresh, authentic, and traceable Indian produce harvested daily and delivered with care to your kitchen.</p>
+      </div>
+      <div>
+        <h2>Quick Links</h2>
+        <ul class="site-footer__links">${links}</ul>
+      </div>
+      <div>
+        <h2>Connect With Us</h2>
+        <div class="site-footer__social">${icon("share-2", "icon-5")}${icon("mail", "icon-5")}</div>
+        <p class="site-footer__copy">© 2025 NAATI BASKET. All rights reserved.</p>
+      </div>
+    </div>`;
+}
+
+function setCount(link, count) {
+  if (!link) return;
+  let badge = link.querySelector(".icon-count");
+  if (count > 0) {
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "icon-count";
+      link.append(badge);
+    }
+    badge.textContent = String(count);
+  } else if (badge) {
+    badge.remove();
+  }
+}
+
+function paintDeliver(address) {
+  const state = deliverInner(address);
+  document.querySelectorAll("[data-deliver-link]").forEach((link) => {
+    link.setAttribute("aria-label", state.label);
+    const slot = link.querySelector("[data-deliver-label]");
+    if (slot) slot.innerHTML = state.html;
+  });
+}
+
+function paintCounts() {
+  setCount(document.querySelector('[data-count-link="wishlist"]'), wishlistCount());
+  setCount(document.querySelector('[data-count-link="cart"]'), cartCount());
+  paintDeliver(getDefaultAddress());
+}
+
+function setActiveCategory(name) {
+  document.querySelectorAll("[data-nav]").forEach((link) => {
+    if (link.dataset.nav === name) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+}
+
+function bindCategoryNav() {
+  const nav = document.querySelector("[data-testid='header-category-nav']");
+  if (!nav) return;
+  setActiveCategory(categoryFromHash(window.location.hash));
+  nav.addEventListener("click", (event) => {
+    const link = event.target.closest("[data-nav]");
+    if (!link) return;
+    const section = document.getElementById(link.dataset.section || "");
+    if (!section) return;
+    event.preventDefault();
+    setActiveCategory(link.dataset.nav);
+    section.scrollIntoView({ behavior: "smooth", block: "start" });
+    const hash = link.dataset.hash || "";
+    const next = `${window.location.pathname}${window.location.search}${hash ? `#${hash}` : ""}`;
+    window.history.replaceState(null, "", next);
+    window.dispatchEvent(new CustomEvent("naati:hash"));
+  });
+}
+
+function bindScrollSpy() {
+  if (typeof IntersectionObserver === "undefined") return;
+  const ids = [...new Set(HOME_NAV.map((item) => item.sectionId))];
+  const elements = ids.map((id) => document.getElementById(id)).filter(Boolean);
+  if (elements.length === 0) return;
+  const visible = new Map();
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) visible.set(entry.target.id, entry.intersectionRatio);
+        else visible.delete(entry.target.id);
+      }
+      let bestId = null;
+      let bestRatio = 0;
+      for (const [id, ratio] of visible) {
+        if (ratio >= bestRatio) {
+          bestRatio = ratio;
+          bestId = id;
+        }
+      }
+      if (!bestId) return;
+      setActiveCategory(categoryFromSectionId(bestId, window.location.hash));
+    },
+    { rootMargin: "-25% 0px -55% 0px", threshold: [0.1, 0.25, 0.5, 0.75] },
+  );
+  elements.forEach((el) => observer.observe(el));
+}
+
+/**
+ * Fill #site-header and #site-footer.
+ * home: true adds the search field, category chips, and scroll-spy.
+ */
+export function mountChrome({ home = false } = {}) {
+  const header = document.getElementById("site-header");
+  const footer = document.getElementById("site-footer");
+  const address = getDefaultAddress();
+  if (header) {
+    header.classList.add("site-header");
+    if (home) header.classList.add("site-header--home");
+    header.innerHTML = headerHtml(home, address);
+    if (home) {
+      bindCategoryNav();
+      bindScrollSpy();
+    }
+  }
+  if (footer) {
+    footer.classList.add("site-footer");
+    footer.innerHTML = footerHtml();
+  }
+  paintCounts();
+  subscribeStore(paintCounts);
+}
