@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Storefront;
 
+use App\Models\Category;
 use App\Services\StorefrontCatalogueService;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Url;
@@ -26,17 +27,81 @@ class Home extends Component
         $allowed = ['all', 'naati', 'under50', 'leafy'];
 
         if (str_starts_with($filter, 'category:')) {
-            $this->filter = $filter;
-            $this->category = substr($filter, strlen('category:'));
+            $this->selectMainCategory(substr($filter, strlen('category:')));
+
+            return;
+        }
+
+        if ($filter === 'all') {
+            $this->clearCatalogueFilters();
 
             return;
         }
 
         $this->filter = in_array($filter, $allowed, true) ? $filter : 'all';
+    }
 
-        if ($this->filter !== 'all') {
-            $this->category = '';
+    public function selectMainCategory(string $slug): void
+    {
+        $slug = trim($slug);
+
+        if ($slug === '') {
+            return;
         }
+
+        $main = Category::query()->active()->whereNull('parent_id')->where('slug', $slug)->first()
+            ?? Category::query()->active()->where('slug', $slug)->first();
+
+        if ($main === null) {
+            return;
+        }
+
+        $isOpenForThis = $this->category === $main->slug
+            || $this->categoryBelongsToParent($this->category, $main);
+
+        if ($isOpenForThis) {
+            $this->category = '';
+
+            return;
+        }
+
+        $this->category = $main->slug;
+    }
+
+    public function selectSubCategory(string $parentSlug, string $childSlug): void
+    {
+        $parentSlug = trim($parentSlug);
+        $childSlug = trim($childSlug);
+
+        if ($parentSlug === '' || $childSlug === '') {
+            return;
+        }
+
+        if ($this->category === $childSlug) {
+            $this->category = $parentSlug;
+
+            return;
+        }
+
+        $child = Category::query()->active()->where('slug', $childSlug)->first();
+
+        if ($child === null) {
+            return;
+        }
+
+        $this->category = $child->slug;
+    }
+
+    public function clearCatalogueFilters(): void
+    {
+        $this->filter = 'all';
+        $this->category = '';
+        $this->search = '';
+    }
+
+    public function clearCategoryFilter(): void
+    {
+        $this->category = '';
     }
 
     public function updatedSearch(string $value): void
@@ -61,10 +126,31 @@ class Home extends Component
         );
 
         $categories = $catalogue->categoryCards();
+        $initialOpenCategoryId = null;
+
+        if ($this->category !== '') {
+            foreach ($categories as $categoryCard) {
+                if (($categoryCard['slug'] ?? '') === $this->category) {
+                    $initialOpenCategoryId = $categoryCard['id'];
+                    break;
+                }
+
+                foreach ($categoryCard['children'] ?? [] as $child) {
+                    if (($child['slug'] ?? '') === $this->category) {
+                        $initialOpenCategoryId = $categoryCard['id'];
+                        break 2;
+                    }
+                }
+            }
+        }
+
+        $allActive = $this->filter === 'all' && $this->category === '' && $this->search === '';
 
         return view('storefrontend.pages.home', [
             'catalogueProducts' => $products,
             'catalogueCategories' => $categories,
+            'initialOpenCategoryId' => $initialOpenCategoryId,
+            'allFiltersCleared' => $allActive,
             'catalogueMeta' => [
                 'filter' => $this->filter,
                 'category' => $this->category,
@@ -87,5 +173,21 @@ class Home extends Component
             'pageScript' => 'home',
             'robots' => null,
         ]);
+    }
+
+    private function categoryBelongsToParent(string $categorySlug, Category $parent): bool
+    {
+        if ($categorySlug === '') {
+            return false;
+        }
+
+        $child = Category::query()->active()->where('slug', $categorySlug)->first();
+
+        if ($child === null) {
+            return false;
+        }
+
+        return in_array((int) $child->id, $parent->descendantIdsIncludingSelf(), true)
+            && (int) $child->id !== (int) $parent->id;
     }
 }

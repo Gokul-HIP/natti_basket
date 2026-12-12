@@ -25,15 +25,34 @@ class StorefrontCatalogueService
     ) {}
 
     /**
+     * Root categories for the Shop by Category accordion.
+     * Main cards count active children; child cards count publishable products.
+     *
      * @return Collection<int, array<string, mixed>>
      */
     public function categoryCards(int $limit = 6): Collection
     {
         return Category::query()
             ->active()
+            ->whereNull('parent_id')
             ->withCount([
+                'children as active_children_count' => static function (Builder $query): void {
+                    $query->active();
+                },
                 'products as publishable_products_count' => static function (Builder $query): void {
                     $query->publishable();
+                },
+            ])
+            ->with([
+                'children' => static function ($query): void {
+                    $query->active()
+                        ->withCount([
+                            'products as publishable_products_count' => static function (Builder $inner): void {
+                                $inner->publishable();
+                            },
+                        ])
+                        ->orderBy('display_order')
+                        ->orderBy('id');
                 },
             ])
             ->orderByDesc('is_featured')
@@ -41,16 +60,52 @@ class StorefrontCatalogueService
             ->orderBy('id')
             ->limit($limit)
             ->get()
-            ->map(fn (Category $category): array => [
-                'id' => $category->id,
-                'slug' => $category->slug,
-                'name' => $category->name,
-                'description' => $category->description,
-                'count' => (int) $category->publishable_products_count,
-                'img' => $this->publicImageUrl($category->image_path) ?? self::FALLBACK_IMAGE,
-                'href' => '/#products?category='.urlencode($category->slug),
-            ])
+            ->map(function (Category $category): array {
+                $childCount = (int) $category->active_children_count;
+                $children = $category->children
+                    ->map(fn (Category $child): array => $this->categoryCardPayload(
+                        $child,
+                        (int) $child->publishable_products_count,
+                        'product',
+                        'products',
+                    ))
+                    ->values()
+                    ->all();
+
+                $payload = $this->categoryCardPayload(
+                    $category,
+                    $childCount,
+                    'sub-category',
+                    'sub-categories',
+                );
+                $payload['children'] = $children;
+                $payload['productCount'] = (int) $category->publishable_products_count;
+                $payload['expandable'] = $children !== [];
+
+                return $payload;
+            })
             ->values();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function categoryCardPayload(
+        Category $category,
+        int $count,
+        string $singular,
+        string $plural,
+    ): array {
+        return [
+            'id' => $category->id,
+            'slug' => $category->slug,
+            'name' => $category->name,
+            'description' => $category->description,
+            'count' => $count,
+            'countLabel' => $count.' '.($count === 1 ? $singular : $plural),
+            'img' => $this->publicImageUrl($category->image_path) ?? self::FALLBACK_IMAGE,
+            'href' => '/#products?category='.urlencode($category->slug),
+        ];
     }
 
     /**
@@ -318,9 +373,7 @@ class StorefrontCatalogueService
             return;
         }
 
-        $ids = $this->categoryAndDescendantIds($category);
-
-        $query->whereIn('products.category_id', $ids);
+        $query->whereIn('products.category_id', $category->descendantIdsIncludingSelf());
     }
 
     private function applyNamedFilter(Builder $query, string $filter): void
@@ -375,31 +428,6 @@ class StorefrontCatalogueService
     /**
      * @return list<int>
      */
-    private function categoryAndDescendantIds(Category $category): array
-    {
-        $ids = [$category->id];
-        $frontier = [$category->id];
-
-        while ($frontier !== []) {
-            $children = Category::query()
-                ->active()
-                ->whereIn('parent_id', $frontier)
-                ->pluck('id')
-                ->all();
-
-            $frontier = [];
-
-            foreach ($children as $childId) {
-                if (! in_array($childId, $ids, true)) {
-                    $ids[] = $childId;
-                    $frontier[] = $childId;
-                }
-            }
-        }
-
-        return $ids;
-    }
-
     private function normalizeSearch(?string $search): ?string
     {
         if ($search === null) {

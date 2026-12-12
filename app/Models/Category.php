@@ -62,6 +62,39 @@ class Category extends Model
 
     public function scopeActive(Builder $query): Builder
     {
-        return $query->where('categories.is_active', true);
+        // qualifyColumn keeps self-referential withCount/with constraints on the related row,
+        // not the parent categories alias (hardcoded `categories.is_active` breaks those).
+        return $query->where($query->qualifyColumn('is_active'), true);
+    }
+
+    /**
+     * Active category id plus all active descendant ids (breadth-first, no N+1).
+     *
+     * @return list<int>
+     */
+    public function descendantIdsIncludingSelf(): array
+    {
+        $ids = [(int) $this->id];
+        $frontier = [(int) $this->id];
+
+        while ($frontier !== []) {
+            $children = self::query()
+                ->active()
+                ->whereIn('parent_id', $frontier)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+
+            $frontier = [];
+
+            foreach ($children as $childId) {
+                if (! in_array($childId, $ids, true)) {
+                    $ids[] = $childId;
+                    $frontier[] = $childId;
+                }
+            }
+        }
+
+        return $ids;
     }
 }

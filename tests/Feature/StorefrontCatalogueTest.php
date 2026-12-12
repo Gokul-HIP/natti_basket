@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Services\CatalogueMediaService;
+use App\Services\StorefrontCatalogueService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -190,7 +191,10 @@ class StorefrontCatalogueTest extends TestCase
             ->set('sort', 'price_asc')
             ->assertSee('Zesty Beans')
             ->assertSee('Alpha Beans')
-            ->assertDontSee('Hidden Beans');
+            ->assertDontSee('Hidden Beans')
+            ->assertSee('data-testid="catalogue-sort"', false)
+            ->assertSee('data-sort-option="price_asc"', false)
+            ->assertSee('wire:model.live="sort"', false);
 
         $html = Livewire::test(Home::class)
             ->set('search', 'Beans')
@@ -200,6 +204,165 @@ class StorefrontCatalogueTest extends TestCase
         $this->assertTrue(
             strpos($html, 'catalogue-product-zesty-beans') < strpos($html, 'catalogue-product-alpha-beans')
         );
+    }
+
+    public function test_shop_by_category_lists_roots_with_child_counts_and_nested_product_counts(): void
+    {
+        $vegetables = $this->makeCategory('Vegetables', 'vegetables', ['display_order' => 1]);
+        $tomato = $this->makeCategory('Tomato', 'tomato', [
+            'parent_id' => $vegetables->id,
+            'depth' => 1,
+            'display_order' => 1,
+        ]);
+        $onion = $this->makeCategory('Onion', 'onion', [
+            'parent_id' => $vegetables->id,
+            'depth' => 1,
+            'display_order' => 2,
+        ]);
+        $this->makeCategory('Dormant Child', 'dormant-child', [
+            'parent_id' => $vegetables->id,
+            'depth' => 1,
+            'is_active' => false,
+            'display_order' => 3,
+        ]);
+        $this->makeProduct($tomato, [
+            'name' => 'Naati Tomato',
+            'slug' => 'naati-tomato-card',
+            'sku' => 'NB-TOM-CARD',
+            'selling_price_paise' => 2200,
+            'actual_price_paise' => 2500,
+        ]);
+        $this->makeProduct($onion, [
+            'name' => 'Red Onion',
+            'slug' => 'red-onion-card',
+            'sku' => 'NB-ON-CARD',
+            'selling_price_paise' => 5000,
+            'actual_price_paise' => 6000,
+        ]);
+        $this->makeProduct($onion, [
+            'name' => 'Hidden Onion',
+            'slug' => 'hidden-onion-card',
+            'sku' => 'NB-ON-HIDE',
+            'selling_price_paise' => 1000,
+            'actual_price_paise' => 1200,
+            'is_active' => false,
+        ]);
+
+        $vegetables->refresh();
+        $this->assertSame(2, $vegetables->children()->active()->count());
+
+        $cards = app(StorefrontCatalogueService::class)->categoryCards(20);
+        $vegCard = $cards->firstWhere('slug', 'vegetables');
+        $this->assertNotNull($vegCard);
+        $this->assertSame(2, $vegCard['count']);
+        $this->assertSame('2 sub-categories', $vegCard['countLabel']);
+        $this->assertCount(2, $vegCard['children']);
+
+        $response = $this->get(route('storefront.home'));
+
+        $response->assertOk();
+        $response->assertSee('data-testid="catalogue-categories"', false);
+        $response->assertSee('data-testid="category-card-vegetables"', false);
+        $response->assertSee('2 sub-categories');
+        $response->assertSee('id="cat-subs-'.$vegetables->id.'"', false);
+        $response->assertSee('data-testid="category-card-tomato"', false);
+        $response->assertSee('data-testid="category-card-onion"', false);
+        $response->assertSee('1 product');
+        $response->assertDontSee('Dormant Child');
+        $response->assertDontSee('0 varieties');
+
+        $html = $response->getContent();
+        $vegPos = strpos($html, 'data-testid="category-card-vegetables"');
+        $tomatoPos = strpos($html, 'data-testid="category-card-tomato"');
+        $subsPos = strpos($html, 'id="cat-subs-'.$vegetables->id.'"');
+        $this->assertNotFalse($vegPos);
+        $this->assertNotFalse($tomatoPos);
+        $this->assertNotFalse($subsPos);
+        $this->assertTrue($vegPos < $subsPos && $subsPos < $tomatoPos);
+        $this->assertStringContainsString('--cat-card-h', file_get_contents(resource_path('storefront/css/pages.css')));
+        $this->assertStringContainsString('cat-card__text', $html);
+    }
+
+    public function test_parent_and_child_category_filters_and_all_chip_reset(): void
+    {
+        $vegetables = $this->makeCategory('Vegetables', 'vegetables', ['display_order' => 1]);
+        $tomato = $this->makeCategory('Tomato', 'tomato', [
+            'parent_id' => $vegetables->id,
+            'depth' => 1,
+            'display_order' => 1,
+        ]);
+        $onion = $this->makeCategory('Onion', 'onion', [
+            'parent_id' => $vegetables->id,
+            'depth' => 1,
+            'display_order' => 2,
+        ]);
+        $this->makeCategory('Dormant Child', 'dormant-child', [
+            'parent_id' => $vegetables->id,
+            'depth' => 1,
+            'is_active' => false,
+            'display_order' => 3,
+        ]);
+        $this->makeProduct($tomato, [
+            'name' => 'Naati Tomato',
+            'slug' => 'naati-tomato-filter',
+            'sku' => 'NB-TOM-F',
+            'selling_price_paise' => 2200,
+            'actual_price_paise' => 2500,
+        ]);
+        $this->makeProduct($onion, [
+            'name' => 'Red Onion',
+            'slug' => 'red-onion-filter',
+            'sku' => 'NB-ON-F',
+            'selling_price_paise' => 5000,
+            'actual_price_paise' => 6000,
+        ]);
+        $this->makeProduct($onion, [
+            'name' => 'Ghost Onion',
+            'slug' => 'ghost-onion-filter',
+            'sku' => 'NB-ON-G',
+            'selling_price_paise' => 1000,
+            'actual_price_paise' => 1200,
+            'is_active' => false,
+        ]);
+        $this->makeProduct($vegetables, [
+            'name' => 'Mixed Veg Direct',
+            'slug' => 'mixed-veg-direct',
+            'sku' => 'NB-MV-F',
+            'selling_price_paise' => 3000,
+            'actual_price_paise' => 3500,
+        ]);
+
+        $this->assertSame(
+            [(int) $vegetables->id, (int) $tomato->id, (int) $onion->id],
+            $vegetables->fresh()->descendantIdsIncludingSelf()
+        );
+
+        Livewire::test(Home::class)
+            ->call('selectMainCategory', 'vegetables')
+            ->assertSet('category', 'vegetables')
+            ->assertSee('Naati Tomato')
+            ->assertSee('Red Onion')
+            ->assertSee('Mixed Veg Direct')
+            ->assertDontSee('Ghost Onion')
+            ->call('selectSubCategory', 'vegetables', 'tomato')
+            ->assertSet('category', 'tomato')
+            ->assertSee('Naati Tomato')
+            ->assertDontSee('Red Onion')
+            ->assertDontSee('Mixed Veg Direct')
+            ->call('selectSubCategory', 'vegetables', 'tomato')
+            ->assertSet('category', 'vegetables')
+            ->assertSee('Red Onion')
+            ->set('search', 'Onion')
+            ->set('filter', 'naati')
+            ->call('clearCatalogueFilters')
+            ->assertSet('category', '')
+            ->assertSet('filter', 'all')
+            ->assertSet('search', '')
+            ->assertSee('Naati Tomato')
+            ->assertSee('Red Onion')
+            ->assertSee('Mixed Veg Direct')
+            ->assertSeeHtml('data-testid="catalogue-filter-all"')
+            ->assertSeeHtml('aria-pressed="true"');
     }
 
     public function test_product_image_media_route_serves_publishable_images_only(): void
