@@ -6,6 +6,7 @@
 .phpactor.json
 .claude
 .phpunit.result.cache
+/docs/agent.md
 /.codex
 /.cursor/
 /.idea

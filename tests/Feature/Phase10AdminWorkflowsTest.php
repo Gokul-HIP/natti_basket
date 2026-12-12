@@ -223,7 +223,7 @@ class Phase10AdminWorkflowsTest extends TestCase
             ->assertHasNoErrors();
 
         $auto = Coupon::query()->where('title', 'Auto Offer')->firstOrFail();
-        $this->assertStringStartsWith('NB-AUTO-', (string) $auto->code);
+        $this->assertStringStartsWith('NB-FRESH-', (string) $auto->code);
         $this->assertSame('automatic', $auto->application_mode?->value);
     }
 

@@ -37,6 +37,7 @@ class Index extends Component
         Gate::authorize('last-minute-additions.manage');
         $this->resetForm();
         $this->resetValidation();
+        $this->dispatch('open-modal', name: 'lma-form-modal');
     }
 
     public function startEdit(int $additionId): void
@@ -51,6 +52,7 @@ class Index extends Component
         $this->startsAt = $addition->starts_at?->format('Y-m-d\TH:i') ?? now()->format('Y-m-d\TH:i');
         $this->endsAt = $addition->ends_at?->format('Y-m-d\TH:i') ?? now()->addDay()->format('Y-m-d\TH:i');
         $this->isActive = (bool) $addition->is_active;
+        $this->dispatch('open-modal', name: 'lma-form-modal');
     }
 
     public function saveAddition(LastMinuteAdditionService $service): void
@@ -92,6 +94,7 @@ class Index extends Component
         }
 
         $this->resetForm();
+        $this->dispatch('close-modal', name: 'lma-form-modal');
         $this->dispatch('naati-toast', type: 'success', title: $toast, message: 'Last-Minute Addition configured.');
     }
 

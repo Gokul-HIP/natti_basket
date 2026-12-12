@@ -7,6 +7,7 @@ use App\Enums\CouponCooldownUnit;
 use App\Enums\CouponDiscountType;
 use App\Enums\CouponEligibilityScope;
 use App\Models\Coupon;
+use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,21 @@ use Illuminate\Validation\ValidationException;
 
 class CouponAdminService
 {
-    private const AUTOMATIC_CODE_PREFIX = 'NB-FRESH-';
+    public const SETTING_KEY_AUTOMATIC_CODE_PREFIX = 'coupon.automatic_code_prefix';
+
+    public const SETTING_KEY_RESERVED_AUTOMATIC_PREFIXES = 'coupon.automatic_code_reserved_prefixes';
+
+    public const DEFAULT_AUTOMATIC_CODE_PREFIX = 'NB-FRESH-';
+
+    /**
+     * Historically used automatic prefixes that stay reserved forever.
+     *
+     * @var list<string>
+     */
+    public const SEED_RESERVED_AUTOMATIC_PREFIXES = [
+        'NB-AUTO-',
+        'NB-FRESH-',
+    ];
 
     private const CODE_SUFFIX_BYTES = 3;
 
@@ -23,6 +38,102 @@ class CouponAdminService
     public function __construct(
         private readonly AuditLogger $auditLogger,
     ) {}
+
+    public function automaticCodePrefix(): string
+    {
+        $raw = SystemSetting::query()
+            ->where('key', self::SETTING_KEY_AUTOMATIC_CODE_PREFIX)
+            ->value('value');
+
+        if (! is_string($raw) || $raw === '') {
+            return self::DEFAULT_AUTOMATIC_CODE_PREFIX;
+        }
+
+        return $this->normalizePrefix($raw) ?? self::DEFAULT_AUTOMATIC_CODE_PREFIX;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function reservedAutomaticCodePrefixes(): array
+    {
+        $stored = $this->readReservedPrefixesFromStore();
+        $merged = array_values(array_unique([
+            ...self::SEED_RESERVED_AUTOMATIC_PREFIXES,
+            ...$stored,
+            $this->automaticCodePrefix(),
+        ]));
+
+        usort($merged, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+
+        return $merged;
+    }
+
+    public function updateAutomaticCodePrefix(User $actor, string $prefix): string
+    {
+        if (! $actor->can('coupons.manage')) {
+            abort(403);
+        }
+
+        $normalized = $this->normalizePrefix($prefix);
+        if ($normalized === null) {
+            throw ValidationException::withMessages([
+                'automatic_coupon_prefix' => 'Automatic coupon prefix is required.',
+            ]);
+        }
+
+        $this->assertValidAutomaticPrefixFormat($normalized);
+
+        $manualConflict = Coupon::query()
+            ->where('application_mode', CouponApplicationMode::Manual->value)
+            ->where('code', 'like', $normalized.'%')
+            ->exists();
+
+        if ($manualConflict) {
+            throw ValidationException::withMessages([
+                'automatic_coupon_prefix' => "Cannot use {$normalized}: an existing manual coupon code already starts with this prefix.",
+            ]);
+        }
+
+        $previous = $this->automaticCodePrefix();
+
+        if ($previous === $normalized) {
+            return $normalized;
+        }
+
+        DB::transaction(function () use ($actor, $normalized, $previous): void {
+            $row = SystemSetting::query()->firstOrNew(['key' => self::SETTING_KEY_AUTOMATIC_CODE_PREFIX]);
+            $row->value = $normalized;
+            $row->updated_by = $actor->id;
+            $row->save();
+
+            $reserved = array_values(array_unique([
+                ...self::SEED_RESERVED_AUTOMATIC_PREFIXES,
+                ...$this->readReservedPrefixesFromStore(),
+                $previous,
+                $normalized,
+            ]));
+
+            $history = SystemSetting::query()->firstOrNew(['key' => self::SETTING_KEY_RESERVED_AUTOMATIC_PREFIXES]);
+            $history->value = json_encode($reserved, JSON_THROW_ON_ERROR);
+            $history->updated_by = $actor->id;
+            $history->save();
+        }, 5);
+
+        $setting = SystemSetting::query()
+            ->where('key', self::SETTING_KEY_AUTOMATIC_CODE_PREFIX)
+            ->first();
+
+        $this->auditLogger->log(
+            action: 'coupon.automatic_prefix_updated',
+            subject: $setting,
+            targetLabel: self::SETTING_KEY_AUTOMATIC_CODE_PREFIX,
+            previousState: ['automatic_coupon_prefix' => $previous],
+            newState: ['automatic_coupon_prefix' => $normalized],
+        );
+
+        return $normalized;
+    }
 
     /**
      * @param  array<string, mixed>  $data
@@ -263,14 +374,13 @@ class CouponAdminService
         $submitted = $codeProvided ? $this->normalizeCode($request['code']) : null;
 
         if ($existingMode === CouponApplicationMode::Automatic) {
-            if ($submitted === null
-                || $submitted === $existingCode
-                || str_starts_with($submitted, self::AUTOMATIC_CODE_PREFIX)) {
+            if ($submitted === null || $submitted === $existingCode) {
                 throw ValidationException::withMessages([
                     'code' => 'Enter a new manual coupon code. Automatic codes cannot be reused as manual codes.',
                 ]);
             }
 
+            $this->assertManualCodeDoesNotUseReservedPrefix($submitted);
             $this->assertUniqueCode($submitted, $existing);
 
             return $submitted;
@@ -292,12 +402,7 @@ class CouponAdminService
             ]);
         }
 
-        if (str_starts_with($submitted, self::AUTOMATIC_CODE_PREFIX)) {
-            throw ValidationException::withMessages([
-                'code' => 'Manual coupon codes cannot use the NB-AUTO- prefix.',
-            ]);
-        }
-
+        $this->assertManualCodeDoesNotUseReservedPrefix($submitted);
         $this->assertUniqueCode($submitted, $existing);
 
         return $submitted;
@@ -339,9 +444,11 @@ class CouponAdminService
 
     private function generateUniqueAutomaticCode(): string
     {
+        $prefix = $this->automaticCodePrefix();
+
         for ($attempt = 0; $attempt < self::CODE_GENERATION_ATTEMPTS; $attempt++) {
             $suffix = strtoupper(bin2hex(random_bytes(self::CODE_SUFFIX_BYTES)));
-            $code = self::AUTOMATIC_CODE_PREFIX.$suffix;
+            $code = $prefix.$suffix;
 
             if (! Coupon::query()->where('code', $code)->exists()) {
                 return $code;
@@ -351,6 +458,85 @@ class CouponAdminService
         throw ValidationException::withMessages([
             'code' => 'Unable to generate a unique coupon code. Please try again.',
         ]);
+    }
+
+    private function normalizePrefix(mixed $prefix): ?string
+    {
+        if (! is_string($prefix)) {
+            return null;
+        }
+
+        $normalized = strtoupper(trim($prefix));
+
+        return $normalized === '' ? null : $normalized;
+    }
+
+    private function assertValidAutomaticPrefixFormat(string $prefix): void
+    {
+        $length = strlen($prefix);
+
+        if ($length < 2 || $length > 12) {
+            throw ValidationException::withMessages([
+                'automatic_coupon_prefix' => 'Automatic coupon prefix must be 2 to 12 characters.',
+            ]);
+        }
+
+        if (! preg_match('/^[A-Z0-9-]+$/', $prefix)) {
+            throw ValidationException::withMessages([
+                'automatic_coupon_prefix' => 'Automatic coupon prefix may only contain A-Z, 0-9, and hyphens.',
+            ]);
+        }
+
+        if (! str_ends_with($prefix, '-')) {
+            throw ValidationException::withMessages([
+                'automatic_coupon_prefix' => 'Automatic coupon prefix must end with a hyphen.',
+            ]);
+        }
+    }
+
+    private function assertManualCodeDoesNotUseReservedPrefix(string $code): void
+    {
+        foreach ($this->reservedAutomaticCodePrefixes() as $prefix) {
+            if (str_starts_with($code, $prefix)) {
+                throw ValidationException::withMessages([
+                    'code' => "Manual coupon codes cannot use the {$prefix} prefix.",
+                ]);
+            }
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function readReservedPrefixesFromStore(): array
+    {
+        $raw = SystemSetting::query()
+            ->where('key', self::SETTING_KEY_RESERVED_AUTOMATIC_PREFIXES)
+            ->value('value');
+
+        if (! is_string($raw) || $raw === '') {
+            return [];
+        }
+
+        try {
+            $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return [];
+        }
+
+        if (! is_array($decoded)) {
+            return [];
+        }
+
+        $prefixes = [];
+        foreach ($decoded as $item) {
+            $normalized = $this->normalizePrefix($item);
+            if ($normalized !== null) {
+                $prefixes[] = $normalized;
+            }
+        }
+
+        return array_values(array_unique($prefixes));
     }
 
     /**

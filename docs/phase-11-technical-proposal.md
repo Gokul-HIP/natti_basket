@@ -1,9 +1,9 @@
 # Naatibasket Phase 11 — Technical Proposal
 
-**Status:** Planning draft — awaiting owner review and explicit go-ahead before any Phase 11 implementation  
-**Date:** 2026-12-11  
-**Sources:** `docs/agent.md` Phase 11 planning brief; existing Phase 1–10 codebase inventory  
-**Revision:** Initial consolidated proposal (admin-first + domain services)
+**Status:** Owner decisions incorporated — awaiting explicit go-ahead before any Phase 11 implementation  
+**Date:** 2026-12-12  
+**Sources:** `docs/agent.md` Phase 11 refinement brief; owner-approved Phase 11 decisions; existing Phase 1–10 codebase inventory; `docs/phase-10-technical-proposal.md` (Phase 10 CLOSED)  
+**Revision:** Consistency refinement — confirmation-time cashback snapshots; mandatory completed+settled credit gate; precise wallet/lot/recovery accounting; expiry vs recovery distinction; referral campaign post-end reward eligibility; `cashback.multiple_credits_enabled`; FIFO spend/expiry semantics; required Coupon settings slice; cleaned technical questions.
 
 > This document is documentation only. No migrations, application code, seeders, tests, permissions, routes, or database records were created or modified by this planning pass—only this proposal file.
 
@@ -27,22 +27,25 @@ Both databases remain unchanged. When implementation is explicitly authorized, s
 - No GPS or live delivery tracking.
 - No Filament; keep custom Livewire/Blade admin UI.
 - Customer-facing storefront remains owned by the external frontend developer.
-- Do not reopen Phase 10 promotion/coupon/deal business rules.
+- Do not reopen Phase 10 promotion/coupon/deal **math or redemption state machines** as redesign work; Phase 11 **requires** Admin Coupon policy settings that expose previously approved Phase 10 business policies as configurable knobs with the same initial defaults (§3.8, §12, §16).
 - Preserve accepted Phase 1–10 functionality.
 
 **Phase 10 remains CLOSED.** Browser verification checklist in `docs/agent.md` is verification-only and does not reopen Phase 10 implementation.
 
 ---
 
-## 1. Scope defaults (planning baseline)
+## 1. Scope defaults (locked by owner decisions)
 
-These defaults lock architecture for the proposal. They can be revised during owner review before build approval; they are not implementation authorization.
+These defaults lock architecture for the proposal. They are **not** implementation authorization.
 
 1. **Admin-first + domain services.** Build admin Customer 360 surfaces and server-side domain models/services. Do **not** add customer REST APIs in Phase 11. Shape services so a later API layer can call the same methods.
-2. **Persisted cart and wishlist** as first-class tables owned by `customer_profile_id`. Admin can view/manage in Phase 11. Reuse `CartPricingService` for pricing only—it is not storage.
-3. **Wallet + cashback share one ledger.** Immutable ledger entries + cached balance on a wallet account. Cashback rules accrue credits by posting ledger entries.
-4. **Referrals** extend unused `customer_profiles.referred_by` with invite codes and reward postings into the wallet ledger—no parallel referral balance.
-5. **Reorder** clones eligible prior order lines into a cart/order draft, revalidates price/stock, then creates via existing `OrderService` patterns—never silently replay old paise snapshots.
+2. **Persisted cart and wishlist** as first-class tables owned by `customer_profile_id`. Converted carts are **preserved**; a **fresh active cart** is created when needed. Active carts do **not** auto-expire. Reuse `CartPricingService` for pricing only—it is not storage.
+3. **Wallet + cashback + referral rewards share one ledger.** Immutable ledger entries, credit lots with allocation tracing, cached balance, and outstanding recovery. Recovery blocks spending and is offset by future credits before spendable balance increases (**non-bypassable**).
+4. **Cashback:** evaluate + snapshot at **successful order confirmation**; credit only after **completed** + **successful payment settlement**; each qualifying order may earn its own lot when `cashback.multiple_credits_enabled` (default **true**).
+5. **Referrals** extend unused `customer_profiles.referred_by` with `NB-REF-` sequence codes, campaign settings, attribution-time snapshots, and reward postings into the wallet ledger—no parallel referral balance. Campaign end blocks **new** attributions only; existing attributions keep snapshotted eligibility.
+6. **Reorder** is limited to **completed** orders; clones lines into cart/order draft; revalidates **current** price/stock; creates via existing `OrderService` patterns—never silently replay old paise snapshots.
+7. **Centralized Admin settings** for Cashback, Coupons, and Referrals: permission-controlled (view vs update where appropriate), audit-logged, prospective only; prior owner decisions become initial defaults. **Coupon policy settings are a required Phase 11 slice.**
+8. **Deferred in Phase 11:** wallet spending on admin-created manual orders; refund-to-wallet as a refund destination.
 
 ---
 
@@ -55,10 +58,12 @@ These defaults lock architecture for the proposal. They can be revised during ow
 | Notes / prefs / addresses | `CustomerNoteService`, `CustomerPreferenceService`, `CustomerAddressService`, `CustomerManagementService` | Production-ready |
 | Cart pricing | `app/Services/CartPricingService.php` | Stateless deals + single-winner coupon pricing; used by `OrderService::createManualOrder` |
 | Orders | `OrderService::createManualOrder`, `Livewire/Admin/Orders/Create.php` | Only public create path; no reorder |
-| Permissions | `app/Support/PermissionRegistry.php` | `customers.*` only; no wallet/cart/wishlist/referral/reorder permissions |
+| Settings | `SystemSetting` / `SystemSettingService`, Admin Settings Livewire | MOV, maintenance, auto-assign; audit via `AuditLogger` |
+| Sequences | `CodeSequenceService` + `sequence_counters` | Prefix + padded unique sequences (reuse for `NB-REF-`) |
+| Permissions | `app/Support/PermissionRegistry.php` | `customers.*`, `settings.*`; no wallet/cart/wishlist/referral/reorder/cashback permissions |
 | Audit | `AuditLogger` / `AdminAuditLog` | Pattern for admin actions |
 
-**Gaps by module:** no cart/wishlist/wallet/cashback tables; referral attribution unused; Customer Show still treats Orders/Wallet/Wishlist as future placeholders even though Orders exist elsewhere; no `CustomerProfile::orders()` relation.
+**Gaps by module:** no cart/wishlist/wallet/cashback tables; referral attribution unused; Customer Show still treats Orders/Wallet/Wishlist as future placeholders even though Orders exist elsewhere; no `CustomerProfile::orders()` relation; no Cashback/Coupon/Referral policy settings UI beyond Phase 8 MOV/maintenance.
 
 ---
 
@@ -72,12 +77,12 @@ These defaults lock architecture for the proposal. They can be revised during ow
 
 **Workflows:**
 
-1. Open customer show → overview KPIs (orders count, LTV paid, open refunds, wallet balance, cart items, wishlist count, referral status).
-2. Tab: Orders — list/filter customer orders; link to existing order show.
-3. Tab: Cart — view persisted cart lines with live reprice summary.
-4. Tab: Wishlist — view/remove items.
-5. Tab: Wallet — balance, ledger, admin credit/debit (permission-gated).
-6. Tab: Referrals — invite code, referred-by, successful referrals, reward events.
+1. Open customer show → overview KPIs (orders count, LTV paid, open refunds, wallet balance, spendable, outstanding recovery, cart items, wishlist count, referral status).
+2. Tab: Orders — list/filter customer orders; link to existing order show; reorder action when eligible.
+3. Tab: Cart — view **active** cart lines with live reprice summary; optional history of converted carts.
+4. Tab: Wishlist — view/remove items; move-to-cart keeps wishlist row.
+5. Tab: Wallet — balance, spendable, outstanding recovery, ledger, credit lots, admin credit/debit (permission-gated; recovery rules apply).
+6. Tab: Referrals — invite code, referred-by, successful referrals, reward events / expiry.
 7. Existing tabs remain: overview, addresses, preferences, notes, activity/audit.
 
 **Acceptance criteria:**
@@ -86,33 +91,40 @@ These defaults lock architecture for the proposal. They can be revised during ow
 - Orders tab lists only that customer’s orders.
 - Placeholders for Orders/Wallet/Wishlist are replaced by real tabs.
 - `CustomerProfile::orders()` relationship exists and is used.
+- Outstanding recovery (if any) is visible on overview and Wallet tab.
 
-**Test scenarios:** customer with zero activity; customer with orders + wallet + cart; unauthorized role cannot open wallet mutate actions.
+**Test scenarios:** customer with zero activity; customer with orders + wallet + recovery + cart; unauthorized role cannot open wallet mutate actions.
 
 ---
 
 ### 3.2 Cart
 
-**Goal:** Persist one active cart per customer (admin-visible); price via existing engine.
+**Goal:** Persist carts per customer (admin-visible); price via existing engine; retain conversion history.
 
 **Actors:** Admin with cart view/manage permissions; later storefront via same services.
 
 **Workflows:**
 
-1. Ensure cart for customer (create empty if missing).
+1. Ensure **active** cart for customer (create empty if missing).
 2. Add/update/remove line (`product_id`, `qty_milli`).
 3. Reprice on demand via `CartPricingService::priceCart`.
 4. Optional: apply entered coupon code for preview only (does not reserve claim until order create).
-5. Clear cart after successful order create that consumed it (or mark converted).
+5. On successful order create that consumed the cart: set cart `status = converted`, set `converted_order_id`, **preserve** the converted cart and its lines; create a **new empty active** cart for the customer.
+
+**Owner decisions:**
+
+- Converted carts are preserved; a fresh active cart is created (**D32**).
+- Active carts do **not** automatically expire (**D33**).
 
 **Acceptance criteria:**
 
-- At most one `active` cart per customer (unique constraint).
+- At most one `active` cart per customer (unique constraint / partial uniqueness strategy).
+- Converted carts remain queryable for history; they are not deleted or line-cleared in place as the sole row.
 - Inactive/missing products surface as line errors on reprice; do not silently charge.
 - Quantities use existing milli-quantity representation.
-- Admin can view cart from Customer 360.
+- Admin can view active cart (and converted history) from Customer 360.
 
-**Test scenarios:** add/update/remove; reprice with deal + coupon; duplicate active cart rejected; product deactivated still visible but flagged.
+**Test scenarios:** add/update/remove; reprice with deal + coupon; duplicate active cart rejected; convert preserves old cart and creates new active; product deactivated still visible but flagged; no TTL auto-abandon.
 
 ---
 
@@ -126,7 +138,7 @@ These defaults lock architecture for the proposal. They can be revised during ow
 
 1. Add product (idempotent unique per customer+product).
 2. Remove product.
-3. Optional “move to cart” (adds cart line; does not auto-remove wishlist unless configured—default: keep wishlist item).
+3. “Move to cart” adds/updates cart line; **does not remove** the wishlist item (**D34**).
 
 **Acceptance criteria:**
 
@@ -134,109 +146,191 @@ These defaults lock architecture for the proposal. They can be revised during ow
 - Inactive products remain listed but marked unavailable.
 - Admin wishlist tab on Customer 360.
 
-**Test scenarios:** add duplicate ignored/rejected cleanly; remove; move-to-cart creates/updates cart line.
+**Test scenarios:** add duplicate ignored/rejected cleanly; remove; move-to-cart creates/updates cart line **and** leaves wishlist row.
 
 ---
 
 ### 3.4 Wallet
 
-**Goal:** Auditable customer store credit with immutable ledger and cached balance.
+**Goal:** Auditable customer store credit with immutable ledger, credit-lot tracing, cached balances, and non-bypassable outstanding recovery.
 
 **Actors:**
 
 - View: `wallet.view`
-- Adjust: `wallet.adjust` (admin credit/debit with reason)
-- System posters: order payment allocation, refund-to-wallet, cashback accrual, referral reward (service-only)
+- Adjust: `wallet.adjust` (admin credit/debit with mandatory reason + note)
+- System posters: cashback accrual/reversal, referral reward/reversal, recovery offset, expiry clawback, spend allocation (service-only)
+- **Deferred:** order wallet payment on admin manual orders; refund-to-wallet destination (**D36 / D37**)
 
 **Workflows:**
 
 1. Lazy-create wallet account on first credit or first Customer 360 wallet tab open.
-2. Post ledger entry (credit/debit) inside DB transaction; update cached balance; reject overdraft on debit.
-3. Admin adjustment requires reason code + free-text note; audit log.
-4. Checkout wallet spend (future storefront / later API): reserve or immediate debit at order create—Phase 11 admin may simulate “apply wallet to manual order” only if explicitly approved in open questions; default for Phase 11 admin is **view + adjust**, with order payment integration as slice 4+.
+2. Post ledger entry (credit/debit) inside DB transaction with row lock on wallet account; update cached fields; maintain credit lots and allocation rows (§5).
+3. Admin adjustment requires reason code + free-text note; writes immutable ledger + `AuditLogger` (**D35**).
+4. **Outstanding recovery:** when a refund reversal cannot fully reclaim an original reward because funds were spent, increase `outstanding_recovery_paise` for the shortfall (**D15**). While `outstanding_recovery_paise > 0`, **block all wallet spending** (**D16**). No administrator may override this restriction (**D18**).
+5. **Credit offset order:** all future wallet credits (cashback, referral rewards, admin credits, and any later credit types) **first** reduce `outstanding_recovery_paise`; only the remainder becomes a spendable credit lot (**D17**).
+6. **Expiry** clawbacks expire only **remaining unspent** lot balance; expiry **never** creates outstanding recovery for amounts already spent (§5.4).
+7. Spending and expiry use FIFO lot order (§5.3).
 
 **Acceptance criteria:**
 
-- Balance always equals sum of ledger signed amounts (invariant testable).
-- Ledger rows immutable (no update/delete of posted rows; corrections via reversing entries).
+- Accounting invariants in §5.1 hold and are testable.
+- Ledger rows immutable (corrections via new entries only).
 - Idempotency key prevents duplicate system posts.
 - All amounts integer paise.
+- Admin cannot clear recovery or force spend while recovery > 0.
+- Every spend/reversal/expiry debit that consumes lot balance writes allocation row(s).
 
-**Test scenarios:** credit; debit; overdraft rejected; duplicate idempotency key no-ops/rejects; reverse entry restores balance; concurrent debit safety.
+**Test scenarios:** credit; debit; overdraft rejected; duplicate idempotency key no-ops/rejects; spent cashback refund → recovery; expiry of partially spent lot claws only remainder (no recovery); subsequent credits offset recovery first; admin cannot bypass spend block; lot allocations sum correctly.
 
 ---
 
 ### 3.5 Cashback
 
-**Goal:** Configurable accrual of wallet credits from completed eligible orders.
+**Goal:** Configurable accrual of wallet credits from orders, with confirmation-time snapshots, mandatory completed+settled credit gate, refund reversal, and FIFO expiry.
 
-**Actors:** Admin configures rules (`cashback.manage`); system accrues; admin views accruals (`cashback.view`).
+**Actors:** Admin configures rules and Cashback settings (`cashback.manage` / view); system snapshots, credits, reverses; admin views accruals (`cashback.view`).
 
 **Workflows:**
 
-1. Define active cashback rule (percent bps and/or fixed paise, MOV, start/end, product/category scope optional).
-2. On order reaching eligible status (default: `completed`), evaluate rules once; create accrual + wallet credit ledger post.
-3. Expiry: optional `expires_at` on accrual; expired unused cashback clawed back via ledger debit (if not yet spent—FIFO spend tracking required if expiry enabled).
-
-**Planning default for v1:** cashback credits are normal wallet balance (fungible) with **no FIFO expiry clawback in first slice**; rules may still store `expires_at` as informational until spend-tracking is approved. See open questions.
+1. Define cashback rules (percent bps and/or fixed paise, MOV, window, optional product/category scope, per-rule expiry days, priority).
+2. **Winner selection (default):** among eligible rules for an order, **highest eligible wins**; **stacking initially disabled** via `cashback.stacking_enabled = false` (**D6**).
+3. **Base amount:** final merchandise net after applicable discounts (deals, coupons, admin merchandise adjustments), **excluding delivery** (**D7**) — aligned with Phase 10 `merchandise_net_paise` semantics.
+4. **Confirmation-time evaluation (mandatory timing):** at **successful order confirmation**, evaluate eligible rules, select winner(s) per stacking setting, and **snapshot** reward type, reward value / calculation terms, base used, and expiry **duration** (days). Later rule edits or deactivation must not change this snapshot (**D11** timing corrected — snapshot at confirmation, not at credit).
+5. **Credit gate (mandatory, non-configurable):** credit wallet **only** when `order_status = completed` **and** payment is successfully settled, using the confirmation snapshot. Posting is **idempotent**. These conditions **cannot** be disabled via Admin settings (**D8** + §3.8.2).
+6. On credit: create wallet credit + credit lot; set `expires_at = credited_at + snapshotted_expiry_days` (null days ⇒ non-expiring lot if rule/settings allow null).
+7. **Multiple credits:** `cashback.multiple_credits_enabled` initial default **`true`**. When enabled, each qualifying order may earn its **own** independent accrual, wallet credit lot, and expiry. When disabled, a customer may receive at most one posted cashback credit (subsequent orders snapshot/skip per service rules — no second credit).
+8. **Refunds:** successful refunds trigger cashback reversal against the order’s accrual/lot (**D12**). Partial refunds reverse **proportionally**; full refunds reverse the **full** snapshotted amount (**D13**). Original credit ledger row stays immutable; reversal = separate ledger entries + lot/allocation updates (**D14**). Unspent lot balance is consumed first; shortfall of already-spent amount → outstanding recovery (**D15**).
+9. FIFO expiry processing on remaining lot balances only (**D19**, §5.4).
 
 **Acceptance criteria:**
 
-- One accrual evaluation per order per rule (idempotent).
-- Accrual posts wallet credit with `reason = cashback_accrual` and `reference` to order/accrual.
-- Deal/coupon interaction: cashback base = merchandise net after deals/coupons/admin adjustments (payable merchandise component)—confirm in open questions.
+- Snapshot written at confirmation; credit only after completed+settled; idempotent credit.
+- No settings key can disable the completed+settled credit gate.
+- Stacking off unless `cashback.stacking_enabled`; multiple order credits gated by `cashback.multiple_credits_enabled`.
+- Refund reversal uses lot remaining vs consumed; recovery only for spent shortfall.
+- Rule disable after confirmation does not alter snapshot or later credit amount.
 
-**Test scenarios:** eligible completed order accrues once; cancelled order does not; rule window closed skips; duplicate job safe.
+**Test scenarios:** confirmation snapshots without crediting; completed+settled credits once; unpaid/cancelled never credits; rule changed after confirmation does not change credit; stacking disabled picks highest only; multiple_credits on/off; full/partial refund reverse; spent → recovery; expiry claws unspent only; duplicate credit job safe.
 
 ---
 
 ### 3.6 Referrals
 
-**Goal:** Attribute new customers to referrers; reward via wallet when conditions met.
+**Goal:** Attribute new customers to referrers at registration; reward via wallet when first eligible order completes with settled payment; support campaign controls, attribution snapshots, refund reversal, and FIFO expiry.
 
 **Actors:** Admin view/manage (`referrals.view`, `referrals.manage`); system attribution + reward.
 
 **Workflows:**
 
-1. Each customer gets a unique referral code (e.g. `NB-REF-XXXXXX`) on activation or first referrals tab open.
-2. On registration/create, optional referral code sets `customer_profiles.referred_by` once (immutable after set).
-3. Reward trigger (default): referred customer’s **first** order reaches `completed`.
-4. Post wallet credits to referrer (and optionally referee) per active referral program settings.
-5. Anti-abuse: no self-referral; block if referrer == referee; optional same-mobile/email checks.
+1. Each customer gets a unique referral code automatically: prefix `NB-REF-` + unique sequence via `CodeSequenceService` (**D26**).
+2. On registration/create, optional referral code sets `customer_profiles.referred_by` **once**; attribution **cannot** change later (**D24**). Snapshot at attribution: referrer/referee reward amounts and **independent** expiry durations from then-current Referral settings (**D25**, **D29**). Null expiry days are permitted as an Admin choice meaning **non-expiring** for that reward type.
+3. Campaign controls: enable/disable + start/end (**D22**). Deactivation or expiry of the campaign **blocks new attributions only**. Existing attributed customers **retain snapshotted reward eligibility** and **can still earn** rewards after the campaign ends when their first qualifying order is completed and payment is settled (**D23** clarified).
+4. Both referrer and referred-customer rewards are configurable; initial defaults **₹50** referrer / **₹0** referred (**D20**, **D21**).
+5. Reward trigger: referred customer’s **first eligible** order is **completed** and payment **successfully settled** (**D27**).
+6. Post wallet credits per snapshotted amounts; create `referral_reward_events` + credit lots (`expires_at` from credit time + snapshotted days, or null if non-expiring).
+7. Successful refunds of the **qualifying** order reverse referral rewards (**D28**); immutable original credits + separate reversal ledger entries; spent shortfall → outstanding recovery (same wallet rules as cashback). **Partial vs full referral refund proportionality remains an unresolved owner decision (§17).**
+8. Expiry configurable independently per reward type (**D29**); FIFO processing (**D31**).
+9. Unlimited referrals initially permitted (**D30**).
+10. Anti-abuse: no self-referral; block if referrer == referee; optional same-mobile/email checks.
 
 **Acceptance criteria:**
 
-- `referred_by` set at most once.
-- Reward events idempotent per (program, referred_customer, reward_type).
+- `referred_by` set at most once; codes unique; format `NB-REF-` + sequence.
+- Reward events idempotent per `(referred_customer, reward_type)`.
 - Rewards only via wallet ledger.
+- Attribution snapshots immutable after set.
+- Campaign off: no new attribution; prior attributions still reward on qualifying order.
 
-**Test scenarios:** attribute on create; reject self-referral; reward once on first completed order; second order no extra reward; missing code ignored.
+**Test scenarios:** attribute on create; reject self-referral; reward after campaign ended if attributed earlier; reward once on first completed+settled order; second order no extra reward; refund reversal path; expiry FIFO; unlimited referrals; separate referrer/referee expiry including null=non-expiring.
 
 ---
 
 ### 3.7 Reorder
 
-**Goal:** Rebuild a new order/cart from a previous order with fresh pricing and availability.
+**Goal:** Rebuild a new order/cart from a previous **completed** order with fresh pricing and availability.
 
 **Actors:** Admin with `orders.create` + customer view; service reusable later for storefront.
 
 **Workflows:**
 
 1. From customer order history or order show → “Reorder”.
-2. Load source order items; skip inactive products (report skips).
-3. Build cart lines with quantities from source (milli).
-4. Reprice via `CartPricingService` (current deals/coupons—do **not** clone expired coupon codes automatically; admin may enter a new code).
-5. Confirm address/store defaults from customer; create via `OrderService::createManualOrder` (or intermediate “load into cart” only).
-
-**Eligible source statuses (default):** `completed`, `delivered` path equivalent (`completed`); exclude `cancelled` and pure return-terminal orders unless owner overrides.
+2. Reject sources that are not `completed` (**D38**).
+3. Load source order items; skip inactive/missing products (report skips).
+4. Build cart lines with quantities from source (milli).
+5. Reprice via `CartPricingService` using **current** prices and stock; do **not** clone expired coupon codes automatically; admin may enter a new code.
+6. Confirm address/store defaults from customer; create via `OrderService::createManualOrder` (or “load into cart” only).
 
 **Acceptance criteria:**
 
 - New order has new `order_code` and current catalogue prices unless a live deal applies.
-- Partial availability produces explicit skip list; does not fail entire reorder if ≥1 line remains (configurable—default allow partial).
+- Partial availability produces explicit skip list; proceed when ≥1 valid line remains (default allow partial).
 - Inventory reservation follows existing order create rules.
 
-**Test scenarios:** full reorder; partial skips; empty after skips fails validation; cancelled source rejected.
+**Test scenarios:** full reorder; partial skips; empty after skips fails validation; non-completed source rejected.
+
+---
+
+### 3.8 Admin-configurable settings (Cashback, Coupons, Referrals)
+
+**Goal:** Centralize business-policy knobs for Cashback, Coupons, and Referrals under Admin Settings (extending `SystemSettingService` / settings UI patterns), without allowing UI to bypass financial integrity.
+
+**Owner decisions:**
+
+- Centralized Admin-configurable settings for Cashback, Coupons, Referrals (**D1**).
+- Previously approved decisions become **initial default** setting values (**D2**).
+- Settings are **permission-controlled** and **audit-logged** (**D3**); separate **view** vs **update** where appropriate (**D40**).
+- Changes apply **prospectively** only; existing orders, coupon claims, referral attributions, cashback confirmation snapshots, and wallet transactions retain applicable snapshots (**D4**).
+- Financial integrity requirements are **never** bypassable through UI settings (**D5**).
+- Coupon settings expose configurable business policies while retaining all previously approved Phase 10 defaults (**D39**); this is a **required** Phase 11 slice (**§12**).
+
+#### 3.8.1 Configurable business policies (settings UI may change)
+
+| Domain | Setting (illustrative keys) | Initial default |
+|---|---|---|
+| Cashback | `cashback.enabled` | `true` |
+| Cashback | `cashback.stacking_enabled` | `false` (highest eligible wins) |
+| Cashback | `cashback.multiple_credits_enabled` | `true` (each qualifying order may earn its own credit/lot/expiry) |
+| Cashback | Per-rule rate/flat, MOV, window, priority, `expires_days_after_credit` | Rule CRUD; null expiry days = non-expiring if Admin chooses |
+| Coupons | Global MOV (`minimum_order_value_paise`) | ₹1,000 (`100000` paise) — already exists |
+| Coupons | Pending claim TTL minutes | `30` |
+| Coupons | Daily/calendar timezone | `Asia/Kolkata` |
+| Coupons | Window end semantics | exclusive end `starts_at <= now < ends_at` |
+| Coupons | Single-winner / no coupon stacking | `true` |
+| Coupons | Auto may replace lower-value manual | `true` |
+| Coupons | Tie-break policy | higher discount → lower priority → lower ID; retain manual on equal benefit |
+| Coupons | Full refund restores one whole redemption; partial never restores | as Phase 10 |
+| Coupons | Cooldown recompute-after-restore | as Phase 10 §6.3 |
+| Coupons | Delivery custom text max | `500` |
+| Coupons | bps scale / round_half_up | documented constants — prefer **read-only** in UI (§17) |
+| Referrals | `referral.enabled` | `true` |
+| Referrals | `referral.starts_at` / `referral.ends_at` | null/open or seeded campaign window |
+| Referrals | `referral.reward_referrer_paise` | `5000` (₹50) |
+| Referrals | `referral.reward_referee_paise` | `0` |
+| Referrals | `referral.referrer_expires_days` | Admin-configurable; **null allowed = non-expiring** |
+| Referrals | `referral.referee_expires_days` | Independent Admin-configurable; **null allowed = non-expiring** |
+| Referrals | `referral.max_referrals_per_referrer` | `null` (unlimited) |
+
+Phase 10 **calculation laws** (two-tier alt-from-realized-main, deal lines get no coupon discount, item accounting columns, claim state machine) remain implemented behaviour; settings expose **policy knobs** only — **no redesign** of pricing calculations, coupon selection mathematics, or redemption state machines.
+
+**Removed from settings (do not add):** `cashback.credit_requires_completed_and_settled` — credit gate is mandatory in services only.
+
+#### 3.8.2 Mandatory financial safeguards (never bypassable via settings UI)
+
+| Safeguard | Rule |
+|---|---|
+| Cashback credit gate | Credit only if `order_status = completed` **and** payment successfully settled; posting idempotent |
+| Confirmation snapshot immutability | Cashback rule selection + terms snapshotted at successful order confirmation; later rule/setting changes do not alter it |
+| Ledger immutability | No UPDATE/DELETE of posted wallet ledger rows |
+| Snapshot retention | Existing orders, claims, attributions, cashback snapshots, wallet txs retain history when settings change |
+| Prospective settings | New setting values apply only to future evaluations / new attributions |
+| Outstanding recovery spend block | `outstanding_recovery_paise > 0` ⇒ no wallet spend; **no admin override** |
+| Credit offset recovery first | All credits offset recovery before creating/increasing spendable lots |
+| Expiry ≠ recovery | Expiry claws **unspent remaining** only; never creates recovery for previously spent amounts |
+| Refund reversal integrity | Successful refunds produce reversing ledger entries; originals preserved; spent shortfall may create recovery |
+| Idempotency + locking | System money posts require idempotency keys; wallet account row locked in transaction |
+| Integer paise only | No float money |
+| Phase 10 monetary laws | Alt-from-realized-main, deal exclusion from coupon discount, merchandise net semantics — not toggleable into incorrect math |
+| Overdraft on spendable funds | Reject debits that would overdraw spendable balance |
 
 ---
 
@@ -246,21 +340,26 @@ These defaults lock architecture for the proposal. They can be revised during ow
 
 ```mermaid
 erDiagram
-    CustomerProfile ||--o| Cart : has_active
+    CustomerProfile ||--o{ Cart : owns
     Cart ||--|{ CartItem : contains
     Product ||--o{ CartItem : referenced
     CustomerProfile ||--|{ WishlistItem : wishes
     Product ||--o{ WishlistItem : referenced
     CustomerProfile ||--o| WalletAccount : owns
     WalletAccount ||--|{ WalletLedgerEntry : posts
+    WalletAccount ||--|{ WalletCreditLot : tracks_fifo
+    WalletCreditLot ||--|{ WalletCreditLotAllocation : consumed_by
+    WalletLedgerEntry ||--o{ WalletCreditLotAllocation : debit_side
     CustomerProfile ||--o| ReferralCode : has
     CustomerProfile ||--o| CustomerProfile : referred_by
-    ReferralRewardEvent }o--|| CustomerProfile : referrer
-    ReferralRewardEvent }o--|| CustomerProfile : referred
+    ReferralAttribution }o--|| CustomerProfile : referrer
+    ReferralAttribution }o--|| CustomerProfile : referred
+    ReferralRewardEvent }o--|| ReferralAttribution : from
     CashbackRule ||--o{ CashbackAccrual : generates
     CashbackAccrual }o--|| Order : source
     CashbackAccrual }o--|| WalletLedgerEntry : posts
     Order }o--|| CustomerProfile : placed_by
+    SystemSetting ||--|| SystemSetting : commerce_policies
 ```
 
 ### 4.2 Tables (proposed)
@@ -271,7 +370,7 @@ erDiagram
 |---|---|---|
 | id | bigint PK | |
 | customer_profile_id | FK | |
-| status | string | `active`, `converted`, `abandoned` |
+| status | string | `active`, `converted`, `abandoned` (abandoned manual/ops only — no auto TTL) |
 | coupon_code_preview | string nullable | preview only; not a reservation |
 | converted_order_id | FK nullable | set when converted |
 | last_priced_at | timestamp nullable | |
@@ -279,9 +378,9 @@ erDiagram
 | created_by / updated_by | FK nullable | |
 | timestamps | | |
 
-**Constraints:** unique `(customer_profile_id)` where `status = active` (partial unique / application-enforced + DB strategy per MySQL capabilities—prefer generated uniqueness key or single-row-per-customer with status).
+**Constraints:** at most one row with `status = active` per `customer_profile_id`.
 
-**Recommended v1:** one row per customer; `status` flips to `converted` and a new active row is created when needed—or reset lines in place after convert. **Default:** single cart row per customer (unique `customer_profile_id`), clear items on convert, keep same row.
+**v1 conversion:** mark current cart `converted` + `converted_order_id`; **insert new active cart**.
 
 #### `cart_items`
 
@@ -290,7 +389,7 @@ erDiagram
 | id | bigint PK | |
 | cart_id | FK | |
 | product_id | FK | |
-| qty_milli | unsigned bigint | existing quantity scale |
+| qty_milli | unsigned bigint | |
 | timestamps | | |
 
 **Constraints:** unique `(cart_id, product_id)`.
@@ -312,11 +411,14 @@ erDiagram
 | Column | Type | Notes |
 |---|---|---|
 | id | bigint PK | |
-| customer_profile_id | FK unique | one wallet per customer |
+| customer_profile_id | FK unique | |
 | currency | char(3) | default `INR` |
-| balance_paise | bigint | cached; never edit without ledger |
+| balance_paise | bigint | cached ledger sum; never edit without ledger |
+| outstanding_recovery_paise | bigint | ≥ 0; spend blocked while > 0 |
 | status | string | `active`, `frozen` |
 | timestamps | | |
+
+Derived (not necessarily persisted): `spendable_balance_paise` — see §5.1.
 
 #### `wallet_ledger_entries`
 
@@ -327,13 +429,41 @@ erDiagram
 | direction | string | `credit` / `debit` |
 | amount_paise | unsigned bigint | always positive; sign via direction |
 | balance_after_paise | bigint | snapshot after post |
-| reason | string | enum-like: `admin_adjustment`, `cashback_accrual`, `referral_reward`, `order_payment`, `refund_to_wallet`, `reversal`, … |
-| reference_type | string nullable | morph class |
-| reference_id | bigint nullable | morph id |
+| outstanding_recovery_after_paise | bigint | snapshot after post |
+| reason | string | see §5.5 |
+| reference_type / reference_id | morph nullable | |
 | idempotency_key | string unique | required for system posts |
-| note | text nullable | |
-| created_by | FK nullable | admin actor when manual |
-| created_at | timestamp | no `updated_at` (immutable) |
+| note | text nullable | mandatory for admin adjustments |
+| created_by | FK nullable | |
+| created_at | timestamp | no `updated_at` |
+
+#### `wallet_credit_lots`
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint PK | |
+| wallet_account_id | FK | |
+| source_ledger_entry_id | FK | originating credit entry |
+| source_type | string | `cashback`, `referral`, `admin`, … |
+| source_reference_type / id | morph nullable | accrual / reward event / etc. |
+| original_paise | unsigned bigint | amount that entered the lot after recovery offset |
+| remaining_paise | unsigned bigint | unspent, unexpired, unreversed remainder |
+| expires_at | timestamp nullable | null = non-expiring |
+| status | string | `open`, `depleted`, `expired`, `reversed` |
+| timestamps | | |
+
+#### `wallet_credit_lot_allocations` (spend / reversal / expiry trace)
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint PK | |
+| wallet_credit_lot_id | FK | lot consumed |
+| wallet_ledger_entry_id | FK | debit (or paired) ledger entry |
+| amount_paise | unsigned bigint | portion of that debit taken from this lot |
+| purpose | string | `spend`, `refund_reversal`, `expiry_clawback`, `admin_debit`, … |
+| created_at | timestamp | |
+
+**Invariant:** for each lot, `sum(allocations.amount_paise) + remaining_paise + reversed_out_of_band_if_any = original_paise` under the status transitions defined in §5.3–§5.4 (implementation must keep this reconcilable).
 
 #### `cashback_rules`
 
@@ -345,10 +475,10 @@ erDiagram
 | rate_bps | int nullable | |
 | flat_paise | bigint nullable | |
 | minimum_order_paise | bigint nullable | |
-| starts_at / ends_at | timestamps | window |
-| eligibility_scope | string | `all_orders` / selected products/categories (v2) |
-| expires_days_after_credit | int nullable | informational until FIFO approved |
-| priority | int | |
+| starts_at / ends_at | timestamps | |
+| eligibility_scope | string | `all_orders` / scoped (v2) |
+| expires_days_after_credit | int nullable | duration snapshotted at **confirmation**; null = non-expiring |
+| priority | int | tie-break — §17 |
 | timestamps | | |
 
 #### `cashback_accruals`
@@ -356,13 +486,22 @@ erDiagram
 | Column | Type | Notes |
 |---|---|---|
 | id | bigint PK | |
-| cashback_rule_id | FK | |
+| cashback_rule_id | FK nullable | snapshot retains identity if rule deleted |
 | order_id | FK | |
 | customer_profile_id | FK | |
-| accrued_paise | bigint | |
+| status | string | `snapshot_pending_credit`, `posted`, `partially_reversed`, `reversed`, `expired`, `skipped` |
+| base_paise | bigint | merchandise net at confirmation |
+| accrued_paise | bigint | calculated reward at confirmation |
+| reversed_paise | bigint | cumulative reversed after credit |
+| expires_days_snapshot | int nullable | duration from confirmation snapshot |
+| expires_at | timestamp nullable | set **at credit time** = credited_at + days; null if non-expiring |
+| rule_snapshot | json | reward type, value/terms, stacking mode, rule identity, expiry days |
+| confirmed_at | timestamp | successful order confirmation |
+| credited_at | timestamp nullable | when wallet credit posted |
 | wallet_ledger_entry_id | FK nullable | |
-| status | string | `posted`, `skipped`, `reversed` |
-| idempotency_key | string unique | e.g. `cashback:{rule}:{order}` |
+| wallet_credit_lot_id | FK nullable | |
+| confirmation_idempotency_key | string unique | e.g. `cashback:confirm:{order_id}` |
+| credit_idempotency_key | string unique nullable | e.g. `cashback:credit:{order_id}` |
 | timestamps | | |
 
 #### `referral_codes`
@@ -371,18 +510,26 @@ erDiagram
 |---|---|---|
 | id | bigint PK | |
 | customer_profile_id | FK unique | |
-| code | string unique | e.g. `NB-REF-` + 6 hex |
+| code | string unique | `NB-REF-` + zero-padded sequence |
 | is_active | bool | |
 | timestamps | | |
 
-#### `referral_program_settings` (single-row or system_settings keys)
+#### `referral_attributions`
 
-Prefer `system_settings` keys for v1:
+| Column | Type | Notes |
+|---|---|---|
+| referred_customer_profile_id | FK unique | |
+| referrer_customer_profile_id | FK | |
+| referral_code_used | string | |
+| referrer_reward_paise_snapshot | bigint | |
+| referee_reward_paise_snapshot | bigint | |
+| referrer_expires_days_snapshot | int nullable | null = non-expiring |
+| referee_expires_days_snapshot | int nullable | null = non-expiring |
+| campaign_snapshot | json nullable | |
+| attributed_at | timestamp | |
+| timestamps | | |
 
-- `referral.reward_referrer_paise`
-- `referral.reward_referee_paise`
-- `referral.trigger` = `first_completed_order`
-- `referral.enabled`
+Keep `customer_profiles.referred_by` as the pointer (set once).
 
 #### `referral_reward_events`
 
@@ -391,73 +538,173 @@ Prefer `system_settings` keys for v1:
 | id | bigint PK | |
 | referrer_customer_profile_id | FK | |
 | referred_customer_profile_id | FK | |
-| order_id | FK nullable | triggering order |
+| order_id | FK nullable | |
 | reward_type | string | `referrer` / `referee` |
-| amount_paise | bigint | |
+| amount_paise | bigint | from attribution snapshot |
+| expires_days_snapshot | int nullable | |
+| expires_at | timestamp nullable | set at credit time |
 | wallet_ledger_entry_id | FK nullable | |
+| wallet_credit_lot_id | FK nullable | |
+| status | string | `posted`, `reversed`, `expired`, `skipped` |
 | idempotency_key | string unique | |
 | timestamps | | |
 
-**Existing column:** keep `customer_profiles.referred_by` as the attribution pointer (set once).
+#### Settings storage
+
+Reuse `system_settings` key/value rows. Updates authorize + audit via extended `SystemSettingService`.
 
 ---
 
-## 5. Ledger rules
+## 5. Wallet accounting, lots, FIFO, expiry, and recovery
 
-1. **Immutability:** never UPDATE/DELETE posted ledger rows. Corrections = reversing entry (`reason = reversal`, reference original entry).
-2. **Balance invariant:** `balance_paise == sum(credits) - sum(debits)` for the account.
-3. **Overdraft:** debits that would make balance < 0 fail validation (unless `wallet.allow_overdraft` later—default false).
-4. **Idempotency:** system posters must supply `idempotency_key`; duplicates return existing entry.
-5. **Frozen wallets:** reject customer-initiated debits; admin may still reverse with permission.
-6. **Audit:** every admin adjustment also writes `AuditLogger` (`wallet.adjusted`).
-7. **Currency:** INR paise only in Phase 11.
-8. **No silent balance edits:** UI never writes `balance_paise` directly.
+### 5.1 Cached fields and derived spendable balance
 
-### Reason codes (initial)
+| Field | Definition |
+|---|---|
+| `balance_paise` | `sum(credit amounts) − sum(debit amounts)` from immutable ledger; cached on `wallet_accounts` |
+| `outstanding_recovery_paise` | Obligation from refund reversals that could not reclaim spent reward amounts; ≥ 0 |
+| `spendable_balance_paise` | If `outstanding_recovery_paise > 0` → **0 for spending purposes** (all spend blocked). Else → `balance_paise` |
+| Credit-lot `remaining_paise` | Unconsumed remainder of a post-offset credit lot |
+| Ledger | Append-only; every money movement is a new row |
+
+**Invariants (testable):**
+
+1. `balance_paise == ledger signed sum`.
+2. `sum(open lots.remaining_paise) <= balance_paise` (lots track spendable credit origins; recovery offsets and non-lot edge cases must keep this reconcilable — prefer: after any credit fully applied, spendable credits exist only as lots).
+3. Spend rejected when `outstanding_recovery_paise > 0` or when debit > `spendable_balance_paise`.
+4. No admin UI path clears recovery or forces spend while recovery > 0.
+
+### 5.2 Credit application (including recovery offset)
+
+On any incoming credit of `C` paise (cashback, referral, admin, …), inside one locked transaction:
+
+1. Let `R = outstanding_recovery_paise`.
+2. `offset = min(C, R)`.
+3. If `offset > 0`: reduce `outstanding_recovery_paise` by `offset`; post ledger entries that record the credit and the recovery offset so the **net** balance increase equals `C − offset` (recommended: credit `C`, then debit `offset` with `reason = recovery_offset`, or an equivalent paired posting that preserves auditability).
+4. `lot_amount = C − offset`.
+5. If `lot_amount > 0`: increase balance by net `lot_amount` (via the postings above) and create a `wallet_credit_lots` row with `original_paise = remaining_paise = lot_amount`, `expires_at` per source rules.
+6. If `lot_amount = 0`: no new spendable lot.
+
+### 5.3 FIFO spend allocation
+
+When spending (future storefront / later API; admin spend deferred for manual orders):
+
+1. Require `outstanding_recovery_paise == 0` and `amount <= balance_paise`.
+2. Select open lots with `remaining_paise > 0` in order:
+   - **Primary:** `expires_at ASC` with **NULL `expires_at` last** (non-expiring admin/other credits spend **after** all dated lots).
+   - **Secondary:** `id ASC` (stable).
+3. Consume from each lot; for each consumption write `wallet_credit_lot_allocations` (`purpose = spend`) linking lot ↔ debit ledger entry.
+4. Reduce `remaining_paise`; mark `depleted` when zero.
+5. Post single spend debit ledger entry (or split — prefer one debit + multiple allocations).
+
+**Non-expiring admin credits:** participate in spend only after every open lot that has a non-null `expires_at` is exhausted (still FIFO among non-expiring by `id ASC`).
+
+### 5.4 Expiry vs recovery (critical distinction)
+
+**Expiry job** (FIFO among due lots):
+
+1. Select lots where `expires_at <= now`, `remaining_paise > 0`, status `open`.
+2. Order by `expires_at ASC`, then `id ASC`.
+3. For each lot, clawback **only `remaining_paise`** (the unspent amount):
+   - Post `expiry_clawback` debit.
+   - Write allocation `purpose = expiry_clawback`.
+   - Set `remaining_paise = 0`, status `expired`.
+4. **Do not** increase `outstanding_recovery_paise` because earlier spent portions “reached expiry.” Spent money is already gone from the lot; expiry does not recreate an obligation for it.
+
+**Refund reversals** (may create recovery):
+
+1. Identify the original credit lot via accrual/reward → `wallet_credit_lot_id` (or `source_ledger_entry_id`).
+2. Let `target =` reversal amount due (full or proportional for cashback; referral partial policy — §17).
+3. `unspent = lot.remaining_paise`.
+4. `from_lot = min(target, unspent)`; `shortfall = target − from_lot` (previously consumed amount).
+5. Debit `from_lot` from balance; allocate `purpose = refund_reversal`; reduce `remaining_paise`.
+6. If `shortfall > 0`: increase `outstanding_recovery_paise` by `shortfall` (**no** fabricated lot debit beyond remaining).
+7. Never mutate the original credit ledger row.
+
+### 5.5 Numerical recovery example
+
+All figures in ₹ for readability (stored as paise).
+
+| Step | Event | Lot A remaining | Balance | Outstanding recovery | Spendable? |
+|---|---|---|---|---|---|
+| 0 | Start | — | 0 | 0 | yes (0) |
+| 1 | Cashback credit ₹100 (lot A) | 100 | 100 | 0 | yes 100 |
+| 2 | Spend ₹70 (allocates 70 from A) | 30 | 30 | 0 | yes 30 |
+| 3 | Full refund reverses ₹100 cashback | 0 | 0 | **70** | **blocked** |
+| 4 | Admin credit ₹50 (offsets recovery) | — | 0 | **20** | **blocked** |
+| 5 | Cashback credit ₹30 (offsets 20; lot B = 10) | B:10 | 10 | **0** | yes 10 |
+
+At step 3: original credit ledger row remains; separate `cashback_reversal` debit 30 + recovery +70. Expiry is irrelevant here. If instead at step 2 nothing was spent and lot A expired, clawback would debit 100 and recovery would stay 0.
+
+### 5.6 Reason codes (initial)
 
 | Reason | Direction | Typical actor |
 |---|---|---|
 | `admin_adjustment` | credit or debit | Admin |
 | `cashback_accrual` | credit | System |
+| `cashback_reversal` | debit | System (refund) |
 | `referral_reward` | credit | System |
-| `order_wallet_payment` | debit | System (later slice) |
-| `refund_to_wallet` | credit | System (later slice) |
-| `reversal` | opposite of original | Admin/System |
+| `referral_reversal` | debit | System (refund) |
+| `recovery_offset` | debit (paired with credit) | System |
+| `expiry_clawback` | debit | System |
+| `wallet_spend` | debit | System (later) |
+| `order_wallet_payment` | debit | System (**deferred**) |
+| `refund_to_wallet` | credit | System (**deferred**) |
+
+### 5.7 Other ledger rules
+
+1. Idempotency for system posts; duplicates return existing entry.
+2. Frozen wallets: reject customer-initiated spend; allow integrity posts (reversal, recovery offset, expiry).
+3. Admin debit while recovery > 0: **blocked** except system integrity postings (reversals/offsets/expiry). No override to “spend anyway.”
+4. Audit every admin adjustment (`wallet.adjusted`) with reason + note.
+5. INR paise only; UI never writes balance/recovery directly.
 
 ---
 
-## 6. Referral rules
+## 6. Cashback rules (detail)
 
-1. **Code format:** `NB-REF-` + 6 uppercase hex from `random_bytes(3)`; collision retry; unique DB constraint. Generate via dedicated helper (same pattern as automatic coupon codes).
-2. **Attribution timing:** only at customer create/register when a valid active code is supplied; set `referred_by` once; ignore later attempts.
-3. **Self-referral:** reject if code belongs to same person / same user email / same mobile (best-effort).
-4. **Reward trigger (default):** first order for referred customer with `order_status = completed`.
-5. **Reward amounts:** from system settings (owner open question for values).
-6. **Posting:** wallet ledger only; create `referral_reward_events` for audit.
-7. **Disable:** `referral.enabled = false` stops new attribution and new rewards; historical rows remain.
-
----
-
-## 7. Reorder rules
-
-1. **Eligible sources (default):** `OrderStatus::Completed` only.
-2. **Line handling:** map each `OrderItem` → `{product_id, qty_milli}` from current item quantity fields; skip if product missing or `is_active = false`.
-3. **Pricing:** always call `CartPricingService` at confirm time; do not copy historical `unit_price` / deal / coupon snapshots as payable truth.
-4. **Coupons:** do not auto-apply `applied_coupon_code_snapshot` unless still valid and admin opts in; default opt-out.
-5. **Deals:** apply only if currently live for the product.
-6. **Partial success:** if some lines skip, show summary; proceed when ≥1 valid line remains.
-7. **Create path:** `OrderService::createManualOrder` with customer’s chosen serviceable address.
-8. **Cart path (optional UI):** “Load into cart” writes `cart_items` instead of immediate order create.
+1. **Confirmation:** on successful order confirmation, if `cashback.enabled` and (if `multiple_credits_enabled = false`, customer has no prior posted/pending cashback credit), evaluate active rules in window against `merchandise_net_paise`.
+2. **Stacking:** if `stacking_enabled = false`, pick highest calculated reward; ties → priority then lower rule id (§17 for priority direction).
+3. **Snapshot:** persist reward type, value/terms, base, accrued paise, expiry **days**, rule identity, stacking mode. Status `snapshot_pending_credit`. Idempotent on `confirmation_idempotency_key`.
+4. **Credit (mandatory):** only when order `completed` **and** payment successfully settled. Use snapshot only (ignore live rule). Post credit + lot; `expires_at = credited_at + expires_days_snapshot` (or null). Status `posted`. Idempotent on `credit_idempotency_key`.
+5. **No settings bypass** of step 4.
+6. **Refund reversal:** proportional for partial; full for full; lot remaining vs shortfall → recovery (§5.4). Basis for proportion — §17.
+7. **Rule disable after confirmation:** snapshot and eventual credit unchanged.
 
 ---
 
-## 8. Integration map
+## 7. Referral rules (detail)
+
+1. **Code format:** `NB-REF-` + unique sequence (`CodeSequenceService`); pad length — §17.
+2. **Attribution:** only when campaign enabled and within start/end; set once; snapshot both reward amounts and **separate** expiry days (null = non-expiring Admin choice).
+3. **Self-referral:** reject same person / email / mobile (best-effort).
+4. **Campaign off / ended:** **no new attributions**. Existing attributions **keep** snapshotted eligibility and **still receive rewards** when first qualifying order completes with settled payment.
+5. **Reward trigger / amounts:** first eligible completed + settled order; amounts from attribution snapshots.
+6. **Posting:** ledger + reward events + lots; `expires_at` at credit time from snapshotted days.
+7. **Refund of qualifying order:** reverse rewards; spent shortfall → recovery. **Partial referral refund policy is an unresolved owner decision (§17)** — do not assume cashback-style proportionality.
+8. **Unlimited** referrals initially (`max_referrals_per_referrer` null).
+
+---
+
+## 8. Reorder rules
+
+1. **Eligible sources:** `OrderStatus::Completed` only.
+2. **Line handling:** map each `OrderItem` → `{product_id, qty_milli}`; skip missing/inactive products.
+3. **Pricing / stock:** always current via `CartPricingService` + inventory checks; no historical payable replay.
+4. **Coupons:** do not auto-apply historical codes by default.
+5. **Partial success:** proceed when ≥1 valid line remains.
+6. **Create / cart paths:** `OrderService::createManualOrder` or load into active cart.
+
+---
+
+## 9. Integration map
 
 ```mermaid
 flowchart LR
     subgraph admin [Admin Livewire]
         CustShow[Customers Show 360]
         OrdCreate[Orders Create]
+        SettingsUI[Settings Cashback Coupons Referrals]
     end
 
     subgraph domain [Domain services]
@@ -469,12 +716,14 @@ flowchart LR
         ReorderSvc[ReorderService]
         PriceSvc[CartPricingService]
         OrderSvc[OrderService]
+        SettingsSvc[SystemSettingService extensions]
     end
 
     subgraph existing [Existing Phase 8 to 10]
         Inv[Inventory reservations]
         Pay[Payments and refunds]
         Promo[Coupons and deals]
+        Audit[AuditLogger]
     end
 
     CustShow --> CartSvc
@@ -482,6 +731,7 @@ flowchart LR
     CustShow --> WalletSvc
     CustShow --> RefSvc
     CustShow --> ReorderSvc
+    SettingsUI --> SettingsSvc
     ReorderSvc --> CartSvc
     ReorderSvc --> OrderSvc
     CartSvc --> PriceSvc
@@ -489,161 +739,263 @@ flowchart LR
     OrderSvc --> PriceSvc
     OrderSvc --> Inv
     OrderSvc --> Promo
+    OrderSvc --> CashSvc
     CashSvc --> WalletSvc
     RefSvc --> WalletSvc
-    Pay -.-> WalletSvc
+    Pay --> CashSvc
+    Pay --> RefSvc
+    SettingsSvc --> Audit
 ```
 
 | Integration | Phase 11 behavior |
 |---|---|
 | Customers | Extend Show tabs; add `orders()` relation |
-| Orders | List on 360; reorder into create path |
-| Payments / refunds | Optional later: refund-to-wallet reason; not required for first slices |
-| Inventory | Unchanged; enforced at order create |
-| Coupons / deals | Via `CartPricingService` only; Phase 10 rules preserved |
-| Audit logs | All admin money/cart mutations |
+| Orders | Confirmation → cashback snapshot; list on 360; reorder path |
+| Payments / refunds | Settled payment + completed → cashback/referral **credit**; successful refund → reversal / recovery. **Refund-to-wallet deferred** |
+| Inventory | Unchanged; enforced at order create / reorder |
+| Coupons / deals | Via `CartPricingService`; Phase 10 math unchanged; **required** Coupon policy settings UI |
+| Settings | Cashback / Coupon / Referral pages; view vs update permissions; prospective; audited |
+| Audit logs | All admin money/cart/settings mutations |
+
+**Lifecycle dependency:**
+
+1. Successful order confirmation → `CashbackService::snapshotForOrder` (idempotent).
+2. Order completed **and** payment settled → `CashbackService::creditFromSnapshot` + `ReferralService::maybeRewardForOrder` (idempotent).
+3. Refund successfully settled → `CashbackService::reverseForRefund` + `ReferralService::reverseForQualifyingRefund`.
+4. Scheduled `ExpireWalletCreditLotsJob` → unspent-only clawbacks (§5.4).
 
 ---
 
-## 9. Admin UI plan
+## 10. Admin UI plan
 
-### 9.1 Customer Show tabs (target)
+### 10.1 Customer Show tabs (target)
 
 | Tab | Content | Permission |
 |---|---|---|
-| Overview | Identity + KPI cards (orders, LTV, wallet, cart, wishlist, referrals) | `customers.view` |
+| Overview | KPIs including balance, spendable, recovery | `customers.view` |
 | Addresses | Existing | `customers.manage-addresses` |
 | Preferences | Existing | `customers.manage-preferences` |
 | Notes | Existing | `customers.view-notes` |
-| Orders | Order table + reorder action | `customers.view` + `orders.view` |
-| Cart | Lines, reprice, edit qty | `cart.view` / `cart.manage` |
-| Wishlist | Products list | `wishlist.view` / `wishlist.manage` |
-| Wallet | Balance + ledger + adjust modal | `wallet.view` / `wallet.adjust` |
-| Referrals | Code, referred-by, rewards | `referrals.view` |
-| Activity | Audit (existing) | `customers.view` |
+| Orders | Order table + reorder | `customers.view` + `orders.view` / `orders.create` |
+| Cart | Active + converted history | `cart.view` / `cart.manage` |
+| Wishlist | List + move-to-cart | `wishlist.view` / `wishlist.manage` |
+| Wallet | Balance, recovery, ledger, lots | `wallet.view` / `wallet.adjust` |
+| Referrals | Code, attribution, rewards | `referrals.view` |
+| Activity | Audit | `customers.view` |
 
-Replace current overview “future module” chips and activity placeholder list with real links/tabs.
+### 10.2 Settings and global pages
 
-### 9.2 Optional global pages (later slices)
+| Page | Content | View permission | Update permission |
+|---|---|---|---|
+| Settings → Coupons policies | Phase 10 configurable policies (required slice) | `coupons.settings.view` (or `settings.view`) | `coupons.settings.update` (or `settings.update`) |
+| Settings → Cashback | enable, stacking, multiple_credits; link to rules | `cashback.view` | `cashback.manage` |
+| Cashback rules CRUD | windows, rates, expiry days, priority | `cashback.view` | `cashback.manage` |
+| Settings → Referrals | enable, window, rewards, separate expiry days (null=non-expiring), max referrals | `referrals.view` | `referrals.manage` |
+| Wallets index (optional later) | search, recovery/frozen filters | `wallet.view` | — |
 
-- Wallets index (search by customer, frozen filter) — `wallet.view`
-- Cashback rules CRUD — `cashback.manage`
-- Referrals program settings — `referrals.manage`
+**UI constraint:** no toggle for “credit without completed+settled”; no control that disables recovery spend block or ledger immutability.
 
-### 9.3 Proposed permissions
+### 10.3 Proposed permissions
 
 | Permission | Purpose |
 |---|---|
-| `cart.view` / `cart.manage` | View / mutate carts |
-| `wishlist.view` / `wishlist.manage` | View / mutate wishlists |
-| `wallet.view` / `wallet.adjust` | View ledger / post admin adjustments |
-| `cashback.view` / `cashback.manage` | View accruals / manage rules |
-| `referrals.view` / `referrals.manage` | View attribution / manage program settings |
-
-Seed via `PermissionRegistry` + `RoleSeeder` following existing patterns. Admin role gets all; narrower roles get view-only where appropriate.
+| `cart.view` / `cart.manage` | Cart |
+| `wishlist.view` / `wishlist.manage` | Wishlist |
+| `wallet.view` / `wallet.adjust` | Wallet |
+| `cashback.view` / `cashback.manage` | Accruals / rules / cashback settings |
+| `referrals.view` / `referrals.manage` | Attribution / referral settings |
+| `coupons.settings.view` / `coupons.settings.update` | Coupon policy settings (required); map to existing `settings.*` if preferred for consistency |
 
 ---
 
-## 10. Services and application structure (proposed)
+## 11. Services and application structure (proposed)
 
 | Service | Responsibility |
 |---|---|
-| `CartService` | Ensure cart, mutate lines, reprice, convert/clear |
-| `WishlistService` | Add/remove/move-to-cart |
-| `WalletLedgerService` | Ensure account, credit/debit, reverse, balance invariant |
-| `CashbackService` | Evaluate rules on order completed; post accrual |
-| `ReferralService` | Issue codes, attribute, grant rewards |
-| `ReorderService` | Build lines from order; load cart or create order |
-
-Keep Livewire thin; authorize in services with Gate/policies consistent with Phase 8–10.
-
-Listeners / observers (suggested):
-
-- `OrderLifecycle` transition to `completed` → `CashbackService::accrueForOrder` + `ReferralService::maybeRewardForOrder`.
+| `CartService` | Active cart, lines, reprice, convert (preserve + new active) |
+| `WishlistService` | Add/remove/move-to-cart (keep wishlist) |
+| `WalletLedgerService` | Ledger, lots, allocations, recovery offset, spend/expiry helpers, invariants |
+| `CashbackService` | Confirm snapshot; credit from snapshot; refund reverse; settings-aware eligibility |
+| `ReferralService` | Codes, attribute+snapshot, grant/reverse rewards (incl. post-campaign) |
+| `ReorderService` | Completed-only reorder |
+| `SystemSettingService` (extend) | Cashback / Coupon / Referral keys; view/update authorize + audit |
 
 ---
 
-## 11. Phased implementation slices (for later approval)
+## 12. Phased implementation slices
 
-Implementation is **not** authorized by this document. Suggested build order after approval:
+Implementation is **not** authorized by this document.
 
 | Slice | Scope | Depends on |
 |---|---|---|
 | **11.A** | Customer 360 Orders tab + `orders()` relation + KPI counts | Existing orders |
 | **11.B** | Cart + Wishlist tables/services + Customer tabs | 11.A optional |
-| **11.C** | Wallet accounts + ledger + admin adjust UI | — |
-| **11.D** | Cashback rules + accrual on completed orders → wallet | 11.C |
-| **11.E** | Referral codes + attribution + rewards → wallet | 11.C |
-| **11.F** | Reorder service + UI from order/customer | 11.B recommended |
+| **11.C** | Wallet accounts + ledger + lots + allocations + recovery + admin adjust UI | — |
+| **11.D** | Cashback rules + settings (`stacking`, `multiple_credits`) + confirmation snapshot + completed/settled credit + reversal/expiry | 11.C; order + payment hooks |
+| **11.E** | Referral codes/sequence + attribution snapshots + campaign settings + post-campaign rewards + reversal/expiry | 11.C; payment/refund hooks |
+| **11.F** | Reorder service + UI (completed only, current price/stock) | 11.B recommended |
+| **11.G** (**required**) | Coupon policy settings UI exposing Phase 10 configurable policies; view vs update permissions; **no** redesign of Phase 10 math/state machines | Existing coupons/settings |
 
 Each slice: migrations (approved), models, services, Livewire, permissions, feature tests, Pint; run against `naatibasket_test`.
 
 ---
 
-## 12. Acceptance criteria and test matrix (summary)
+## 13. Acceptance criteria and test matrix (summary)
 
 | Area | Must-pass tests |
 |---|---|
-| Customer 360 | Tabs render; KPIs accurate; unauthorized denied |
-| Cart | Unique active cart; line CRUD; reprice deals/coupons; convert clears/flags |
-| Wishlist | Unique product; remove; move-to-cart |
-| Wallet | Credit/debit; overdraft; idempotency; reversal; balance invariant |
-| Cashback | Accrue once on completed; skip cancelled; rule window |
-| Referrals | Code unique; attribute once; self-ref reject; reward once |
-| Reorder | Completed only; skip inactive; fresh prices; partial OK |
-| Regression | Full Phase 1–10 suite green; no promo rule drift |
+| Customer 360 | Tabs; KPIs; recovery visible; unauthorized denied |
+| Cart | Unique active; convert preserves + new active; no auto-TTL |
+| Wishlist | Move-to-cart keeps wishlist |
+| Wallet | Invariants; lot allocations; recovery block; credit offsets recovery; expiry unspent-only; admin cannot bypass |
+| Cashback | Snapshot at confirmation; credit only completed+settled; idempotent; highest-wins; multiple_credits; refund reverse + recovery; rule change after confirm ignored |
+| Referrals | Attribute once; campaign end still rewards existing attributions; separate expiries incl. null; refund reverse path |
+| Reorder | Completed only; current price/stock |
+| Coupon settings | Required UI; view vs update; Phase 10 defaults; math unchanged |
+| Settings | Audit; prospective; no safeguard bypass toggles |
+| Regression | Phase 1–10 suite green |
 
 ---
 
-## 13. Open owner questions
+## 14. Owner decision register (approved)
 
-These do not block architecture drafting; they set numeric/policy defaults before implementation.
+### 14.1 Settings framework
 
-1. **Referral reward amounts:** referrer paise? referee paise? zero referee OK?
-2. **Cashback default rule:** percent bps vs flat? base amount = merchandise net after promotions?
-3. **Cashback expiry:** fungible wallet credit (v1 default) vs FIFO expiry clawback?
-4. **Cart TTL / abandoned status:** auto-abandon after N days?
-5. **Wallet on admin manual orders:** allow applying wallet balance at `createManualOrder` in Phase 11, or defer to API/storefront phase?
-6. **Refund-to-wallet:** offer as refund destination alongside current refund flows?
-7. **Reorder eligibility:** include non-completed statuses (e.g. `delivered` if distinct in ops)?
-8. **Wishlist move-to-cart:** remove from wishlist after move?
-9. **Referral attribution channel:** admin create form only in Phase 11, or also `CustomerPortalService::registerFromStorefront` when code supplied?
-
-**Proposed owner defaults if unanswered before build:**
-
-| Question | Default |
+| ID | Decision |
 |---|---|
-| Referral rewards | Referrer ₹50 (5000 paise); referee ₹0 |
-| Cashback | 1% (`100` bps) of merchandise net after promotions; no MOV |
-| Cashback expiry | Fungible; no clawback in v1 |
-| Cart TTL | No auto-abandon in v1; status manual/converted only |
-| Wallet on manual order | Defer spend-on-order to later slice |
-| Refund-to-wallet | Defer |
-| Reorder eligibility | `completed` only |
-| Wishlist move | Keep wishlist item |
-| Portal attribution | Wire `CustomerPortalService` if register accepts optional code |
+| D1 | Centralized Admin settings for Cashback, Coupons, Referrals |
+| D2 | Prior approved decisions become initial defaults |
+| D3 | Settings permission-controlled and audit-logged |
+| D4 | Changes prospective; snapshots retained |
+| D5 | Financial integrity never bypassable via UI settings |
+| D39 | Coupon settings expose Phase 10 configurable policies (required slice) |
+| D40 | Separate settings view vs update permissions where appropriate |
+| D41 | `cashback.multiple_credits_enabled` configurable; initial default **enabled** |
+
+### 14.2 Cashback and wallet recovery
+
+| ID | Decision |
+|---|---|
+| D6 | Highest eligible cashback wins by default; stacking initially disabled |
+| D7 | Base = merchandise net after discounts, excl. delivery |
+| D8 | Credit only after completed + successful payment settlement (mandatory) |
+| D9 | Each order has its own cashback credit and expiry (when multiple credits enabled) |
+| D10 | Expiry duration configurable per rule; `expires_at` computed at **credit** from snapshotted days |
+| D11 | Confirmation snapshot retained; later rule disable/change does not affect confirmed order |
+| D12 | Successful refunds trigger cashback reversal |
+| D13 | Partial refunds proportional; full refunds full amount |
+| D14 | Original credit immutable; separate ledger entries |
+| D15 | Spent shortfall on reversal → outstanding recovery |
+| D16 | Outstanding recovery blocks wallet spending |
+| D17 | Future credits offset recovery first |
+| D18 | No admin override of spend restriction |
+| D19 | Expiry uses FIFO; expires **unspent remaining only** (no recovery from expiry of spent amounts) |
+| D42 | Evaluate/select/snapshot cashback at successful order confirmation; credit later |
+
+### 14.3 Referrals
+
+| ID | Decision |
+|---|---|
+| D20 | Referrer and referred rewards configurable |
+| D21 | Defaults ₹50 / ₹0 |
+| D22 | Campaign enable/disable + start/end |
+| D23 | Campaign end blocks **new** attributions only; existing attributions keep snapshotted eligibility and can still earn on qualifying completed+settled order |
+| D24 | Attribution at registration; immutable |
+| D25 | Reward amounts + independent expiry durations snapshotted at attribution |
+| D26 | Codes `NB-REF-` + unique sequence |
+| D27 | Rewards after first eligible completed + settled order |
+| D28 | Referral rewards reversed after successful refunds of qualifying order |
+| D29 | Expiry configured **separately** for referrer vs referred; **null = non-expiring** allowed as Admin choice |
+| D30 | Unlimited referrals initially |
+| D31 | Referral expiry FIFO (unspent remaining only) |
+
+### 14.4 Cart, wishlist, wallet ops, reorder
+
+| ID | Decision |
+|---|---|
+| D32 | Converted carts preserved; fresh active cart created |
+| D33 | Active carts do not auto-expire |
+| D34 | Wishlist kept on move-to-cart |
+| D35 | Admin wallet adjust: credit/debit, mandatory reason+note, immutable ledger, audit |
+| D36 | Wallet spend on admin manual orders deferred |
+| D37 | Refund-to-wallet deferred |
+| D38 | Reorder: completed only; current prices and stock |
 
 ---
 
-## 14. Explicit non-goals for Phase 11 implementation (when later approved)
+## 15. Explicit non-goals for Phase 11 implementation (when later approved)
 
 - Customer-facing REST APIs.
 - Replacing external storefront.
-- Changing Phase 10 coupon/deal/LMA math or redemption states.
+- Redesigning Phase 10 coupon/deal/LMA math or redemption state machines (policy settings only).
 - COD, GPS, live tracking.
 - Multi-currency wallets.
-- Support ticket system (placeholder copy may remain until a later phase).
+- Wallet spend on admin manual orders (deferred).
+- Refund-to-wallet destination (deferred).
+- Support ticket system (placeholder until a later phase).
 
 ---
 
-## 15. Current status and next action
+## 16. Distinction guide
+
+| Kind | Meaning | Examples |
+|---|---|---|
+| **Approved owner decision** | Locked product rule (§14) | Recovery blocks spend; confirmation-time cashback snapshot; campaign end still pays existing attributions |
+| **Initial configurable default** | Setting value at seed; Admin may change prospectively (§3.8.1) | `stacking_enabled=false`; `multiple_credits_enabled=true`; referrer ₹50; claim TTL 30m |
+| **Mandatory non-bypassable safeguard** | Enforced in services; no settings toggle (§3.8.2) | Completed+settled credit gate; ledger immutability; expiry does not create recovery for spent amounts |
+| **Unresolved question** | Needs owner or implementation clarification (§17) | Partial referral refund proportionality; payment status enum mapping |
+
+---
+
+## 17. Unresolved technical / owner questions
+
+Only genuinely open items remain. Do not treat these as approved defaults.
+
+### 17.1 Unresolved owner decision
+
+1. **Partial referral refunds:** On a successful **partial** refund of the qualifying order, should referral rewards reverse in full, proportionally (like cashback), or not at all until full refund? **Owner decision required — do not invent.**
+
+### 17.2 Implementation clarifications
+
+1. **Payment “successfully settled” / order “confirmation” mapping:** which existing order/payment statuses constitute confirmation (for snapshot) vs settled+completed (for credit), and which refund statuses trigger reversal?
+2. **Cashback proportional refund basis:** confirm `refunded_merchandise_paise / original_merchandise_net_paise` vs other bases.
+3. **Cashback tie-break** when rewards are equal: priority ascending vs descending, then lower rule id?
+4. **Initial seed cashback rule:** seed a default rule (e.g. 1% / 100 bps) or start with zero rules?
+5. **Referral code pad length** for `NB-REF-` sequence.
+6. **Phase 11 attribution channels:** admin create only vs also storefront registration with optional code.
+7. **Coupon settings v1 editability:** which Phase 10 knobs are editable vs read-only constants (bps scale / round mode likely read-only)?
+
+---
+
+## 18. Current status and next action
 
 | Area | Status |
 |---|---|
 | Phases 1–9 | Complete |
 | Phase 10 | Closed |
 | Phase 10 browser checks | Pending (verification only) |
-| Phase 11 requirements / technical proposal | **This document** |
+| Phase 11 requirements / technical proposal | **This document (refined)** |
 | Phase 11 implementation | **Not authorized** |
 
-**Next action:** Owner review of this proposal (especially §13 open questions). Implementation starts only on a later explicit approval prompt. No coding, migrations, or database changes until then.
+**Next action:** Owner review of this refined proposal (especially §17.1 partial referral refunds). Implementation starts only on a later explicit approval prompt. No coding, migrations, or database changes until then.
+
+---
+
+## 19. Document change summary (this revision)
+
+| Section | Update |
+|---|---|
+| Header / §0–§1 | Revision note; confirmation-time snapshot + required Coupon slice in scope |
+| §3.4–§3.6 | Wallet/cashback/referral workflows corrected (expiry vs recovery; campaign post-end rewards; multiple credits) |
+| §3.8 | Removed `cashback.credit_requires_completed_and_settled`; added `multiple_credits_enabled`; mandatory credit gate; null expiry = non-expiring; view/update permissions |
+| §4 | Accrual confirmation vs credit fields; `wallet_credit_lot_allocations` table |
+| **§5 (rewritten)** | Precise accounting model; FIFO spend/expiry; expiry≠recovery; numerical example; reason codes |
+| §6–§7 | Cashback confirmation→credit pipeline; referral campaign clarification; partial referral refund left open |
+| §9–§11 | Confirmation/credit/refund hooks; settings UI permissions |
+| §12 | **11.G required** (not optional) |
+| §13 | Tests for snapshot timing, multiple credits, expiry-only-unspent, coupon settings |
+| §14 | Added D40–D42; clarified D10/D11/D19/D23/D29 |
+| §16–§17 | Distinction guide; trimmed questions; owner decision on partial referral refunds called out |
+| §18–§19 | Status + this summary |
+
+**Confirmation:** Only `docs/phase-11-technical-proposal.md` was modified. No application implementation files, migrations, seeders, tests, routes, permissions, configuration, or database records were changed.

@@ -1,10 +1,13 @@
 @props([
     'name' => 'modal',
     'title' => null,
-    'maxWidth' => 'lg',
+    'maxWidth' => null,
+    'size' => null,
 ])
 
 @php
+    // `size` is an alias for `maxWidth`. Default remains `lg` so existing modals are unchanged.
+    $resolvedWidth = $size ?? $maxWidth ?? 'lg';
     $widths = [
         'sm' => 'max-w-sm',
         'md' => 'max-w-md',
@@ -12,8 +15,12 @@
         'xl' => 'max-w-xl',
         '2xl' => 'max-w-2xl',
         '3xl' => 'max-w-3xl',
+        '4xl' => 'max-w-4xl',
+        '5xl' => 'max-w-5xl',
+        '6xl' => 'max-w-6xl',
+        '7xl' => 'max-w-7xl',
     ];
-    $maxWidthClass = $widths[$maxWidth] ?? $widths['lg'];
+    $maxWidthClass = $widths[$resolvedWidth] ?? $widths['lg'];
 @endphp
 
 <div

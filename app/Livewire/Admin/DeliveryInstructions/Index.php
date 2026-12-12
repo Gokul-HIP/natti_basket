@@ -34,6 +34,7 @@ class Index extends Component
         Gate::authorize('delivery-instructions.manage');
         $this->resetForm();
         $this->resetValidation();
+        $this->dispatch('open-modal', name: 'delivery-instruction-form-modal');
     }
 
     public function startEdit(int $optionId): void
@@ -48,6 +49,7 @@ class Index extends Component
         $this->code = $option->code;
         $this->isActive = (bool) $option->is_active;
         $this->allowsCustomText = (bool) $option->allows_custom_text;
+        $this->dispatch('open-modal', name: 'delivery-instruction-form-modal');
     }
 
     public function saveOption(DeliveryInstructionService $service): void
@@ -89,6 +91,7 @@ class Index extends Component
         }
 
         $this->resetForm();
+        $this->dispatch('close-modal', name: 'delivery-instruction-form-modal');
         $this->dispatch('naati-toast', type: 'success', title: $toast, message: 'Delivery instruction option saved.');
     }
 

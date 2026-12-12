@@ -24,6 +24,8 @@ class Index extends Component
 
     public string $search = '';
 
+    public string $statusFilter = 'all';
+
     public ?int $editingCouponId = null;
 
     public ?int $historyCouponId = null;
@@ -78,13 +80,27 @@ class Index extends Component
 
     public bool $isActive = true;
 
-    public function mount(): void
+    public string $automaticCouponPrefix = '';
+
+    public function mount(CouponAdminService $service): void
     {
         Gate::authorize('coupons.view');
+        $this->automaticCouponPrefix = $service->automaticCodePrefix();
     }
 
     public function updatedSearch(): void
     {
+        $this->resetPage();
+    }
+
+    public function updatedStatusFilter(): void
+    {
+        $this->resetPage();
+    }
+
+    public function setStatusFilter(string $status): void
+    {
+        $this->statusFilter = $status;
         $this->resetPage();
     }
 
@@ -111,11 +127,48 @@ class Index extends Component
         $this->resetValidation('code');
     }
 
+    public function openCouponSettings(CouponAdminService $service): void
+    {
+        Gate::authorize('coupons.manage');
+        $this->automaticCouponPrefix = $service->automaticCodePrefix();
+        $this->resetValidation('automaticCouponPrefix');
+        $this->dispatch('open-modal', name: 'coupon-settings-modal');
+    }
+
+    public function saveCouponSettings(CouponAdminService $service): void
+    {
+        Gate::authorize('coupons.manage');
+
+        $this->validate([
+            'automaticCouponPrefix' => ['required', 'string', 'max:12'],
+        ]);
+
+        try {
+            $this->automaticCouponPrefix = $service->updateAutomaticCodePrefix(
+                auth()->user(),
+                $this->automaticCouponPrefix,
+            );
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $field => $messages) {
+                $livewireField = $field === 'automatic_coupon_prefix' ? 'automaticCouponPrefix' : $field;
+                foreach ($messages as $message) {
+                    $this->addError($livewireField, $message);
+                }
+            }
+
+            return;
+        }
+
+        $this->dispatch('close-modal', name: 'coupon-settings-modal');
+        $this->dispatch('naati-toast', type: 'success', title: 'Coupon settings saved', message: 'Automatic coupon prefix updated.');
+    }
+
     public function startCreate(): void
     {
         Gate::authorize('coupons.manage');
         $this->resetForm();
         $this->resetValidation();
+        $this->dispatch('open-modal', name: 'coupon-form-modal');
     }
 
     public function startEdit(int $couponId): void
@@ -161,6 +214,7 @@ class Index extends Component
         $this->endsAt = $coupon->ends_at?->format('Y-m-d\TH:i') ?? '';
         $this->priority = (string) $coupon->priority;
         $this->isActive = (bool) $coupon->is_active;
+        $this->dispatch('open-modal', name: 'coupon-form-modal');
     }
 
     public function addProduct(int $productId): void
@@ -216,11 +270,13 @@ class Index extends Component
         Gate::authorize('coupons.view');
         Coupon::query()->findOrFail($couponId);
         $this->historyCouponId = $couponId;
+        $this->dispatch('open-modal', name: 'coupon-history-modal');
     }
 
     public function clearHistory(): void
     {
         $this->historyCouponId = null;
+        $this->dispatch('close-modal', name: 'coupon-history-modal');
     }
 
     public function saveCoupon(CouponAdminService $service): void
@@ -266,6 +322,7 @@ class Index extends Component
         }
 
         $this->resetForm();
+        $this->dispatch('close-modal', name: 'coupon-form-modal');
         $this->dispatch('naati-toast', type: 'success', title: $toast, message: 'Coupon saved successfully.');
     }
 
@@ -290,12 +347,31 @@ class Index extends Component
 
     public function render(): View
     {
+        $now = now();
+
         $coupons = Coupon::query()
             ->when($this->search !== '', function ($q): void {
                 $term = '%'.$this->search.'%';
                 $q->where(function ($inner) use ($term): void {
                     $inner->where('title', 'like', $term)->orWhere('code', 'like', $term);
                 });
+            })
+            ->when($this->statusFilter === 'active', fn ($q) => $q->where('is_active', true))
+            ->when($this->statusFilter === 'inactive', fn ($q) => $q->where('is_active', false))
+            ->when($this->statusFilter === 'live', function ($q) use ($now): void {
+                $q->where('is_active', true)
+                    ->where(function ($inner) use ($now): void {
+                        $inner->whereNull('starts_at')->orWhere('starts_at', '<=', $now);
+                    })
+                    ->where(function ($inner) use ($now): void {
+                        $inner->whereNull('ends_at')->orWhere('ends_at', '>', $now);
+                    });
+            })
+            ->when($this->statusFilter === 'scheduled', function ($q) use ($now): void {
+                $q->where('is_active', true)->whereNotNull('starts_at')->where('starts_at', '>', $now);
+            })
+            ->when($this->statusFilter === 'ended', function ($q) use ($now): void {
+                $q->whereNotNull('ends_at')->where('ends_at', '<=', $now);
             })
             ->orderByDesc('id')
             ->paginate(15);
@@ -322,6 +398,7 @@ class Index extends Component
             'categorySuggestions' => $this->categorySuggestions(),
             'eligibilityOptions' => CouponEligibilityScope::options(),
             'cooldownUnitOptions' => CouponCooldownUnit::options(),
+            'now' => $now,
             'showsProductSelector' => in_array($this->eligibilityScope, [
                 CouponEligibilityScope::SelectedProducts->value,
                 CouponEligibilityScope::Combined->value,

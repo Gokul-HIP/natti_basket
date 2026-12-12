@@ -104,8 +104,8 @@ class Phase10AutomaticCouponCreationTest extends TestCase
             'priority' => 20,
         ]);
 
-        $this->assertStringStartsWith('NB-AUTO-', (string) $first->code);
-        $this->assertStringStartsWith('NB-AUTO-', (string) $second->code);
+        $this->assertStringStartsWith('NB-FRESH-', (string) $first->code);
+        $this->assertStringStartsWith('NB-FRESH-', (string) $second->code);
         $this->assertNotSame('CLIENT-SUPPLIED', $first->code);
         $this->assertNotSame($first->code, $second->code);
     }
@@ -186,7 +186,7 @@ class Phase10AutomaticCouponCreationTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->assertStringStartsWith('NB-AUTO-', (string) $backfilled->code);
+        $this->assertStringStartsWith('NB-FRESH-', (string) $backfilled->code);
         $this->assertSame('Legacy Auto Null Edited', $backfilled->title);
     }
 
@@ -211,7 +211,7 @@ class Phase10AutomaticCouponCreationTest extends TestCase
         ]);
 
         $this->assertSame(CouponApplicationMode::Automatic, $asAuto->application_mode);
-        $this->assertStringStartsWith('NB-AUTO-', (string) $asAuto->code);
+        $this->assertStringStartsWith('NB-FRESH-', (string) $asAuto->code);
         $this->assertNotSame('MANUAL1', $asAuto->code);
         $autoCode = $asAuto->code;
 
@@ -291,7 +291,7 @@ class Phase10AutomaticCouponCreationTest extends TestCase
             ->assertHasNoErrors();
 
         $auto = Coupon::query()->where('title', 'Livewire Auto Products')->firstOrFail();
-        $this->assertStringStartsWith('NB-AUTO-', (string) $auto->code);
+        $this->assertStringStartsWith('NB-FRESH-', (string) $auto->code);
         $this->assertSame([$product->id], $auto->products()->pluck('products.id')->all());
 
         Livewire::actingAs($this->admin)
@@ -329,7 +329,7 @@ class Phase10AutomaticCouponCreationTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->assertStringStartsWith('NB-AUTO-', (string) $coupon->code);
+        $this->assertStringStartsWith('NB-FRESH-', (string) $coupon->code);
 
         $selection = app(PromotionSelectionService::class)->selectWinner(
             [[

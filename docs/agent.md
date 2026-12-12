@@ -1,81 +1,13 @@
-# Naatibasket — Project Status and Next Steps
+CHANGE OF DECISION – replaces the earlier prefix instructions. Do NOT hard-code the prefix. Make it an admin setting on the Coupons page.
 
-## 1. Phase 10 — CLOSED
+1. Add a "Coupon settings" button on the Coupons page (visible only to users who can already manage coupons; reuse the existing permission, do not invent a new one). It opens a small modal with one field: "Automatic coupon prefix".
+2. Store it with the existing settings mechanism (the one behind System Settings). No new table. If the settings store cannot hold it, STOP and tell me. Default value: NB-FRESH-.
+3. CouponAdminService reads the prefix from the setting when generating automatic codes. It only affects newly generated coupons; existing codes are never changed.
+4. Validation when saving the prefix: trimmed and uppercased, only A-Z, 0-9 and hyphen, 2 to 12 characters, must end with a hyphen. Reject it if any existing manual coupon code starts with it.
+5. Reserved prefixes: manual coupon codes must be rejected if they start with the current prefix OR any prefix ever used for automatic coupons (keep the list: NB-AUTO-, NB-FRESH- and every prefix saved later). The validation message should name the reserved prefix that matched.
+6. Log every prefix change in the audit log (old value, new value, acting user).
+7. Existing coupons (including the NB-AUTO- ones) stay valid and untouched. No data changes.
+8. Tests: update the 6 assertions that expect NB-AUTO- so they expect the default NB-FRESH- (show me each exact diff; change nothing else in those tests). Add tests: changing the prefix makes new automatic coupons use it; an invalid prefix is rejected; a prefix conflicting with an existing manual code is rejected; manual codes starting with the current prefix, a previous prefix, NB-AUTO- or NB-FRESH- are rejected; old coupons keep their codes.
+9. Run the full suite and report the results, with screenshots of the Coupons page and the settings modal at 1440px and 390px.
 
-Phase 10 remains formally closed.
-
-The coupon code behavior and Deal of the Day persistence fixes match the final implementation report.
-
-No further implementation is authorized from the Phase 10 `agent.md`.
-
-## 2. Remaining Phase 10 verification
-
-Only live admin browser checks remain outstanding.
-
-- [ ] Create a Manual coupon using an administrator-entered code.
-- [ ] Create an Automatic coupon and verify its system-generated code.
-- [ ] Edit both coupon types and verify code behavior.
-- [ ] Switch between Manual and Automatic modes and verify the correct form behavior.
-- [ ] Create a Deal of the Day campaign.
-- [ ] Reload the page and verify the campaign and product deal remain saved.
-
-These are verification tasks, not reasons to reopen Phase 10 implementation.
-
-## 3. Next milestone — Phase 11
-
-<badge color="info">Planning only — implementation not authorized</badge>
-
-**Phase 11: Customer 360°, Cart, Wishlist, Wallet, Cashback, Referrals & Reorder**
-
-Planned modules:
-
-1. Customer 360° — consolidated customer information and activity.
-2. Cart — customer cart visibility and item details.
-3. Wishlist — customer wishlist visibility and product interest.
-4. Wallet — balances, credit/debit transactions and audit history.
-5. Cashback — cashback eligibility, credits and usage.
-6. Referrals — invite-friend tracking and reward management.
-7. Reorder — previous-order item selection and reorder workflow.
-
-## 4. Phase 11 planning requirements
-
-Before implementation:
-
-- Gather and confirm business requirements for each module.
-- Define workflows and user permissions.
-- Identify database entities and relationships.
-- Define wallet and cashback ledger rules.
-- Define referral eligibility and reward conditions.
-- Define reorder availability and inventory validation.
-- Identify integration points with existing customers, orders, payments, inventory and coupons.
-- Prepare a technical implementation proposal.
-- Define acceptance criteria and test scenarios.
-- Obtain explicit approval before starting development.
-
-## 5. Existing project constraints
-
-Preserve the established architecture and decisions:
-
-- Laravel 13 with Livewire and Blade.
-- Custom admin UI; no Filament.
-- Customer-facing frontend supplied by the external frontend developer.
-- No customer-facing REST APIs unless separately requested.
-- No Cash on Delivery.
-- No GPS or live delivery tracking.
-- Financial transactions must have auditable ledger records.
-- Preserve accepted Phase 1–10 functionality and business rules.
-- Use `naatibasket_test` for automated testing.
-- No development or production migrations without explicit approval.
-
-## 6. Current status
-
-| Area | Status |
-|---|---|
-| Phases 1–9 | Complete |
-| Phase 10 | Closed |
-| Phase 10 browser checks | Pending |
-| Phase 11 requirements | Not yet finalized |
-| Phase 11 technical proposal | Pending |
-| Phase 11 implementation | Not authorized |
-
-**Next action:** Start Phase 11 requirements gathering and technical planning only. Do not begin coding, migrations, or database changes until the requirements and implementation proposal are reviewed and approved.
+Then do Phase 3 (Last-Minute Additions and Delivery Instructions) exactly as written in my previous message, followed by Phase 4 (audit only).x

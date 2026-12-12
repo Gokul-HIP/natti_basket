@@ -45,8 +45,10 @@ class DealCampaignService
                 'updated_by' => $actor->id,
             ]);
 
-            foreach ($data['products'] ?? [] as $productRow) {
-                $this->upsertCampaignProduct($actor, $campaign, $productRow);
+            $productIds = [];
+            foreach (array_values($data['products'] ?? []) as $index => $productRow) {
+                $row = $this->upsertCampaignProduct($actor, $campaign, $productRow, $index);
+                $productIds[] = $row->product_id;
             }
 
             $this->reconcileGuardsForCampaign($campaign);
@@ -60,6 +62,9 @@ class DealCampaignService
                     'starts_at' => $campaign->starts_at?->toIso8601String(),
                     'ends_at' => $campaign->ends_at?->toIso8601String(),
                     'is_active' => $campaign->is_active,
+                    'product_ids' => $productIds,
+                    'products_added' => $productIds,
+                    'products_removed' => [],
                 ],
             );
 
@@ -95,19 +100,37 @@ class DealCampaignService
                 'updated_by' => $actor->id,
             ])->save();
 
+            $beforeProductIds = DealCampaignProduct::query()
+                ->where('deal_campaign_id', $campaign->id)
+                ->where('is_active', true)
+                ->orderBy('product_id')
+                ->pluck('product_id')
+                ->map(fn ($id): int => (int) $id)
+                ->values()
+                ->all();
+
+            $productsAdded = [];
+            $productsRemoved = [];
+
             if (array_key_exists('products', $data)) {
                 $keepProductIds = [];
-                foreach ($data['products'] as $productRow) {
-                    $row = $this->upsertCampaignProduct($actor, $campaign, $productRow);
+                foreach (array_values($data['products']) as $index => $productRow) {
+                    $row = $this->upsertCampaignProduct($actor, $campaign, $productRow, $index);
                     $keepProductIds[] = $row->product_id;
                 }
 
                 DealCampaignProduct::query()
                     ->where('deal_campaign_id', $campaign->id)
+                    ->where('is_active', true)
                     ->whereNotIn('product_id', $keepProductIds)
                     ->each(function (DealCampaignProduct $row) use ($actor): void {
                         $this->deactivateProductRow($actor, $row);
                     });
+
+                $afterProductIds = array_values(array_unique(array_map('intval', $keepProductIds)));
+                sort($afterProductIds);
+                $productsAdded = array_values(array_diff($afterProductIds, $beforeProductIds));
+                $productsRemoved = array_values(array_diff($beforeProductIds, $afterProductIds));
             }
 
             $this->reconcileGuardsForCampaign($campaign->fresh() ?? $campaign);
@@ -121,6 +144,8 @@ class DealCampaignService
                     'starts_at' => $campaign->starts_at?->toIso8601String(),
                     'ends_at' => $campaign->ends_at?->toIso8601String(),
                     'is_active' => $campaign->is_active,
+                    'products_added' => $productsAdded,
+                    'products_removed' => $productsRemoved,
                 ],
             );
 
@@ -257,25 +282,35 @@ class DealCampaignService
     /**
      * @param  array{product_id: int, deal_price_paise: int, is_active?: bool, display_order?: int}  $productRow
      */
-    private function upsertCampaignProduct(User $actor, DealCampaign $campaign, array $productRow): DealCampaignProduct
+    private function upsertCampaignProduct(User $actor, DealCampaign $campaign, array $productRow, int $index = 0): DealCampaignProduct
     {
         $product = Product::query()->whereKey((int) $productRow['product_id'])->lockForUpdate()->firstOrFail();
         $dealPrice = (int) $productRow['deal_price_paise'];
         $regular = (int) $product->selling_price_paise;
+        $priceErrorKey = "products.{$index}.deal_price_paise";
+        $productErrorKey = "products.{$index}.product_id";
 
         if ($dealPrice <= 0 || $dealPrice >= $regular) {
             throw ValidationException::withMessages([
+                $priceErrorKey => "Deal price for {$product->name} must be positive and below the catalogue selling price.",
                 'products' => "Deal price for product {$product->id} must be positive and below the catalogue selling price.",
             ]);
         }
 
-        $this->assertNoScheduleOverlap(
-            $product->id,
-            $campaign->id,
-            CarbonImmutable::parse($campaign->starts_at),
-            CarbonImmutable::parse($campaign->ends_at),
-            (bool) ($productRow['is_active'] ?? true) && $campaign->is_active,
-        );
+        try {
+            $this->assertNoScheduleOverlap(
+                $product->id,
+                $campaign->id,
+                CarbonImmutable::parse($campaign->starts_at),
+                CarbonImmutable::parse($campaign->ends_at),
+                (bool) ($productRow['is_active'] ?? true) && $campaign->is_active,
+            );
+        } catch (ValidationException $e) {
+            $messages = $e->errors();
+            $messages[$productErrorKey] = $messages['products'] ?? ['Another active deal campaign already covers this product in an overlapping window.'];
+
+            throw ValidationException::withMessages($messages);
+        }
 
         $row = DealCampaignProduct::query()->firstOrNew([
             'deal_campaign_id' => $campaign->id,
@@ -290,7 +325,7 @@ class DealCampaignService
             'regular_price_paise' => $regular,
             'deal_price_paise' => $dealPrice,
             'is_active' => (bool) ($productRow['is_active'] ?? true),
-            'display_order' => (int) ($productRow['display_order'] ?? 0),
+            'display_order' => (int) ($productRow['display_order'] ?? $index),
             'updated_by' => $actor->id,
         ]);
         $row->save();
