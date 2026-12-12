@@ -57,9 +57,16 @@
   color: inherit;
 }
 
-:is(.page-wishlist, .page-wallet, .page-referral) .crumbs span {
+:is(.page-wishlist, .page-wallet, .page-referral) .crumbs > span[aria-current="page"] {
   font-weight: 500;
   color: var(--foreground);
+}
+
+:is(.page-wishlist, .page-wallet, .page-referral) .crumbs .crumb-sep {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-weight: 400;
 }
 
 :is(.page-wishlist, .page-wallet, .page-referral) .page-intro,

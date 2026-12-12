@@ -129,8 +129,36 @@ export async function toggleWishlist(productId) {
   const next = new Set(cachedSlugs);
   if (payload.saved) next.add(String(productId));
   else next.delete(String(productId));
-  setCache([...next], payload.count ?? next.size);
+  const slugs = [...next];
+  const count = payload.count ?? slugs.length;
+  setCache(slugs, count);
+  dispatchWishlistUpdated({
+    count,
+    slugs,
+    slug: String(payload.slug || productId),
+    saved: Boolean(payload.saved),
+  });
   return Boolean(payload.saved);
+}
+
+function dispatchWishlistUpdated({ count, slugs, slug, saved }) {
+  if (window.Livewire?.dispatch) {
+    window.Livewire.dispatch("wishlist-updated", {
+      count,
+      slugs,
+      slug,
+      saved,
+    });
+  }
+  window.dispatchEvent(
+    new CustomEvent("naati:wishlist-updated", {
+      detail: { count, slugs, slug, saved },
+    }),
+  );
+}
+
+export function applyWishlistSnapshot(slugs, count = slugs.length) {
+  setCache(slugs.map(String), count);
 }
 
 export function hydrateWishlistFromPayload() {
@@ -139,3 +167,32 @@ export function hydrateWishlistFromPayload() {
   ensureCache();
   notifyStore();
 }
+
+function bindLivewireWishlistBridge() {
+  if (window.__naatiWishlistLivewireBound) {
+    return;
+  }
+  window.__naatiWishlistLivewireBound = true;
+
+  const syncFromLivewire = (...args) => {
+    const payload = args.length === 1 ? args[0] : Object.assign({}, ...args.filter((arg) => arg && typeof arg === "object"));
+    const detail = Array.isArray(payload) ? payload[0] || {} : payload || {};
+    if (!Array.isArray(detail.slugs)) {
+      return;
+    }
+    applyWishlistSnapshot(detail.slugs, detail.count ?? detail.slugs.length);
+  };
+
+  const attach = () => {
+    if (window.__naatiWishlistLivewireAttached || !window.Livewire?.on) {
+      return;
+    }
+    window.__naatiWishlistLivewireAttached = true;
+    window.Livewire.on("wishlist-updated", syncFromLivewire);
+  };
+
+  document.addEventListener("livewire:init", attach);
+  attach();
+}
+
+bindLivewireWishlistBridge();

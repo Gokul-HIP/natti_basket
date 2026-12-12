@@ -65,7 +65,8 @@ function headerHtml(home, address) {
       ${deliverLink("deliver-to--desktop", address)}
       ${search}
       <div class="header-actions">
-        <a class="icon-link" href="/wishlist" aria-label="My wishlist" data-testid="wishlist-count" data-count-link="wishlist">${icon("heart", "icon-5")}</a>
+        <span data-wishlist-indicator-host></span>
+        <a class="icon-link" href="/wishlist" aria-label="My wishlist" data-testid="wishlist-count" data-count-link="wishlist" data-wishlist-fallback="1">${icon("heart", "icon-5")}</a>
         <a class="icon-link" href="/cart" aria-label="Open basket" data-testid="cart-count" data-count-link="cart">${icon("shopping-basket", "icon-5")}</a>
         ${accountActionHtml()}
       </div>
@@ -119,8 +120,51 @@ function paintDeliver(address) {
   });
 }
 
+export function mountWishlistIndicator() {
+  const header = document.getElementById("site-header");
+  if (!header) {
+    return;
+  }
+
+  // Already relocated into the chrome actions row.
+  if (header.querySelector("[data-wishlist-livewire]")) {
+    document.querySelectorAll("[data-wishlist-fallback]").forEach((node) => node.remove());
+    header.querySelector("[data-wishlist-indicator-host]")?.remove();
+    return;
+  }
+
+  const host = header.querySelector("[data-wishlist-indicator-host]");
+  if (!host) {
+    return;
+  }
+
+  const source = document.getElementById("wishlist-indicator-source");
+  const live =
+    document.querySelector("#wishlist-indicator-source [data-wishlist-livewire]") ||
+    source?.querySelector("[wire\\:id]");
+
+  if (live) {
+    host.replaceWith(live);
+    source?.remove();
+    document.querySelectorAll("[data-wishlist-fallback]").forEach((node) => node.remove());
+    return;
+  }
+
+  // Guests / missing Livewire mount: keep the fallback heart link.
+  const fallback = header.querySelector("[data-wishlist-fallback]");
+  if (fallback) {
+    host.replaceWith(fallback);
+  } else {
+    host.remove();
+  }
+}
+
 function paintCounts() {
-  setCount(document.querySelector('[data-count-link="wishlist"]'), wishlistCount());
+  const wishLink = document.querySelector('[data-count-link="wishlist"]');
+  // Livewire owns authenticated wishlist badges; do not overwrite them from JS cache.
+  if (wishLink && !wishLink.matches("[data-wishlist-livewire]") && !wishLink.closest("[wire\\:id]")) {
+    setCount(wishLink, wishlistCount());
+  }
   setCount(document.querySelector('[data-count-link="cart"]'), cartCount());
   paintDeliver(getDefaultAddress());
 }
@@ -191,6 +235,7 @@ export function mountChrome({ home = false } = {}) {
     header.classList.add("site-header");
     if (home) header.classList.add("site-header--home");
     header.innerHTML = headerHtml(home, address);
+    mountWishlistIndicator();
     if (home) {
       bindCategoryNav();
       bindScrollSpy();
@@ -202,4 +247,12 @@ export function mountChrome({ home = false } = {}) {
   }
   paintCounts();
   subscribeStore(paintCounts);
+
+  if (!window.__naatiWishlistChromeBound) {
+    window.__naatiWishlistChromeBound = true;
+    document.addEventListener("livewire:morph.updated", () => {
+      mountWishlistIndicator();
+      paintCounts();
+    });
+  }
 }

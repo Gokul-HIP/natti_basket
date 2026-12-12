@@ -21,6 +21,13 @@
     @livewireStyles
 </head>
 <body class="{{ $bodyClass ?? '' }}">
+    {{-- Outside page Livewire trees so chrome wipe / page morph cannot destroy the badge. --}}
+    @auth
+        <div id="wishlist-indicator-source" hidden>
+            <livewire:storefront.wishlist-indicator />
+        </div>
+    @endauth
+
     {{ $slot }}
 
     @if (! empty($pageScript))

@@ -1,4 +1,5 @@
 {{-- Header chrome is injected by storefront js/layout.js (mountChrome). Auth account action comes from this Blade template. --}}
+{{-- wire:ignore: JS owns innerHTML and hosts the Livewire wishlist badge; page morphs must not wipe it. --}}
 <header
     id="site-header"
     wire:ignore

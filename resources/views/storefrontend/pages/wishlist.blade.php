@@ -5,12 +5,12 @@
 
     <main id="main" data-testid="wishlist-main">
         <div class="wrap page-pad">
-            <nav class="crumbs" aria-label="Breadcrumb">
+            <nav class="crumbs" aria-label="Breadcrumb" data-testid="wishlist-breadcrumb">
                 <a href="{{ route('storefront.home') }}">Home</a>
-                <span data-icon="chevron-right" data-icon-class="icon-3"></span>
+                <span class="crumb-sep" aria-hidden="true"><x-storefront.icon name="chevron-right" class="icon-3" /></span>
                 <a href="{{ route('storefront.profile') }}">My Account</a>
-                <span data-icon="chevron-right" data-icon-class="icon-3"></span>
-                <span>Wishlist</span>
+                <span class="crumb-sep" aria-hidden="true"><x-storefront.icon name="chevron-right" class="icon-3" /></span>
+                <span aria-current="page">Wishlist</span>
             </nav>
 
             <div class="page-head">
@@ -18,7 +18,7 @@
                     <div class="title-row">
                         <h1 class="display-title">My Wishlist</h1>
                         <span class="count-chip" data-testid="wishlist-saved-count">
-                            <span data-icon="heart" data-icon-class="icon-sm icon-fill count-chip__heart"></span>
+                            <x-storefront.icon name="heart" class="icon-sm icon-fill count-chip__heart" />
                             {{ $wishlistCount }} Saved {{ $wishlistCount === 1 ? 'Item' : 'Items' }}
                         </span>
                     </div>
@@ -28,7 +28,7 @@
 
             @if ($wishlistCount === 0)
                 <div class="empty empty--wishlist" data-testid="wishlist-empty">
-                    <span class="empty-icon"><span data-icon="heart" data-icon-class="icon-5"></span></span>
+                    <span class="empty-icon"><x-storefront.icon name="heart" class="icon-5" /></span>
                     <h2>Your wishlist is waiting!</h2>
                     <p>Save your favourite farm-fresh products here and find them whenever you need them.</p>
                     <a class="btn btn-primary" href="{{ route('storefront.home') }}#products">Explore Products</a>
@@ -99,7 +99,11 @@
                                         wire:loading.attr="disabled"
                                         data-testid="wishlist-remove-{{ $slug }}"
                                     >
-                                        <span data-icon="heart" data-icon-class="icon-4 icon-fill"></span>
+                                        <x-storefront.icon
+                                            name="heart"
+                                            class="icon-4 icon-fill"
+                                            data-testid="wishlist-heart-{{ $slug }}"
+                                        />
                                     </button>
                                 </div>
                                 <p class="product-card__stock-line">

@@ -35,6 +35,9 @@ class Wishlist extends Component
         if ($product !== null) {
             $wishlists->remove($user, $product);
         }
+
+        $slugs = $wishlists->savedSlugsForUser($user);
+        $this->dispatch('wishlist-updated', count: count($slugs), slugs: $slugs, slug: $slug, saved: false);
     }
 
     public function render(WishlistService $wishlists, StorefrontCatalogueService $catalogue): View
