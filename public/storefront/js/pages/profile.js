@@ -11,7 +11,6 @@ import {
   getProfile,
   languages,
   notificationOptions,
-  resetProfile,
   saveGateInstruction,
   saveInfo,
   setNotification,
@@ -23,7 +22,6 @@ import { wishlistCount } from "../wishlist.js";
 
 let editing = false;
 let editingSlot = false;
-let confirmSignOut = false;
 let notice = null;
 let noticeTick = 0;
 let draft = null;
@@ -123,7 +121,7 @@ function accountNav(activeOrders, addressCount, saved) {
       ${navItem("privacy", "shield-check", "Privacy & Produce Terms")}
     </ul>
     <div class="account-nav__foot">
-      <button type="button" class="account-nav__signout" data-signout>${icon("log-out", "icon-4")} Sign Out from All Devices</button>
+      <button type="button" class="account-nav__signout" data-signout-all>${icon("log-out", "icon-4")} Sign Out from All Devices</button>
     </div>
   </nav>`;
 }
@@ -280,10 +278,6 @@ function slotDialog(profile) {
   return `<div class="dialog"><button type="button" class="dialog__overlay" data-close-slot aria-label="Close"></button><div class="dialog__panel" role="dialog" aria-modal="true" aria-labelledby="slot-title"><h2 class="dialog__title" id="slot-title">Edit slot details</h2><form id="slot-form"><label class="field" for="slot-window">Preferred window</label><select id="slot-window" name="deliveryWindow">${deliveryWindows.map((item) => `<option value="${item.value}" ${profile.info.deliveryWindow === item.value ? "selected" : ""}>${item.label}</option>`).join("")}</select><label class="field" for="gate">Gate instruction</label><textarea id="gate" name="gate" rows="3">${escapeHtml(profile.gateInstruction)}</textarea><div class="dialog__footer"><button type="button" class="btn btn-secondary" data-close-slot>Cancel</button><button type="submit" class="btn btn-primary">Save</button></div></form></div></div>`;
 }
 
-function signOutDialog() {
-  return `<div class="dialog"><button type="button" class="dialog__overlay" data-close-signout aria-label="Close"></button><div class="dialog__panel" role="alertdialog" aria-modal="true" aria-labelledby="signout-title"><h2 class="dialog__title" id="signout-title">Sign out from all devices?</h2><p class="dialog__desc">Naati Basket has no account backend yet, so this clears the profile details held in this browser session and takes you to the sign-in page.</p><div class="dialog__footer"><button type="button" class="btn btn-secondary" data-close-signout>Stay signed in</button><button type="button" class="btn btn-primary" data-confirm-signout>Sign out</button></div></div></div>`;
-}
-
 function render() {
   const profile = getProfile();
   const addresses = getAddresses();
@@ -292,9 +286,9 @@ function render() {
   const saved = wishlistCount();
   if (!draft) draft = { ...profile.info };
   const errors = editing ? validatePersonalInfo(draft) : {};
-  const main = document.getElementById("main");
-  main.innerHTML = `<div class="wrap page-pad">
-    <div class="page-head">
+  const root = document.getElementById("profile-demo-root");
+  if (!root) return;
+  root.innerHTML = `<div class="page-head">
       <div>
         <p class="eyebrow">01 / Account • Profile Settings</p>
         <h1 class="display-title">My Profile</h1>
@@ -315,10 +309,9 @@ function render() {
         ${supportCard()}
       </div>
     </div>
-  </div>
-  ${editingSlot ? slotDialog(profile) : ""}
-  ${confirmSignOut ? signOutDialog() : ""}`;
-  fillIcons(main);
+  ${editingSlot ? slotDialog(profile) : ""}`;
+  fillIcons(root);
+  fillIcons(document.querySelector(".profile-session-panel"));
 }
 
 function init() {
@@ -330,8 +323,12 @@ function init() {
   };
   mountChrome({ home: false });
   render();
-  const main = document.getElementById("main");
-  main.addEventListener("click", (event) => {
+  document.addEventListener("livewire:morph.updated", () => {
+    fillIcons(document.querySelector(".profile-session-panel"));
+  });
+  const root = document.getElementById("profile-demo-root");
+  if (!root) return;
+  root.addEventListener("click", (event) => {
     if (event.target.closest("[data-dismiss]")) {
       notice = null;
       render();
@@ -359,23 +356,20 @@ function init() {
     if (soon) comingSoon(unavailable[soon.dataset.soon]);
     if (event.target.closest("[data-slot]")) editingSlot = true;
     if (event.target.closest("[data-close-slot]")) editingSlot = false;
-    if (event.target.closest("[data-signout]")) confirmSignOut = true;
-    if (event.target.closest("[data-close-signout]")) confirmSignOut = false;
-    if (event.target.closest("[data-confirm-signout]")) {
-      resetProfile();
-      window.location.href = "/storefront/login";
+    if (event.target.closest("[data-signout-all]")) {
+      window.Livewire?.dispatch("open-logout-all");
       return;
     }
-    if (event.target.closest("[data-slot], [data-close-slot], [data-signout], [data-close-signout], [data-soon]")) render();
+    if (event.target.closest("[data-slot], [data-close-slot], [data-soon]")) render();
   });
-  main.addEventListener("change", (event) => {
+  root.addEventListener("change", (event) => {
     const notify = event.target.closest("[data-notify]");
     if (notify && event.target.matches("input[type=checkbox]")) {
       setNotification(notify.dataset.notify, event.target.checked);
       render();
     }
   });
-  main.addEventListener("submit", (event) => {
+  root.addEventListener("submit", (event) => {
     event.preventDefault();
     if (event.target.id === "profile-form") {
       const data = new FormData(event.target);

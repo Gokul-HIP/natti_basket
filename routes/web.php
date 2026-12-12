@@ -98,7 +98,9 @@ Route::livewire('/checkout', StorefrontCheckout::class)->name('storefront.checko
 Route::livewire('/order-confirmation', StorefrontOrderConfirmation::class)->name('storefront.order-confirmation');
 Route::livewire('/wishlist', StorefrontWishlist::class)->name('storefront.wishlist');
 Route::livewire('/address', StorefrontAddress::class)->name('storefront.address');
-Route::livewire('/profile', StorefrontProfile::class)->name('storefront.profile');
+Route::middleware(['auth', EnsureAccountIsActive::class])->group(function (): void {
+    Route::livewire('/profile', StorefrontProfile::class)->name('storefront.profile');
+});
 Route::livewire('/orders', StorefrontOrders::class)->name('storefront.orders');
 Route::livewire('/wallet', StorefrontWallet::class)->name('storefront.wallet');
 Route::livewire('/referral', StorefrontReferral::class)->name('storefront.referral');
