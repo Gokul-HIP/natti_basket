@@ -222,49 +222,121 @@
         </div>
       </section>
 
-      <section id="baskets" class="section-block scroll-target" aria-labelledby="basket-heading">
+      <section id="baskets" class="section-block scroll-target" aria-labelledby="basket-heading" data-testid="weekly-baskets">
         <div class="section-head">
           <div>
             <p class="eyebrow">04 / Curated subscriptions</p>
             <h2 id="basket-heading" class="section-title">Weekly Vegetable Baskets</h2>
           </div>
-          <p class="section-lede">Pre-packed weekly assortments tailored for Indian home cooking. Save up to 15% on every basket.</p>
+          <p class="section-lede">Pre-packed weekly assortments tailored for Indian home cooking. Save on curated farm baskets.</p>
         </div>
-        <div class="basket-grid">
-          <article class="basket-card">
-            <img src="{{ asset('storefront/assets/images/hero-basket.jpg') }}" alt="Family Naati Basket" loading="lazy" width="800" height="450">
-            <span class="basket-card__badge">Most Popular • 6 kg</span>
-            <h3>Family Naati Basket</h3>
-            <p>12+ daily essentials including tomatoes, onions, potatoes, carrots, beans, and 3 leafy green bunches.</p>
-            <div class="basket-card__buy">
-              <p><b>₹399</b> <s>₹470</s></p>
-              <button type="button" data-basket="Family Naati Basket">Add Basket</button>
-            </div>
-          </article>
-          <article class="basket-card">
-            <img src="{{ asset('storefront/assets/images/hero-basket.jpg') }}" alt="Couple's Greens Basket" loading="lazy" width="800" height="450">
-            <span class="basket-card__badge">For 2–3 Members • 3.5 kg</span>
-            <h3>Couple's Greens Basket</h3>
-            <p>Balanced mix of salad cucumbers, cherry-sized naati tomatoes, okra, and fresh morning greens.</p>
-            <div class="basket-card__buy">
-              <p><b>₹249</b> <s>₹290</s></p>
-              <button type="button" data-basket="Couple's Greens Basket">Add Basket</button>
-            </div>
-          </article>
-          <article class="basket-card">
-            <img src="{{ asset('storefront/assets/images/hero-basket.jpg') }}" alt="Naati Wellness Basket" loading="lazy" width="800" height="450">
-            <span class="basket-card__badge">Immunity &amp; Roots • 4 kg</span>
-            <h3>Naati Wellness Basket</h3>
-            <p>Nutrient-dense drumsticks, Ooty carrots, beetroot, spinach, and traditional desi herbs.</p>
-            <div class="basket-card__buy">
-              <p><b>₹319</b> <s>₹375</s></p>
-              <button type="button" data-basket="Naati Wellness Basket">Add Basket</button>
-            </div>
-          </article>
-        </div>
+
+        @if (($basketFlash ?? '') !== '')
+          <div class="status-note" data-testid="weekly-basket-flash" data-tone="{{ $basketFlashTone }}">
+            <p>{{ $basketFlash }}</p>
+          </div>
+        @endif
+
+        @if (($weeklyBaskets ?? []) === [])
+          <p class="muted" data-testid="weekly-baskets-empty">No weekly baskets are available right now. Check back soon for the next harvest pack.</p>
+        @else
+          <div class="basket-grid">
+            @foreach ($weeklyBaskets as $basket)
+              <article class="basket-card" wire:key="weekly-basket-card-{{ $basket['id'] }}" data-testid="weekly-basket-card-{{ $basket['id'] }}">
+                <button
+                  type="button"
+                  class="basket-card__media"
+                  wire:click="openBasketDetail({{ $basket['id'] }})"
+                  aria-label="View details for {{ $basket['name'] }}"
+                >
+                  <img src="{{ $basket['img'] }}" alt="{{ $basket['name'] }}" loading="lazy" width="800" height="450">
+                </button>
+                <span class="basket-card__badge">{{ $basket['component_count'] }} products</span>
+                <h3>
+                  <button type="button" class="basket-card__title-btn" wire:click="openBasketDetail({{ $basket['id'] }})">
+                    {{ $basket['name'] }}
+                  </button>
+                </h3>
+                <p>{{ $basket['description'] }}</p>
+                @if (! empty($basket['preview_images']))
+                  <ul class="basket-card__previews" aria-hidden="true">
+                    @foreach ($basket['preview_images'] as $preview)
+                      <li><img src="{{ $preview }}" alt="" loading="lazy" width="48" height="48"></li>
+                    @endforeach
+                  </ul>
+                @endif
+                <div class="basket-card__buy">
+                  <p>
+                    <b>₹{{ $basket['price'] }}</b>
+                    @if (! empty($basket['mrp']) && $basket['mrp'] > $basket['price'])
+                      <s>₹{{ $basket['mrp'] }}</s>
+                    @endif
+                  </p>
+                  @auth
+                    <button type="button" wire:click="addWeeklyBasket({{ $basket['id'] }})" data-testid="weekly-basket-add-{{ $basket['id'] }}">
+                      Add Basket
+                    </button>
+                  @else
+                    <a class="btn btn-primary" href="{{ route('login') }}" data-testid="weekly-basket-login-{{ $basket['id'] }}">Sign in to add</a>
+                  @endauth
+                </div>
+              </article>
+            @endforeach
+          </div>
+        @endif
       </section>
     </div>
   </main>
+
+  @if ($basketDetail)
+    <div class="dialog weekly-basket-dialog" data-testid="weekly-basket-dialog" wire:key="weekly-basket-dialog-{{ $basketDetail['id'] }}">
+      <button type="button" class="dialog__overlay" wire:click="closeBasketDetail" aria-label="Close basket details"></button>
+      <div class="dialog__panel dialog__panel--wide weekly-basket-dialog__panel" role="dialog" aria-modal="true" aria-labelledby="weekly-basket-dialog-title">
+        <button type="button" class="dialog__close" wire:click="closeBasketDetail" aria-label="Close" data-testid="weekly-basket-dialog-close">
+          <x-storefront.icon name="x" class="icon-4" />
+        </button>
+        <div class="weekly-basket-dialog__media">
+          <img src="{{ $basketDetail['img'] }}" alt="{{ $basketDetail['name'] }}">
+        </div>
+        <div class="weekly-basket-dialog__body">
+          <p class="eyebrow eyebrow--primary">Weekly basket</p>
+          <h2 class="dialog__title" id="weekly-basket-dialog-title" data-testid="weekly-basket-dialog-name">{{ $basketDetail['name'] }}</h2>
+          @if ($basketDetail['description'] !== '')
+            <p class="dialog__desc">{{ $basketDetail['description'] }}</p>
+          @endif
+          <div class="weekly-basket-dialog__price" data-testid="weekly-basket-dialog-price">
+            <b>₹{{ $basketDetail['price'] }}</b>
+            @if (! empty($basketDetail['mrp']) && $basketDetail['mrp'] > $basketDetail['price'])
+              <s>₹{{ $basketDetail['mrp'] }}</s>
+              <span class="weekly-basket-dialog__save">Save ₹{{ $basketDetail['savings'] }}</span>
+            @endif
+          </div>
+          <p class="weekly-basket-dialog__pack-label">Included products</p>
+          <ul class="weekly-basket-dialog__components" data-testid="weekly-basket-dialog-components">
+            @foreach ($basketDetail['components'] as $component)
+              <li>
+                <img src="{{ $component['image_url'] }}" alt="" width="56" height="56" loading="lazy">
+                <div>
+                  <b>{{ $component['name'] }}</b>
+                  <span>{{ $component['package_label'] }} × {{ $component['quantity'] }}</span>
+                </div>
+              </li>
+            @endforeach
+          </ul>
+          <div class="dialog__footer">
+            @auth
+              <button type="button" class="btn btn-primary" wire:click="addWeeklyBasket({{ $basketDetail['id'] }})" data-testid="weekly-basket-dialog-add">
+                Add Basket
+                <x-storefront.icon name="plus" class="icon-3" />
+              </button>
+            @else
+              <a class="btn btn-primary" href="{{ route('login') }}">Sign in to add</a>
+            @endauth
+          </div>
+        </div>
+      </div>
+    </div>
+  @endif
 
   <section id="reasons" class="reasons" aria-labelledby="reasons-heading">
     <div class="wrap">

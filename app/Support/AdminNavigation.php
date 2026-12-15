@@ -144,6 +144,15 @@ class AdminNavigation
                         'badge' => null,
                     ],
                     [
+                        'label' => 'Weekly Vegetable Baskets',
+                        'icon' => 'shopping_basket',
+                        'route' => 'admin.weekly-baskets.index',
+                        'active_patterns' => ['admin.weekly-baskets.*'],
+                        'permission' => 'weekly-baskets.manage',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => null,
+                    ],
+                    [
                         'label' => 'Delivery Instructions',
                         'icon' => 'forum',
                         'route' => 'admin.delivery-instructions.index',

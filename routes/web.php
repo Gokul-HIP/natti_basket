@@ -69,6 +69,7 @@ use App\Livewire\Admin\Settings\Index as SettingsIndex;
 use App\Livewire\Admin\Staff\Form as StaffForm;
 use App\Livewire\Admin\Staff\Index as StaffIndex;
 use App\Livewire\Admin\Staff\Show as StaffShow;
+use App\Livewire\Admin\WeeklyBaskets\Index as WeeklyBasketsIndex;
 use App\Livewire\AgronomistPortal\AssignedProducts as AgronomistAssignedProducts;
 use App\Livewire\AgronomistPortal\Dashboard as AgronomistDashboard;
 use App\Livewire\AgronomistPortal\Profile as AgronomistProfile;
@@ -216,6 +217,10 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
         Route::livewire('/free-gifts', FreeGiftsIndex::class)
             ->middleware('permission:free-gifts.manage')
             ->name('free-gifts.index');
+
+        Route::livewire('/weekly-baskets', WeeklyBasketsIndex::class)
+            ->middleware('permission:weekly-baskets.manage')
+            ->name('weekly-baskets.index');
 
         Route::livewire('/delivery-instructions', DeliveryInstructionsIndex::class)
             ->middleware('permission:delivery-instructions.manage')

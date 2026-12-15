@@ -39,4 +39,9 @@ class Cart extends Model
     {
         return $this->hasMany(CartGiftClaim::class)->orderByDesc('updated_at')->orderByDesc('id');
     }
+
+    public function weeklyBasketLines(): HasMany
+    {
+        return $this->hasMany(CartWeeklyBasketLine::class)->orderByDesc('updated_at')->orderByDesc('id');
+    }
 }

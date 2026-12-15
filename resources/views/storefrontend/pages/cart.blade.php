@@ -39,7 +39,8 @@
                     $checkoutBlocked = $checkoutBlocked ?? (($cartSummary['below_minimum'] ?? true) || ($cartSummary['has_unavailable'] ?? false));
                     $giftPanel = $giftPanel ?? ['gifts' => [], 'claims' => [], 'progress_percent' => 0, 'message' => '', 'has_ineligible_claims' => false];
                     $lastMinuteProducts = $lastMinuteProducts ?? [];
-                    $hasCartLines = ($cartSummary['lines'] ?? []) !== [];
+                    $basketLines = $cartSummary['basket_lines'] ?? [];
+                    $hasCartLines = ($cartSummary['lines'] ?? []) !== [] || $basketLines !== [];
                 @endphp
 
                 @if (! $hasCartLines)
@@ -60,6 +61,62 @@
                 @else
                     <div class="cart-layout">
                         <div class="stack">
+                            @foreach ($basketLines as $basketLine)
+                                <article
+                                    class="cart-line cart-line--weekly-basket"
+                                    wire:key="cart-basket-{{ $basketLine['id'] }}"
+                                    data-testid="cart-basket-line-{{ $basketLine['id'] }}"
+                                >
+                                    <div class="cart-line__hit cart-line__hit--static">
+                                        <img src="{{ $basketLine['image_url'] }}" alt="" width="96" height="96" loading="lazy">
+                                        <span class="cart-line__copy">
+                                            <span class="mini-tag">Weekly Basket</span>
+                                            <span class="cart-line__name">{{ $basketLine['name'] }}</span>
+                                            <span class="cart-line__pack">
+                                                {{ count($basketLine['components'] ?? []) }} products
+                                                • ₹{{ number_format(((int) $basketLine['unit_price_paise']) / 100, 0) }} / basket
+                                            </span>
+                                            <ul class="cart-basket-components" data-testid="cart-basket-components-{{ $basketLine['id'] }}">
+                                                @foreach ($basketLine['components'] as $component)
+                                                    <li>{{ $component['name'] }} · {{ $component['package_label'] }} × {{ $component['quantity'] }}</li>
+                                                @endforeach
+                                            </ul>
+                                        </span>
+                                    </div>
+                                    <div class="cart-line__controls">
+                                        <div class="inline-stepper">
+                                            <button
+                                                type="button"
+                                                aria-label="Decrease {{ $basketLine['name'] }}"
+                                                wire:click="decreaseBasket({{ $basketLine['id'] }})"
+                                                @disabled($basketLine['quantity'] <= 1)
+                                            >
+                                                <x-storefront.icon name="minus" class="icon-3" />
+                                            </button>
+                                            <span>{{ $basketLine['quantity'] }}</span>
+                                            <button
+                                                type="button"
+                                                aria-label="Increase {{ $basketLine['name'] }}"
+                                                wire:click="increaseBasket({{ $basketLine['id'] }})"
+                                            >
+                                                <x-storefront.icon name="plus" class="icon-3" />
+                                            </button>
+                                        </div>
+                                        <b class="cart-line__total" data-testid="cart-basket-total-{{ $basketLine['id'] }}">
+                                            ₹{{ number_format(((int) $basketLine['line_total_paise']) / 100, 0) }}
+                                        </b>
+                                        <button
+                                            type="button"
+                                            class="icon-btn"
+                                            aria-label="Remove {{ $basketLine['name'] }}"
+                                            wire:click="removeBasket({{ $basketLine['id'] }})"
+                                        >
+                                            <x-storefront.icon name="trash-2" class="icon-4" />
+                                        </button>
+                                    </div>
+                                </article>
+                            @endforeach
+
                             @foreach ($cartSummary['lines'] as $line)
                                 <article
                                     class="cart-line{{ $line['is_purchasable'] ? '' : ' cart-line--unavailable' }}"

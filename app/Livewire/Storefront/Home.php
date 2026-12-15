@@ -3,8 +3,12 @@
 namespace App\Livewire\Storefront;
 
 use App\Models\Category;
+use App\Services\CartService;
 use App\Services\StorefrontCatalogueService;
+use App\Services\WeeklyBasketService;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
@@ -21,6 +25,12 @@ class Home extends Component
 
     #[Url(as: 'sort', except: 'featured')]
     public string $sort = 'featured';
+
+    public ?int $basketDetailId = null;
+
+    public string $basketFlash = '';
+
+    public string $basketFlashTone = 'info';
 
     public function setFilter(string $filter): void
     {
@@ -116,7 +126,49 @@ class Home extends Component
             : 'featured';
     }
 
-    public function render(StorefrontCatalogueService $catalogue): View
+    public function openBasketDetail(int $basketId, WeeklyBasketService $weeklyBaskets): void
+    {
+        $payload = collect($weeklyBaskets->presentForStorefront())->firstWhere('id', $basketId);
+        if ($payload === null) {
+            $this->basketFlash = 'That weekly basket is no longer available.';
+            $this->basketFlashTone = 'error';
+
+            return;
+        }
+
+        $this->basketDetailId = $basketId;
+        $this->basketFlash = '';
+    }
+
+    public function closeBasketDetail(): void
+    {
+        $this->basketDetailId = null;
+    }
+
+    public function addWeeklyBasket(int $basketId, WeeklyBasketService $weeklyBaskets, CartService $carts): void
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            $this->redirect(route('login'));
+
+            return;
+        }
+
+        try {
+            $weeklyBaskets->addToCart($user, $basketId, 1);
+            $summary = $carts->summarizeForUser($user);
+            $this->dispatch('cart-updated', count: $summary['total_quantity']);
+            $this->basketDetailId = null;
+            $this->basketFlash = 'Weekly basket added to your cart.';
+            $this->basketFlashTone = 'success';
+        } catch (ValidationException $exception) {
+            $message = collect($exception->errors())->flatten()->first() ?: 'Unable to add that basket.';
+            $this->basketFlash = (string) $message;
+            $this->basketFlashTone = 'error';
+        }
+    }
+
+    public function render(StorefrontCatalogueService $catalogue, WeeklyBasketService $weeklyBaskets): View
     {
         $products = $catalogue->listProducts(
             filter: $this->filter,
@@ -145,12 +197,24 @@ class Home extends Component
         }
 
         $allActive = $this->filter === 'all' && $this->category === '' && $this->search === '';
+        $weeklyBasketCards = $weeklyBaskets->presentForStorefront();
+        $basketDetail = null;
+        if ($this->basketDetailId !== null) {
+            $basketDetail = collect($weeklyBasketCards)->firstWhere('id', $this->basketDetailId);
+            if ($basketDetail === null) {
+                $this->basketDetailId = null;
+            }
+        }
 
         return view('storefrontend.pages.home', [
             'catalogueProducts' => $products,
             'catalogueCategories' => $categories,
             'initialOpenCategoryId' => $initialOpenCategoryId,
             'allFiltersCleared' => $allActive,
+            'weeklyBaskets' => $weeklyBasketCards,
+            'basketDetail' => $basketDetail,
+            'basketFlash' => $this->basketFlash,
+            'basketFlashTone' => $this->basketFlashTone,
             'catalogueMeta' => [
                 'filter' => $this->filter,
                 'category' => $this->category,
@@ -169,6 +233,7 @@ class Home extends Component
                 2 => 'layout',
                 3 => 'components',
                 4 => 'pages',
+                5 => 'shop-pages',
             ],
             'pageScript' => 'home',
             'robots' => null,

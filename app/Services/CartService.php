@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\CartItemAvailability;
 use App\Models\Cart;
 use App\Models\CartItem;
+use App\Models\CartWeeklyBasketLine;
 use App\Models\Product;
 use App\Models\ProductPackage;
 use App\Models\StoreInventory;
@@ -47,9 +48,15 @@ class CartService
             return 0;
         }
 
-        return (int) CartItem::query()
+        $productQty = (int) CartItem::query()
             ->where('cart_id', $cart->id)
             ->sum('quantity');
+
+        $basketQty = (int) CartWeeklyBasketLine::query()
+            ->where('cart_id', $cart->id)
+            ->sum('quantity');
+
+        return $productQty + $basketQty;
     }
 
     public function distinctProductCountForUser(User $user): int
@@ -97,8 +104,32 @@ class CartService
     public function summarizeForUser(User $user): array
     {
         $lines = $this->presentLinesForUser($user);
+        $basketLines = app(WeeklyBasketService::class)->presentCartLinesForUser($user);
+        $summary = $this->summarizeLines($lines, $this->deliveryChargeForUser($user));
 
-        return $this->summarizeLines($lines, $this->deliveryChargeForUser($user));
+        $basketSubtotal = 0;
+        $basketQuantity = 0;
+        foreach ($basketLines as $basketLine) {
+            $basketQuantity += (int) ($basketLine['quantity'] ?? 0);
+            if ($basketLine['is_purchasable'] ?? true) {
+                $basketSubtotal += (int) ($basketLine['line_total_paise'] ?? 0);
+            }
+        }
+
+        $purchasableSubtotal = (int) $summary['purchasable_subtotal_paise'] + $basketSubtotal;
+        $minimum = (int) $summary['minimum_order_value_paise'];
+        $deliveryPaise = ($summary['delivery_is_configured'] && $summary['delivery_charge_paise'] !== null)
+            ? max(0, (int) $summary['delivery_charge_paise'])
+            : 0;
+
+        $summary['basket_lines'] = $basketLines;
+        $summary['total_quantity'] = (int) $summary['total_quantity'] + $basketQuantity;
+        $summary['purchasable_subtotal_paise'] = $purchasableSubtotal;
+        $summary['below_minimum'] = $purchasableSubtotal < $minimum;
+        $summary['remaining_to_minimum_paise'] = max(0, $minimum - $purchasableSubtotal);
+        $summary['total_payable_paise'] = $purchasableSubtotal + $deliveryPaise;
+
+        return $summary;
     }
 
     /**

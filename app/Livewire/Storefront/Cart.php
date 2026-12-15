@@ -8,6 +8,7 @@ use App\Services\CartService;
 use App\Services\LastMinuteAdditionService;
 use App\Services\StorefrontCatalogueService;
 use App\Services\SystemSettingService;
+use App\Services\WeeklyBasketService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -28,6 +29,72 @@ class Cart extends Component
     public function increase(int $itemId, CartService $carts): void
     {
         $this->adjustQuantity($itemId, 1, $carts);
+    }
+
+    public function increaseBasket(int $lineId, WeeklyBasketService $weeklyBaskets, CartService $carts): void
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            return;
+        }
+
+        $line = collect($weeklyBaskets->presentCartLinesForUser($user))->firstWhere('id', $lineId);
+        if ($line === null) {
+            return;
+        }
+
+        try {
+            $weeklyBaskets->updateCartBasketQuantity($user, $lineId, ((int) $line['quantity']) + 1);
+            $summary = $carts->summarizeForUser($user);
+            $this->dispatchCartUpdated($summary);
+            $this->flashMessage = '';
+        } catch (ValidationException $exception) {
+            $message = collect($exception->errors())->flatten()->first() ?: 'Unable to update basket quantity.';
+            $this->flash((string) $message, 'error');
+        }
+    }
+
+    public function decreaseBasket(int $lineId, WeeklyBasketService $weeklyBaskets, CartService $carts): void
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            return;
+        }
+
+        $line = collect($weeklyBaskets->presentCartLinesForUser($user))->firstWhere('id', $lineId);
+        if ($line === null) {
+            return;
+        }
+
+        $next = ((int) $line['quantity']) - 1;
+        if ($next < 1) {
+            $this->removeBasket($lineId, $weeklyBaskets, $carts);
+
+            return;
+        }
+
+        try {
+            $weeklyBaskets->updateCartBasketQuantity($user, $lineId, $next);
+            $summary = $carts->summarizeForUser($user);
+            $this->dispatchCartUpdated($summary);
+            $this->flashMessage = '';
+        } catch (ValidationException $exception) {
+            $message = collect($exception->errors())->flatten()->first() ?: 'Unable to update basket quantity.';
+            $this->flash((string) $message, 'error');
+        }
+    }
+
+    public function removeBasket(int $lineId, WeeklyBasketService $weeklyBaskets, CartService $carts): void
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            return;
+        }
+
+        $weeklyBaskets->removeCartBasket($user, $lineId);
+        $summary = $carts->summarizeForUser($user);
+        $this->dispatchCartUpdated($summary);
+        $this->flash('Weekly basket removed from your cart.', 'info');
     }
 
     public function openLineDetail(int $itemId, CartService $carts, StorefrontCatalogueService $catalogue): void

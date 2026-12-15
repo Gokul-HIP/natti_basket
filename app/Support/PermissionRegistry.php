@@ -701,6 +701,12 @@ class PermissionRegistry
                         'critical' => true,
                     ],
                     [
+                        'name' => 'weekly-baskets.manage',
+                        'label' => 'Manage Weekly Vegetable Baskets',
+                        'description' => 'Configure weekly vegetable baskets, components, schedule, and prices.',
+                        'critical' => true,
+                    ],
+                    [
                         'name' => 'delivery-instructions.manage',
                         'label' => 'Manage Delivery Instructions',
                         'description' => 'Configure predefined delivery instruction options.',
@@ -887,6 +893,7 @@ class PermissionRegistry
                 'deals.manage',
                 'last-minute-additions.manage',
                 'free-gifts.manage',
+                'weekly-baskets.manage',
                 'delivery-instructions.manage',
                 'orders.apply-coupon',
                 'orders.admin-adjustments',

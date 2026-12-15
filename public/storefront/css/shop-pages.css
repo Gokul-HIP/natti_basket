@@ -827,6 +827,18 @@
   min-width: 0;
   border-radius: var(--radius-md);
 }
+.page-cart .cart-line__hit--static {
+  cursor: default;
+}
+.page-cart .cart-basket-components {
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
 .page-cart .cart-line__hit:hover .cart-line__name,
 .page-cart .cart-line__hit:focus-visible .cart-line__name {
   color: var(--primary);

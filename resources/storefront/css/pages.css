@@ -719,6 +719,146 @@
   object-fit: cover;
 }
 
+.basket-card__media {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: var(--radius-lg);
+}
+
+.basket-card__title-btn {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.basket-card__title-btn:hover,
+.basket-card__media:hover + .basket-card__badge ~ h3 .basket-card__title-btn {
+  color: var(--primary);
+}
+
+.basket-card__previews {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.basket-card__previews img {
+  width: 2.5rem;
+  height: 2.5rem;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+}
+
+.weekly-basket-dialog {
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  z-index: 60;
+}
+
+.weekly-basket-dialog__panel {
+  display: grid;
+  gap: 1.25rem;
+  width: min(44rem, calc(100% - 1.5rem));
+  max-height: min(90vh, 52rem);
+  overflow: auto;
+  margin: 0;
+}
+
+@media (min-width: 720px) {
+  .weekly-basket-dialog__panel {
+    grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.weekly-basket-dialog__media {
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  background: var(--secondary);
+  aspect-ratio: 1;
+}
+
+.weekly-basket-dialog__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.weekly-basket-dialog__body {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.weekly-basket-dialog__price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.75rem;
+}
+
+.weekly-basket-dialog__price b {
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.weekly-basket-dialog__save {
+  color: var(--primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.weekly-basket-dialog__pack-label {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.weekly-basket-dialog__components {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.weekly-basket-dialog__components li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.weekly-basket-dialog__components img {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: var(--radius-md);
+  object-fit: cover;
+}
+
+.weekly-basket-dialog__components b {
+  display: block;
+}
+
+.weekly-basket-dialog__components span {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
 .basket-card__badge {
   display: inline-block;
   margin-top: 1rem;

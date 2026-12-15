@@ -302,9 +302,7 @@ function initHome() {
     addToCart(add.dataset.add, Number(add.dataset.delta || "1"));
   });
 
-  document.querySelectorAll("[data-basket]").forEach((button) => {
-    button.addEventListener("click", () => addToCart(button.dataset.basket, 1));
-  });
+  // Weekly baskets are Livewire-managed for authenticated customers; guest demo basket keys are retired.
 
   bindCategoryAccordion();
   bindSortDropdown();
