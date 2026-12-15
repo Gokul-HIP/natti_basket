@@ -108,6 +108,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Authenticated storefront cart (one per customer user).
+     */
+    public function cart(): HasOne
+    {
+        return $this->hasOne(Cart::class);
+    }
+
+    /**
      * Scope users who belong to operational staff (have a staff profile or any staff role).
      */
     public function scopeOperationalStaff(Builder $query): Builder

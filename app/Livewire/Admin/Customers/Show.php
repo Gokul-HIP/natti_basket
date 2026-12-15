@@ -11,10 +11,14 @@ use App\Models\AdminAuditLog;
 use App\Models\CustomerAddress;
 use App\Models\CustomerNote;
 use App\Models\CustomerProfile;
+use App\Services\CartGiftService;
+use App\Services\CartService;
+use App\Services\CatalogueMediaService;
 use App\Services\CustomerAddressService;
 use App\Services\CustomerManagementService;
 use App\Services\CustomerNoteService;
 use App\Services\CustomerPreferenceService;
+use App\Services\WishlistService;
 use App\Support\ServiceabilityQuery;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
@@ -116,7 +120,7 @@ class Show extends Component
 
     public function setTab(string $tab): void
     {
-        $allowed = ['overview', 'addresses', 'preferences', 'notes', 'activity'];
+        $allowed = ['overview', 'addresses', 'preferences', 'notes', 'activity', 'wishlist', 'cart'];
 
         if ($tab === 'notes' && ! Gate::allows('viewNotes', $this->customer)) {
             return;
@@ -415,8 +419,13 @@ class Show extends Component
         $this->dispatch('naati-toast', type: 'info', title: 'Note Removed', message: 'Internal note archived.');
     }
 
-    public function render(): View
-    {
+    public function render(
+        WishlistService $wishlistService,
+        CartService $cartService,
+        CartGiftService $cartGiftService,
+        CatalogueMediaService $media,
+    ): View {
+
         $auditLogs = AdminAuditLog::query()
             ->with('actor')
             ->where(function ($q): void {
@@ -446,6 +455,13 @@ class Show extends Component
                 ->all()
             : [];
 
+        $wishlistItems = $wishlistService->listForAdmin($this->customer->user);
+        $wishlistCount = $wishlistService->countForAdmin($this->customer->user);
+        $cartSummary = $cartService->summarizeForAdmin($this->customer->user);
+        $cartDistinctCount = $cartSummary['distinct_count'];
+        $cartTotalQuantity = $cartSummary['total_quantity'];
+        $cartGiftClaims = $cartGiftService->claimsForAdmin($this->customer->user);
+
         return view('livewire.admin.customers.show', [
             'user' => $this->customer->user,
             'status' => $this->customer->resolvedStatus(),
@@ -455,6 +471,13 @@ class Show extends Component
                 ? $this->customer->notes()->with('author')->get()
                 : collect(),
             'auditLogs' => $auditLogs,
+            'wishlistItems' => $wishlistItems,
+            'wishlistCount' => $wishlistCount,
+            'cartSummary' => $cartSummary,
+            'cartDistinctCount' => $cartDistinctCount,
+            'cartTotalQuantity' => $cartTotalQuantity,
+            'cartGiftClaims' => $cartGiftClaims,
+            'media' => $media,
             'addressTypeOptions' => AddressType::options(),
             'channelOptions' => ContactChannel::options(),
             'noteCategoryOptions' => CustomerNoteCategory::options(),

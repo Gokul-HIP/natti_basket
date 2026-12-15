@@ -695,6 +695,12 @@ class PermissionRegistry
                         'critical' => true,
                     ],
                     [
+                        'name' => 'free-gifts.manage',
+                        'label' => 'Manage Free Gifts',
+                        'description' => 'Configure cart free-gift milestones, products, and packages.',
+                        'critical' => true,
+                    ],
+                    [
                         'name' => 'delivery-instructions.manage',
                         'label' => 'Manage Delivery Instructions',
                         'description' => 'Configure predefined delivery instruction options.',
@@ -880,6 +886,7 @@ class PermissionRegistry
                 'deals.view',
                 'deals.manage',
                 'last-minute-additions.manage',
+                'free-gifts.manage',
                 'delivery-instructions.manage',
                 'orders.apply-coupon',
                 'orders.admin-adjustments',

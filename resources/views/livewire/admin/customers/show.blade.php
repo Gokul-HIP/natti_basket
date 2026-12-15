@@ -77,6 +77,8 @@
                 if (auth()->user()->can('viewNotes', $customer)) {
                     $tabs[] = ['key' => 'notes', 'label' => 'Internal Notes ('.$notes->count().')', 'icon' => 'sticky_note_2'];
                 }
+                $tabs[] = ['key' => 'wishlist', 'label' => 'Wishlist ('.$wishlistCount.')', 'icon' => 'favorite'];
+                $tabs[] = ['key' => 'cart', 'label' => 'Cart ('.$cartDistinctCount.')', 'icon' => 'shopping_cart'];
                 $tabs[] = ['key' => 'activity', 'label' => 'Activity & Linked Modules', 'icon' => 'history'];
             @endphp
 
@@ -482,7 +484,237 @@
         </div>
     @endif
 
-    <!-- Tab 5: Activity & Linked Modules -->
+    <!-- Tab: Wishlist (read-only) -->
+    @if ($tab === 'cart')
+        <div class="bg-card rounded-card border border-card-border p-4 sm:p-6 shadow-card space-y-4" data-testid="admin-customer-cart">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
+                <h2 class="font-headline-md text-primary font-bold">Cart</h2>
+                <div class="flex flex-wrap items-center gap-2">
+                    <x-admin.badge variant="assigned" data-testid="admin-cart-count">{{ $cartDistinctCount }} {{ $cartDistinctCount === 1 ? 'product' : 'products' }}</x-admin.badge>
+                    <x-admin.badge variant="assigned" data-testid="admin-cart-qty">{{ $cartTotalQuantity }} qty</x-admin.badge>
+                    <x-admin.badge variant="assigned" data-testid="admin-cart-subtotal">
+                        ₹{{ number_format(((int) $cartSummary['purchasable_subtotal_paise']) / 100, 2) }}
+                    </x-admin.badge>
+                </div>
+            </div>
+
+            @if (($cartSummary['lines'] ?? []) === [] && ($cartGiftClaims ?? []) === [])
+                <x-admin.empty-state
+                    icon="shopping_cart"
+                    title="No cart products"
+                    description="This customer currently has no products in their cart."
+                />
+            @else
+                @if ($cartSummary['unavailable_count'] > 0)
+                    <x-admin.alert type="warning" title="Unavailable items">
+                        {{ $cartSummary['unavailable_count'] }} {{ $cartSummary['unavailable_count'] === 1 ? 'item is' : 'items are' }} unavailable and excluded from the purchasable subtotal.
+                    </x-admin.alert>
+                @endif
+
+                @if (($cartSummary['lines'] ?? []) !== [])
+                    <div class="overflow-x-auto">
+                        <table class="w-full min-w-[48rem] text-left text-body-sm">
+                            <thead class="border-b border-border-subtle text-outline">
+                                <tr>
+                                    <th class="py-2 pr-3 font-semibold">Product</th>
+                                    <th class="py-2 pr-3 font-semibold">Category</th>
+                                    <th class="py-2 pr-3 font-semibold">Package</th>
+                                    <th class="py-2 pr-3 font-semibold">Qty</th>
+                                    <th class="py-2 pr-3 font-semibold">Price</th>
+                                    <th class="py-2 pr-3 font-semibold">Line total</th>
+                                    <th class="py-2 pr-3 font-semibold">Status</th>
+                                    <th class="py-2 font-semibold">Added / Updated</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-border-subtle">
+                                @foreach ($cartSummary['lines'] as $cartLine)
+                                    <tr wire:key="cart-{{ $cartLine['id'] }}" data-testid="admin-cart-row-{{ $cartLine['id'] }}">
+                                        <td class="py-3 pr-3">
+                                            <div class="flex items-center gap-3 min-w-0">
+                                                @if ($cartLine['image_url'])
+                                                    <img src="{{ $cartLine['image_url'] }}" alt="" class="h-12 w-12 rounded-lg object-cover shrink-0">
+                                                @else
+                                                    <div class="h-12 w-12 rounded-lg bg-surface-container-low flex items-center justify-center shrink-0">
+                                                        <span class="material-symbols-outlined text-outline text-[20px]">image</span>
+                                                    </div>
+                                                @endif
+                                                <div class="min-w-0">
+                                                    <span class="font-semibold text-primary">{{ $cartLine['name'] }}</span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="py-3 pr-3 text-on-surface-variant">{{ $cartLine['category'] ?? '—' }}</td>
+                                        <td class="py-3 pr-3 text-on-surface-variant">{{ $cartLine['package_label'] }}</td>
+                                        <td class="py-3 pr-3 font-data-mono">{{ $cartLine['quantity'] }}</td>
+                                        <td class="py-3 pr-3 font-data-mono font-semibold text-on-surface">
+                                            @if ($cartLine['unit_price_paise'] !== null)
+                                                ₹{{ number_format(((int) $cartLine['unit_price_paise']) / 100, 2) }}
+                                            @else
+                                                —
+                                            @endif
+                                        </td>
+                                        <td class="py-3 pr-3 font-data-mono font-semibold text-on-surface">
+                                            @if ($cartLine['line_total_paise'] !== null)
+                                                ₹{{ number_format(((int) $cartLine['line_total_paise']) / 100, 2) }}
+                                            @else
+                                                —
+                                            @endif
+                                        </td>
+                                        <td class="py-3 pr-3">
+                                            <x-admin.badge :variant="$cartLine['is_purchasable'] ? 'ready' : 'danger'">
+                                                {{ $cartLine['availability_label'] }}
+                                            </x-admin.badge>
+                                        </td>
+                                        <td class="py-3 font-data-mono text-outline whitespace-nowrap">
+                                            <div>{{ $cartLine['created_at_display'] ?? '—' }}</div>
+                                            <div class="text-xs">Upd {{ $cartLine['updated_at_display'] ?? '—' }}</div>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+
+                <div class="space-y-3 border-t border-border-subtle pt-4" data-testid="admin-customer-cart-gifts">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="font-headline-sm font-bold text-primary">Claimed free gifts</h3>
+                        <x-admin.badge variant="assigned" data-testid="admin-cart-gift-count">{{ count($cartGiftClaims) }}</x-admin.badge>
+                    </div>
+                    @if (($cartGiftClaims ?? []) === [])
+                        <p class="text-body-sm text-outline">No free gifts claimed in this cart.</p>
+                    @else
+                        <div class="overflow-x-auto">
+                            <table class="w-full min-w-[40rem] text-left text-body-sm">
+                                <thead class="border-b border-border-subtle text-outline">
+                                    <tr>
+                                        <th class="py-2 pr-3 font-semibold">Gift</th>
+                                        <th class="py-2 pr-3 font-semibold">Rule / threshold</th>
+                                        <th class="py-2 pr-3 font-semibold">Package</th>
+                                        <th class="py-2 pr-3 font-semibold">Qty</th>
+                                        <th class="py-2 pr-3 font-semibold">Price</th>
+                                        <th class="py-2 font-semibold">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-border-subtle">
+                                    @foreach ($cartGiftClaims as $giftClaim)
+                                        <tr wire:key="cart-gift-{{ $giftClaim['id'] }}" data-testid="admin-cart-gift-row-{{ $giftClaim['id'] }}">
+                                            <td class="py-3 pr-3 font-semibold text-primary">{{ $giftClaim['display_name'] }}</td>
+                                            <td class="py-3 pr-3 text-on-surface-variant">
+                                                {{ $giftClaim['rule_name'] ?? '—' }}
+                                                · ₹{{ number_format($giftClaim['threshold_rupees'], 0) }}
+                                            </td>
+                                            <td class="py-3 pr-3 text-on-surface-variant">{{ $giftClaim['package_label'] }}</td>
+                                            <td class="py-3 pr-3 font-data-mono">{{ $giftClaim['quantity'] }}</td>
+                                            <td class="py-3 pr-3 font-data-mono font-semibold">₹0.00</td>
+                                            <td class="py-3">
+                                                <x-admin.badge :variant="$giftClaim['status'] === 'claimed' ? 'ready' : 'warning'">
+                                                    {{ $giftClaim['status_label'] }}
+                                                </x-admin.badge>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                </div>
+            @endif
+        </div>
+    @endif
+
+    @if ($tab === 'wishlist')
+        <div class="bg-card rounded-card border border-card-border p-4 sm:p-6 shadow-card space-y-4" data-testid="admin-customer-wishlist">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
+                <h2 class="font-headline-md text-primary font-bold">Wishlist</h2>
+                <x-admin.badge variant="assigned" data-testid="admin-wishlist-count">{{ $wishlistCount }} {{ $wishlistCount === 1 ? 'product' : 'products' }}</x-admin.badge>
+            </div>
+
+            @if ($wishlistItems->isEmpty())
+                <x-admin.empty-state
+                    icon="favorite"
+                    title="No wishlist products"
+                    description="This customer has not added any products to their wishlist yet."
+                />
+            @else
+                <div class="overflow-x-auto">
+                    <table class="w-full min-w-[40rem] text-left text-body-sm">
+                        <thead class="border-b border-border-subtle text-outline">
+                            <tr>
+                                <th class="py-2 pr-3 font-semibold">Product</th>
+                                <th class="py-2 pr-3 font-semibold">Category</th>
+                                <th class="py-2 pr-3 font-semibold">Package</th>
+                                <th class="py-2 pr-3 font-semibold">Price</th>
+                                <th class="py-2 font-semibold">Added</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-border-subtle">
+                            @foreach ($wishlistItems as $wishlistItem)
+                                @php
+                                    $product = $wishlistItem->product;
+                                    $imageUrl = $product?->primaryImage?->path
+                                        ? $media->urlFor($product->primaryImage->path)
+                                        : null;
+                                    $defaultPackage = $product?->packages
+                                        ?->firstWhere('is_default', true)
+                                        ?? $product?->packages?->first();
+                                    $packageLabel = $defaultPackage
+                                        ? (method_exists($defaultPackage, 'label')
+                                            ? $defaultPackage->label()
+                                            : trim(($defaultPackage->quantity ?? '').' '.($defaultPackage->unit_of_measure?->value ?? $defaultPackage->unit_of_measure ?? '')))
+                                        : ($product ? trim(($product->unit_quantity ?? '').' '.($product->unit_of_measure?->value ?? '')) : null);
+                                    $pricePaise = $defaultPackage?->selling_price_paise ?? $product?->selling_price_paise;
+                                    $isPublishable = $product
+                                        && $product->is_active
+                                        && ($product->category?->is_active ?? false);
+                                @endphp
+                                <tr wire:key="wishlist-{{ $wishlistItem->id }}" data-testid="admin-wishlist-row-{{ $wishlistItem->id }}">
+                                    <td class="py-3 pr-3">
+                                        <div class="flex items-center gap-3 min-w-0">
+                                            @if ($imageUrl)
+                                                <img src="{{ $imageUrl }}" alt="" class="h-12 w-12 rounded-lg object-cover shrink-0">
+                                            @else
+                                                <div class="h-12 w-12 rounded-lg bg-surface-container-low flex items-center justify-center shrink-0">
+                                                    <span class="material-symbols-outlined text-outline text-[20px]">image</span>
+                                                </div>
+                                            @endif
+                                            <div class="min-w-0">
+                                                @if ($product)
+                                                    <a href="{{ route('admin.products.show', $product) }}" class="font-semibold text-primary hover:underline" wire:navigate>
+                                                        {{ $product->name }}
+                                                    </a>
+                                                    @unless ($isPublishable)
+                                                        <p class="text-xs text-outline">Unavailable / unpublished</p>
+                                                    @endunless
+                                                @else
+                                                    <span class="font-semibold text-on-surface">Product unavailable</span>
+                                                    <p class="text-xs text-outline">This product is no longer available.</p>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="py-3 pr-3 text-on-surface-variant">{{ $product?->category?->name ?? '—' }}</td>
+                                    <td class="py-3 pr-3 text-on-surface-variant">{{ $packageLabel ?: '—' }}</td>
+                                    <td class="py-3 pr-3 font-data-mono font-semibold text-on-surface">
+                                        @if ($pricePaise !== null)
+                                            ₹{{ number_format(((int) $pricePaise) / 100, 2) }}
+                                        @else
+                                            —
+                                        @endif
+                                    </td>
+                                    <td class="py-3 font-data-mono text-outline whitespace-nowrap">
+                                        {{ $wishlistItem->created_at?->format('d M Y') ?? '—' }}
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </div>
+    @endif
+
+    <!-- Tab: Activity & Linked Modules -->
     @if ($tab === 'activity')
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div class="lg:col-span-7 bg-card rounded-card border border-card-border p-4 sm:p-6 shadow-card space-y-4">
@@ -514,7 +746,15 @@
                 <h2 class="font-headline-md text-primary font-bold border-b border-border-subtle pb-3">Future Operations History</h2>
                 <p class="font-body-sm text-outline">Empty until Orders, Finance, Wallet, and Support phases are implemented:</p>
                 <div class="space-y-2.5">
-                    @foreach (['Orders & Delivery Snapshots', 'Payments, Invoices & Refunds', 'Wallet, Cashback & Referrals', 'Wishlist & Support Tickets'] as $futureItem)
+                    <button type="button" wire:click="setTab('wishlist')" class="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-outline-variant bg-surface-container-low/40 p-3 text-left text-body-sm hover:bg-surface-container-low">
+                        <span class="min-w-0 font-semibold text-primary">Wishlist</span>
+                        <x-admin.badge class="shrink-0" variant="assigned">{{ $wishlistCount }}</x-admin.badge>
+                    </button>
+                    <button type="button" wire:click="setTab('cart')" class="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-outline-variant bg-surface-container-low/40 p-3 text-left text-body-sm hover:bg-surface-container-low">
+                        <span class="min-w-0 font-semibold text-primary">Cart</span>
+                        <x-admin.badge class="shrink-0" variant="assigned">{{ $cartDistinctCount }}</x-admin.badge>
+                    </button>
+                    @foreach (['Orders & Delivery Snapshots', 'Payments, Invoices & Refunds', 'Wallet, Cashback & Referrals', 'Support Tickets'] as $futureItem)
                         <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-outline-variant bg-surface-container-low/40 p-3 text-body-sm">
                             <span class="min-w-0 font-semibold text-primary">{{ $futureItem }}</span>
                             <x-admin.badge class="shrink-0" variant="neutral">Phase 4+</x-admin.badge>

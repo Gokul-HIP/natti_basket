@@ -2,28 +2,254 @@
 
 namespace App\Livewire\Storefront;
 
+use App\Enums\OrderStatus;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Services\CustomerPortalService;
+use App\Services\StorefrontCatalogueService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 class Orders extends Component
 {
-    public function render(): View
+    use WithPagination;
+
+    public string $filter = 'all';
+
+    public string $search = '';
+
+    public ?string $viewingOrderCode = null;
+
+    public function mount(?string $orderCode = null): void
     {
-        return view('storefrontend.pages.orders')
-            ->layout('storefrontend.layouts.app', [
-                'title' => 'My Orders — Naati Basket',
-                'description' => 'Track and manage your recent farm-to-kitchen harvest orders.',
-                'bodyClass' => 'page-body page-orders',
-                'styles' => [
-                    0 => 'tokens',
-                    1 => 'base',
-                    2 => 'layout',
-                    3 => 'components',
-                    4 => 'pages',
-                    5 => 'account-hub',
-                ],
-                'pageScript' => 'orders',
-                'robots' => 'noindex',
-            ]);
+        if (! Auth::check()) {
+            $this->redirect(route('login', ['redirect' => route('storefront.orders')]), navigate: false);
+
+            return;
+        }
+
+        if (Auth::user()?->customerProfile === null) {
+            $this->redirect(route('login', ['redirect' => route('storefront.orders')]), navigate: false);
+
+            return;
+        }
+
+        if (is_string($orderCode) && $orderCode !== '') {
+            $this->openOrder($orderCode);
+        }
+    }
+
+    public function updatingFilter(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatingSearch(): void
+    {
+        $this->resetPage();
+    }
+
+    public function setFilter(string $filter): void
+    {
+        if (! in_array($filter, ['all', 'active', 'delivered', 'cancelled'], true)) {
+            return;
+        }
+
+        $this->filter = $filter;
+        $this->resetPage();
+    }
+
+    public function clearFilters(): void
+    {
+        $this->filter = 'all';
+        $this->search = '';
+        $this->resetPage();
+    }
+
+    public function openOrder(string $orderCode): void
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            return;
+        }
+
+        try {
+            app(CustomerPortalService::class)->findOwnOrder($user, $orderCode);
+            $this->viewingOrderCode = $orderCode;
+        } catch (AuthorizationException) {
+            $this->viewingOrderCode = null;
+            abort(403);
+        }
+    }
+
+    public function closeOrder(): void
+    {
+        $this->viewingOrderCode = null;
+
+        if (request()->routeIs('storefront.orders.show')) {
+            $this->redirect(route('storefront.orders'), navigate: true);
+        }
+    }
+
+    public function render(CustomerPortalService $portal, StorefrontCatalogueService $catalogue): View
+    {
+        $user = Auth::user();
+        $orders = null;
+        $counts = ['all' => 0, 'active' => 0, 'delivered' => 0, 'cancelled' => 0];
+        $detail = null;
+
+        if ($user?->customerProfile !== null) {
+            $counts = $portal->countOwnOrdersByFilter($user);
+            $orders = $portal->listOwnOrders($user, $this->filter, $this->search, 10);
+
+            if ($this->viewingOrderCode !== null) {
+                try {
+                    $detail = $portal->findOwnOrder($user, $this->viewingOrderCode);
+                } catch (AuthorizationException) {
+                    $this->viewingOrderCode = null;
+                    abort(403);
+                }
+            }
+        }
+
+        return view('storefrontend.pages.orders', [
+            'orders' => $orders,
+            'counts' => $counts,
+            'detail' => $detail,
+            'catalogue' => $catalogue,
+            'filters' => [
+                ['id' => 'all', 'label' => 'All Orders'],
+                ['id' => 'active', 'label' => 'Active & Out for Delivery'],
+                ['id' => 'delivered', 'label' => 'Delivered'],
+                ['id' => 'cancelled', 'label' => 'Cancelled'],
+            ],
+        ])->layout('storefrontend.layouts.app', [
+            'title' => 'My Orders — Naati Basket',
+            'description' => 'Track and manage your recent farm-to-kitchen harvest orders.',
+            'bodyClass' => 'page-body page-orders',
+            'styles' => [
+                0 => 'tokens',
+                1 => 'base',
+                2 => 'layout',
+                3 => 'components',
+                4 => 'pages',
+                5 => 'account-hub',
+            ],
+            'pageScript' => 'orders',
+            'robots' => 'noindex',
+        ]);
+    }
+
+    public static function formatPaise(int $paise): string
+    {
+        return '₹'.number_format($paise / 100, 2);
+    }
+
+    public static function packageLabel(OrderItem $item): string
+    {
+        $orderedQty = rtrim(rtrim(number_format((float) $item->quantity, 3, '.', ''), '0'), '.');
+        $unitQty = $item->unit_quantity_snapshot;
+        $uom = (string) ($item->unit_of_measure_snapshot ?? '');
+        $pack = trim(($unitQty !== null ? (string) $unitQty.' ' : '').$uom);
+
+        if ($pack !== '') {
+            return $orderedQty.' × '.$pack;
+        }
+
+        return $orderedQty;
+    }
+
+    public static function itemImageUrl(OrderItem $item, StorefrontCatalogueService $catalogue): ?string
+    {
+        $path = $item->product?->primaryImage?->path;
+
+        return $catalogue->publicImageUrl($path);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $snapshot
+     */
+    public static function formatAddressSnapshot(?array $snapshot): string
+    {
+        if ($snapshot === null || $snapshot === []) {
+            return 'Delivery address unavailable';
+        }
+
+        $parts = array_filter([
+            $snapshot['address_line_1'] ?? null,
+            $snapshot['address_line_2'] ?? null,
+            $snapshot['area_name'] ?? null,
+            $snapshot['city_name'] ?? null,
+            isset($snapshot['pincode']) ? (string) $snapshot['pincode'] : null,
+        ], static fn ($value): bool => is_string($value) && trim($value) !== '');
+
+        return implode(', ', $parts);
+    }
+
+    public static function statusPillClass(Order $order): string
+    {
+        return match ($order->order_status?->badgeColor()) {
+            'success' => 'status-pill--delivered',
+            'danger' => 'status-pill--cancelled',
+            default => 'status-pill--active',
+        };
+    }
+
+    public static function isActiveOrder(Order $order): bool
+    {
+        return in_array($order->order_status, [
+            OrderStatus::PendingPayment,
+            OrderStatus::Placed,
+            OrderStatus::Confirmed,
+            OrderStatus::Packing,
+            OrderStatus::ReadyForDispatch,
+        ], true);
+    }
+
+    public static function isCancelledOrder(Order $order): bool
+    {
+        return in_array($order->order_status, [
+            OrderStatus::Cancelled,
+            OrderStatus::ReturnPending,
+            OrderStatus::ReturnedToStore,
+        ], true);
+    }
+
+    public static function paymentMethodLabel(Order $order): ?string
+    {
+        $payment = $order->payments->first();
+        if ($payment === null) {
+            return null;
+        }
+
+        $method = $payment->payment_method;
+
+        return is_object($method) && method_exists($method, 'label')
+            ? $method->label()
+            : (string) $method;
+    }
+
+    /**
+     * Real order-status history steps only (no fabricated tracker events).
+     *
+     * @return Collection<int, array{label: string, at: string|null}>
+     */
+    public static function orderProgressSteps(Order $order): Collection
+    {
+        return $order->statusHistories
+            ->filter(static fn ($history): bool => (string) $history->dimension === 'order')
+            ->map(static function ($history): array {
+                $status = OrderStatus::tryFrom((string) $history->to_status);
+
+                return [
+                    'label' => $status?->label() ?? (string) $history->to_status,
+                    'at' => $history->created_at?->timezone(config('app.timezone'))->format('d M, h:i A'),
+                ];
+            })
+            ->values();
     }
 }

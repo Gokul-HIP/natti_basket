@@ -6,12 +6,16 @@ use App\Enums\AccountStatus;
 use App\Enums\ContactChannel;
 use App\Enums\CustomerRole;
 use App\Enums\CustomerType;
+use App\Enums\OrderStatus;
 use App\Enums\RegistrationSource;
 use App\Models\CustomerAddress;
 use App\Models\CustomerPreference;
 use App\Models\CustomerProfile;
+use App\Models\Order;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -182,5 +186,137 @@ class CustomerPortalService
         $profile = $customer->customerProfile()->firstOrFail();
 
         return $this->preferenceService->updatePreferences($customer, $profile, $data);
+    }
+
+    /**
+     * Paginated order history for the authenticated customer only.
+     *
+     * @param  'all'|'active'|'delivered'|'cancelled'  $filter
+     */
+    public function listOwnOrders(User $customer, string $filter = 'all', string $search = '', int $perPage = 10): LengthAwarePaginator
+    {
+        $profile = $customer->customerProfile()->firstOrFail();
+
+        $query = $this->ownedOrdersQuery($profile)
+            ->with([
+                'items.product.primaryImage',
+                'payments' => static fn ($payments) => $payments->latest('id'),
+                'statusHistories' => static fn ($histories) => $histories
+                    ->where('dimension', 'order')
+                    ->orderBy('id'),
+            ])
+            ->latest('id');
+
+        $this->applyOrderFilter($query, $filter);
+        $this->applyOrderSearch($query, $search);
+
+        return $query->paginate($perPage);
+    }
+
+    /**
+     * @return array{all: int, active: int, delivered: int, cancelled: int}
+     */
+    public function countOwnOrdersByFilter(User $customer): array
+    {
+        $profile = $customer->customerProfile()->firstOrFail();
+        $base = $this->ownedOrdersQuery($profile);
+
+        return [
+            'all' => (clone $base)->count(),
+            'active' => (clone $base)->whereIn('order_status', $this->activeOrderStatuses())->count(),
+            'delivered' => (clone $base)->where('order_status', OrderStatus::Completed)->count(),
+            'cancelled' => (clone $base)->whereIn('order_status', $this->cancelledOrderStatuses())->count(),
+        ];
+    }
+
+    /**
+     * @throws AuthorizationException
+     */
+    public function findOwnOrder(User $customer, string $orderCode): Order
+    {
+        $profile = $customer->customerProfile()->firstOrFail();
+
+        $order = $this->ownedOrdersQuery($profile)
+            ->where('order_code', $orderCode)
+            ->with([
+                'items.product.primaryImage',
+                'payments' => static fn ($payments) => $payments->latest('id'),
+                'statusHistories' => static fn ($histories) => $histories
+                    ->where('dimension', 'order')
+                    ->orderBy('id'),
+            ])
+            ->first();
+
+        if ($order === null) {
+            throw new AuthorizationException('You are not allowed to view this order.');
+        }
+
+        return $order;
+    }
+
+    /**
+     * @return Builder<Order>
+     */
+    private function ownedOrdersQuery(CustomerProfile $profile): Builder
+    {
+        return Order::query()->where('customer_profile_id', $profile->id);
+    }
+
+    /**
+     * @param  Builder<Order>  $query
+     * @param  'all'|'active'|'delivered'|'cancelled'  $filter
+     */
+    private function applyOrderFilter(Builder $query, string $filter): void
+    {
+        match ($filter) {
+            'active' => $query->whereIn('order_status', $this->activeOrderStatuses()),
+            'delivered' => $query->where('order_status', OrderStatus::Completed),
+            'cancelled' => $query->whereIn('order_status', $this->cancelledOrderStatuses()),
+            default => null,
+        };
+    }
+
+    /**
+     * @param  Builder<Order>  $query
+     */
+    private function applyOrderSearch(Builder $query, string $search): void
+    {
+        $term = trim($search);
+        if ($term === '') {
+            return;
+        }
+
+        $query->where(function (Builder $builder) use ($term): void {
+            $builder->where('order_code', 'like', '%'.$term.'%')
+                ->orWhereHas('items', function (Builder $items) use ($term): void {
+                    $items->where('product_name_snapshot', 'like', '%'.$term.'%');
+                });
+        });
+    }
+
+    /**
+     * @return list<OrderStatus>
+     */
+    private function activeOrderStatuses(): array
+    {
+        return [
+            OrderStatus::PendingPayment,
+            OrderStatus::Placed,
+            OrderStatus::Confirmed,
+            OrderStatus::Packing,
+            OrderStatus::ReadyForDispatch,
+        ];
+    }
+
+    /**
+     * @return list<OrderStatus>
+     */
+    private function cancelledOrderStatuses(): array
+    {
+        return [
+            OrderStatus::Cancelled,
+            OrderStatus::ReturnPending,
+            OrderStatus::ReturnedToStore,
+        ];
     }
 }

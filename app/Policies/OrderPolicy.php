@@ -18,6 +18,11 @@ class OrderPolicy
 
     public function view(User $user, Order $order): bool
     {
+        $profileId = $user->customerProfile?->id;
+        if ($profileId !== null && (int) $order->customer_profile_id === (int) $profileId) {
+            return true;
+        }
+
         if (! $this->viewAny($user)) {
             return false;
         }

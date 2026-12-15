@@ -1,7 +1,347 @@
-{{-- Cart lines resolve against the catalogue bootstrap payload; page JS owns the basket UI. --}}
+{{-- Authenticated carts render from Laravel; guests keep the sessionStorage JS basket. --}}
 <div>
     @include('storefrontend.partials.header')
     @include('storefrontend.partials.catalogue-bootstrap')
-    <main id="main" wire:ignore data-testid="cart-main"></main>
+
+    @if ($authenticatedCart)
+        <main id="main" data-testid="cart-main" data-cart-mode="server">
+            <div class="wrap page-pad">
+                <div class="page-head">
+                    <div>
+                        <p class="eyebrow eyebrow--primary">Farm-to-kitchen order</p>
+                        <h1 class="display-title">My Basket</h1>
+                    </div>
+                    @if (($cartSummary['total_quantity'] ?? 0) > 0)
+                        <span class="count-chip">
+                            <x-storefront.icon name="check-circle-2" class="icon-4 icon-fill" />
+                            {{ $cartSummary['total_quantity'] }}
+                            {{ $cartSummary['total_quantity'] === 1 ? 'item' : 'items' }}
+                        </span>
+                    @endif
+                </div>
+
+                @if ($flashMessage !== '')
+                    <div class="status-note" data-testid="cart-flash" data-tone="{{ $flashTone }}">
+                        <x-storefront.icon name="info" class="icon-4 icon-fill" />
+                        <p>{{ $flashMessage }}</p>
+                    </div>
+                @endif
+
+                @php
+                    $subtotalRupees = ((int) ($cartSummary['purchasable_subtotal_paise'] ?? 0)) / 100;
+                    $minRupees = ((int) ($cartSummary['minimum_order_value_paise'] ?? $minOrderPaise ?? 0)) / 100;
+                    $remainingRupees = ((int) ($cartSummary['remaining_to_minimum_paise'] ?? 0)) / 100;
+                    $deliveryPaise = $cartSummary['delivery_charge_paise'] ?? null;
+                    $deliveryConfigured = (bool) ($cartSummary['delivery_is_configured'] ?? false);
+                    $deliveryFree = (bool) ($cartSummary['delivery_is_free'] ?? false);
+                    $deliveryLabel = (string) ($cartSummary['delivery_label'] ?? 'Pending');
+                    $totalPayableRupees = ((int) ($cartSummary['total_payable_paise'] ?? ($cartSummary['purchasable_subtotal_paise'] ?? 0))) / 100;
+                    $checkoutBlocked = $checkoutBlocked ?? (($cartSummary['below_minimum'] ?? true) || ($cartSummary['has_unavailable'] ?? false));
+                    $giftPanel = $giftPanel ?? ['gifts' => [], 'claims' => [], 'progress_percent' => 0, 'message' => '', 'has_ineligible_claims' => false];
+                    $lastMinuteProducts = $lastMinuteProducts ?? [];
+                    $hasCartLines = ($cartSummary['lines'] ?? []) !== [];
+                @endphp
+
+                @if (! $hasCartLines)
+                    <section class="empty" data-testid="cart-empty">
+                        <span class="empty-icon"><x-storefront.icon name="shopping-bag" class="icon-5" /></span>
+                        <h2>Your basket is empty</h2>
+                        <p>Looks like you haven't added any farm-fresh produce yet. Explore today's harvest to fill your basket.</p>
+                        <a class="btn btn-primary" href="{{ route('storefront.home') }}">Browse Fresh Produce</a>
+                    </section>
+
+                    @if ($lastMinuteProducts !== [])
+                        <div class="cart-layout" data-testid="cart-empty-lma">
+                            <div class="stack">
+                                @include('storefrontend.partials.cart-last-minute', ['lastMinuteProducts' => $lastMinuteProducts])
+                            </div>
+                        </div>
+                    @endif
+                @else
+                    <div class="cart-layout">
+                        <div class="stack">
+                            @foreach ($cartSummary['lines'] as $line)
+                                <article
+                                    class="cart-line{{ $line['is_purchasable'] ? '' : ' cart-line--unavailable' }}"
+                                    wire:key="cart-item-{{ $line['id'] }}"
+                                    data-testid="cart-line-{{ $line['id'] }}"
+                                    data-availability="{{ $line['availability_value'] }}"
+                                >
+                                    @if ($line['image_url'])
+                                        <img src="{{ $line['image_url'] }}" alt="{{ $line['name'] }}" width="96" height="96" loading="lazy">
+                                    @else
+                                        <img src="/storefront/assets/images/hero-basket.jpg" alt="" width="96" height="96" loading="lazy">
+                                    @endif
+                                    <div class="cart-line__copy">
+                                        <span class="mini-tag">{{ $line['category'] ?? 'Farm Fresh' }}</span>
+                                        <h3 class="cart-line__name">{{ $line['name'] }}</h3>
+                                        <p class="cart-line__pack">
+                                            {{ $line['package_label'] }}
+                                            @if ($line['unit_price_paise'] !== null)
+                                                • ₹{{ number_format(((int) $line['unit_price_paise']) / 100, 0) }}
+                                                / {{ $line['package_label'] }}
+                                            @endif
+                                        </p>
+                                        @if (! empty($line['availability_message']))
+                                            <p class="cart-line__status" data-testid="cart-line-status-{{ $line['id'] }}">
+                                                @unless ($line['is_purchasable'] && $line['availability_value'] === 'available')
+                                                    <span class="status-pill">{{ $line['availability_label'] }}</span>
+                                                @endunless
+                                                {{ $line['availability_message'] }}
+                                            </p>
+                                        @endif
+                                    </div>
+                                    <div class="cart-line__controls">
+                                        <div class="inline-stepper">
+                                            <button
+                                                type="button"
+                                                aria-label="Decrease {{ $line['name'] }}"
+                                                wire:click="decrease({{ $line['id'] }})"
+                                                @disabled($line['quantity'] <= 1)
+                                            >
+                                                <x-storefront.icon name="minus" class="icon-3" />
+                                            </button>
+                                            <span>{{ $line['quantity'] }}</span>
+                                            <button
+                                                type="button"
+                                                aria-label="Increase {{ $line['name'] }}"
+                                                wire:click="increase({{ $line['id'] }})"
+                                                @disabled(! $line['can_increase'])
+                                            >
+                                                <x-storefront.icon name="plus" class="icon-3" />
+                                            </button>
+                                        </div>
+                                        <b class="cart-line__total" data-testid="cart-line-total-{{ $line['id'] }}">
+                                            @if ($line['line_total_paise'] !== null)
+                                                ₹{{ number_format(((int) $line['line_total_paise']) / 100, 0) }}
+                                            @else
+                                                —
+                                            @endif
+                                        </b>
+                                        <button
+                                            type="button"
+                                            class="icon-btn"
+                                            aria-label="Remove {{ $line['name'] }}"
+                                            wire:click="remove({{ $line['id'] }})"
+                                        >
+                                            <x-storefront.icon name="trash-2" class="icon-4" />
+                                        </button>
+                                    </div>
+                                </article>
+                            @endforeach
+                        </div>
+
+                        <aside class="summary-card" data-testid="order-summary">
+                            <h2>Order Summary</h2>
+                            <dl class="summary-rows">
+                                <div>
+                                    <dt>Items</dt>
+                                    <dd>{{ $cartSummary['total_quantity'] }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Subtotal</dt>
+                                    <dd>₹{{ number_format($subtotalRupees, 0) }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Delivery Charges</dt>
+                                    <dd
+                                        class="{{ $deliveryFree || ($deliveryConfigured && (int) $deliveryPaise === 0) ? 'text-primary' : '' }}"
+                                        data-testid="cart-delivery-charge"
+                                    >
+                                        @if ($deliveryFree || ($deliveryConfigured && (int) $deliveryPaise === 0))
+                                            Free
+                                        @elseif ($deliveryConfigured && $deliveryPaise !== null)
+                                            ₹{{ number_format(((int) $deliveryPaise) / 100, 0) }}
+                                        @else
+                                            {{ $deliveryLabel }}
+                                        @endif
+                                    </dd>
+                                </div>
+                            </dl>
+
+                            @if ($cartSummary['has_unavailable'])
+                                <div class="min-note" data-testid="cart-unavailable-note">
+                                    <x-storefront.icon name="info" class="icon-4 icon-fill" />
+                                    <div>
+                                        <b>{{ $cartSummary['unavailable_count'] }} unavailable {{ $cartSummary['unavailable_count'] === 1 ? 'item' : 'items' }}</b>
+                                        <p>Remove unavailable items before checkout. They are excluded from the subtotal.</p>
+                                    </div>
+                                </div>
+                            @endif
+
+                            @if ($giftPanel['has_ineligible_claims'] ?? false)
+                                <div class="min-note" data-testid="cart-gift-ineligible-note">
+                                    <x-storefront.icon name="info" class="icon-4 icon-fill" />
+                                    <div>
+                                        <b>Gift no longer eligible</b>
+                                        <p>Add more eligible products to keep your claimed free gift, or resolve it before checkout.</p>
+                                    </div>
+                                </div>
+                            @endif
+
+                            @if ($cartSummary['below_minimum'])
+                                <div class="min-note" data-testid="cart-min-note">
+                                    <x-storefront.icon name="info" class="icon-4 icon-fill" />
+                                    <div>
+                                        <b>Minimum Order: ₹{{ number_format($minRupees, 0) }}</b>
+                                        <p>Add ₹{{ number_format($remainingRupees, 0) }} more in available items to place your farm order.</p>
+                                    </div>
+                                </div>
+                            @endif
+
+                            <div class="summary-total" data-testid="cart-total-payable">
+                                <span>Total Amount</span>
+                                <b>₹{{ number_format($totalPayableRupees, 0) }}</b>
+                            </div>
+
+                            <a
+                                class="btn btn-primary btn-block{{ $checkoutBlocked ? ' is-disabled' : '' }}"
+                                href="{{ $checkoutBlocked ? '#' : route('storefront.checkout') }}"
+                                @if ($checkoutBlocked) aria-disabled="true" @endif
+                                data-testid="cart-checkout"
+                            >
+                                Proceed to Checkout
+                                <x-storefront.icon name="arrow-right" class="icon-4" />
+                            </a>
+                            <a class="continue-link" href="{{ route('storefront.home') }}">
+                                <x-storefront.icon name="arrow-left" class="icon-3" />
+                                Continue Shopping
+                            </a>
+                            <div class="summary-trust">
+                                <span><x-storefront.icon name="check" class="icon-3" /> Morning Harvested</span>
+                                <span><x-storefront.icon name="check" class="icon-3" /> Zero Chemical Residue</span>
+                            </div>
+                        </aside>
+
+                        <div class="stack">
+                            <section class="gift-panel" data-testid="free-gifts-panel">
+                                <div class="gift-head">
+                                    <div class="gift-head__copy">
+                                        <h2>
+                                            <x-storefront.icon name="gift" class="icon-5" />
+                                            Free Gifts for You
+                                            <span>Spend &amp; Unlock</span>
+                                        </h2>
+                                        <p class="gift-head__lede">Add fresh native veggies to your basket and unlock authentic farm rewards!</p>
+                                    </div>
+                                    <p class="gift-msg" data-testid="free-gifts-message">
+                                        <span></span>{{ $giftPanel['message'] ?? '' }}
+                                    </p>
+                                </div>
+
+                                @if (($giftPanel['gifts'] ?? []) === [])
+                                    <p class="muted" data-testid="free-gifts-empty">No free gift milestones are configured yet.</p>
+                                @else
+                                    @php
+                                        $gifts = $giftPanel['gifts'];
+                                        $giftCount = count($gifts);
+                                    @endphp
+                                    <div class="gift-track" style="--progress: {{ number_format((float) ($giftPanel['progress_percent'] ?? 0), 2, '.', '') }}%" data-testid="free-gifts-track">
+                                        <ol>
+                                            @foreach ($gifts as $index => $gift)
+                                                @php
+                                                    $done = in_array($gift['state'], ['unlocked', 'claimed', 'ineligible', 'unavailable'], true) && $gift['unlocked'];
+                                                    $current = ! $done && ($giftPanel['next_threshold_paise'] ?? null) === $gift['threshold_paise'];
+                                                    $align = $index === 0 ? 'start' : ($index === $giftCount - 1 ? 'end' : 'center');
+                                                @endphp
+                                                <li class="align-{{ $align }}">
+                                                    <span class="gift-node {{ $done ? 'is-done' : ($current ? 'is-current' : '') }}">
+                                                        @if ($done)
+                                                            <x-storefront.icon name="check" class="icon-4" />
+                                                        @else
+                                                            <x-storefront.icon name="lock" class="icon-4" />
+                                                        @endif
+                                                    </span>
+                                                    <b>₹{{ number_format($gift['threshold_rupees'], 0) }}</b>
+                                                    <span>{{ $done ? 'Unlocked' : 'Locked' }}</span>
+                                                </li>
+                                            @endforeach
+                                        </ol>
+                                    </div>
+
+                                    <div class="gift-grid">
+                                        @foreach ($gifts as $gift)
+                                            <article
+                                                class="gift-card{{ $gift['unlocked'] ? ' is-open' : '' }}"
+                                                wire:key="gift-{{ $gift['rule_id'] }}"
+                                                data-testid="gift-card-{{ $gift['rule_id'] }}"
+                                                data-gift-state="{{ $gift['state'] }}"
+                                            >
+                                                <div class="gift-card__media">
+                                                    <img
+                                                        src="{{ $gift['image_url'] }}"
+                                                        alt="{{ $gift['name'] }}"
+                                                        class="{{ $gift['unlocked'] ? '' : 'is-muted' }}"
+                                                    >
+                                                    <span>
+                                                        @if ($gift['state'] === 'claimed')
+                                                            Claimed
+                                                        @elseif ($gift['state'] === 'ineligible')
+                                                            Add ₹{{ number_format($gift['remaining_paise'] / 100, 0) }} more to keep
+                                                        @elseif ($gift['state'] === 'unlocked')
+                                                            Unlocked
+                                                        @elseif ($gift['state'] === 'unavailable')
+                                                            Gift Unavailable
+                                                        @else
+                                                            <x-storefront.icon name="lock" class="icon-3" />
+                                                            Locked • Add ₹{{ number_format($gift['remaining_paise'] / 100, 0) }} more
+                                                        @endif
+                                                    </span>
+                                                </div>
+                                                <h3>{{ $gift['name'] }}</h3>
+                                                <p class="muted">{{ $gift['description'] }}</p>
+                                                <p>
+                                                    @if ($gift['mrp_paise'])
+                                                        <s class="muted">₹{{ number_format(((int) $gift['mrp_paise']) / 100, 0) }}</s>
+                                                    @elseif ($gift['selling_price_paise'])
+                                                        <s class="muted">₹{{ number_format(((int) $gift['selling_price_paise']) / 100, 0) }}</s>
+                                                    @endif
+                                                    <b class="{{ $gift['unlocked'] ? 'text-primary' : '' }}">
+                                                        @if (in_array($gift['state'], ['claimed', 'unlocked', 'ineligible'], true))
+                                                            FREE (₹0)
+                                                        @else
+                                                            FREE at ₹{{ number_format($gift['threshold_rupees'], 0) }}
+                                                        @endif
+                                                    </b>
+                                                </p>
+                                                @if ($gift['state'] === 'claimed')
+                                                    <button type="button" disabled data-testid="gift-claimed-{{ $gift['rule_id'] }}">
+                                                        <x-storefront.icon name="check" class="icon-3" />
+                                                        Added to Basket
+                                                    </button>
+                                                @elseif ($gift['state'] === 'ineligible')
+                                                    <button type="button" disabled data-testid="gift-ineligible-{{ $gift['rule_id'] }}">
+                                                        Restore eligibility
+                                                    </button>
+                                                @elseif ($gift['can_claim'])
+                                                    <button
+                                                        type="button"
+                                                        wire:click="claimGift({{ $gift['rule_id'] }})"
+                                                        data-testid="gift-claim-{{ $gift['rule_id'] }}"
+                                                    >
+                                                        Claim Gift
+                                                        <x-storefront.icon name="plus" class="icon-3" />
+                                                    </button>
+                                                @else
+                                                    <button type="button" disabled>
+                                                        Unlock at ₹{{ number_format($gift['threshold_rupees'], 0) }}
+                                                    </button>
+                                                @endif
+                                            </article>
+                                        @endforeach
+                                    </div>
+                                @endif
+                            </section>
+
+                            @include('storefrontend.partials.cart-last-minute', ['lastMinuteProducts' => $lastMinuteProducts])
+                        </div>
+                    </div>
+                @endif
+            </div>
+        </main>
+    @else
+        <main id="main" wire:ignore data-testid="cart-main" data-cart-mode="guest"></main>
+    @endif
+
     @include('storefrontend.partials.footer')
 </div>

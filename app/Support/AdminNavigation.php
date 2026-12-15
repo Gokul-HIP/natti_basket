@@ -135,6 +135,15 @@ class AdminNavigation
                         'badge' => null,
                     ],
                     [
+                        'label' => 'Free Gifts',
+                        'icon' => 'card_giftcard',
+                        'route' => 'admin.free-gifts.index',
+                        'active_patterns' => ['admin.free-gifts.*'],
+                        'permission' => 'free-gifts.manage',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => null,
+                    ],
+                    [
                         'label' => 'Delivery Instructions',
                         'icon' => 'forum',
                         'route' => 'admin.delivery-instructions.index',

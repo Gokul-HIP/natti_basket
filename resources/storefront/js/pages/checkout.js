@@ -5,7 +5,7 @@ import {
   resolveSelectedAddress,
   toCheckoutAddress,
 } from "../addresses.js";
-import { cartLines, clearCart, getCart, MIN_ORDER, summarize } from "../cart.js";
+import { cartLines, clearCart, getCart, minimumOrderRupees, summarize } from "../cart.js";
 import {
   claimedGiftsInCart,
   createOrderFromCheckout,
@@ -158,7 +158,7 @@ function reviewCard(view) {
       <div><dt>Delivery Fee</dt><dd class="${view.summary.delivery === 0 ? "is-good" : ""}">${view.summary.delivery === 0 ? "Free" : rupee(view.summary.delivery)}</dd></div>
       <div class="totals__grand"><dt>Grand Total</dt><dd data-testid="checkout-grand-total">${rupee(view.summary.total)}</dd></div>
     </dl>
-    ${view.summary.belowMinimum ? `<div class="min-note" role="status">${icon("alert-triangle", "icon-4")}<div><p><b>Minimum order value is ${rupee(MIN_ORDER)}</b></p><p>Add <b>${rupee(view.summary.remaining)}</b> more to proceed with checkout.</p><a href="/">Browse fresh produce</a></div></div>` : ""}
+    ${view.summary.belowMinimum ? `<div class="min-note" role="status">${icon("alert-triangle", "icon-4")}<div><p><b>Minimum order value is ${rupee(minimumOrderRupees())}</b></p><p>Add <b>${rupee(view.summary.remaining)}</b> more to proceed with checkout.</p><a href="/">Browse fresh produce</a></div></div>` : ""}
     ${addressMissing && !view.summary.belowMinimum ? `<p class="review-hint" role="status">Add a delivery address to continue.</p>` : ""}
     ${submitError ? `<p class="submit-error" role="alert">${escapeHtml(submitError)}</p>` : ""}
     <button type="button" class="place-btn" data-place ${disabled ? "disabled" : ""}>${submitting ? "Placing order…" : `Place Order ${icon("arrow-right", "icon-4")}`}</button>

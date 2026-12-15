@@ -1,16 +1,13 @@
 /**
- * Basket kept for this tab only.
- * sessionStorage lets the other PHP pages see items added here.
- * Closing the tab clears it. A refresh in the same tab keeps it (see README).
+ * Basket: guests use sessionStorage; authenticated customers use Laravel cart APIs.
  *
  * Quantity math matches the React shop store: add never goes below zero.
  * setQty and remove delete the key at zero, which is what the cart page does.
  */
 
+import { cataloguePayload, packsFor, productsFromCatalogue } from "./data/products.js";
 import { KEYS, notifyStore, readJson, writeJson } from "./store.js";
-import { packsFor, productsFromCatalogue } from "./data/products.js";
 
-export const MIN_ORDER = 200;
 export const FARM_DISCOUNT = 15;
 export const GIFT_PREFIX = "gift:";
 
@@ -54,6 +51,61 @@ const basketPrices = {
   "Naati Wellness Basket": 319,
 };
 
+let cachedQtyMap = null;
+let cachedCount = null;
+let mergePromise = null;
+
+function cartMeta() {
+  return cataloguePayload().cart || {
+    authenticated: false,
+    count: 0,
+    qtyMap: {},
+    minOrderRupees: 1000,
+    loginUrl: "/login",
+    statusUrl: "/cart/status",
+    addUrl: "/cart/items",
+    mergeUrl: "/cart/merge",
+    updateUrlTemplate: "/cart/items/__ID__",
+    removeUrlTemplate: "/cart/items/__ID__",
+  };
+}
+
+export function minimumOrderRupees() {
+  const meta = cartMeta();
+  if (typeof meta.minOrderRupees === "number" && meta.minOrderRupees > 0) {
+    return meta.minOrderRupees;
+  }
+  if (typeof meta.minOrderPaise === "number" && meta.minOrderPaise > 0) {
+    return Math.round(meta.minOrderPaise / 100);
+  }
+  return 1000;
+}
+
+/** @deprecated Use minimumOrderRupees(); kept numeric for older imports. */
+export const MIN_ORDER = 1000;
+
+function csrfToken() {
+  return document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+}
+
+export function isAuthenticatedCart() {
+  return Boolean(cartMeta().authenticated || document.getElementById("site-header")?.dataset.authenticated === "1");
+}
+
+function ensureAuthCache() {
+  if (cachedQtyMap !== null) return;
+  const meta = cartMeta();
+  cachedQtyMap = meta.qtyMap && typeof meta.qtyMap === "object" ? { ...meta.qtyMap } : {};
+  cachedCount = typeof meta.count === "number" ? meta.count : Object.values(cachedQtyMap).reduce((sum, qty) => sum + qty, 0);
+}
+
+function setAuthCache(qtyMap, count) {
+  cachedQtyMap = { ...qtyMap };
+  cachedCount = count;
+  notifyStore();
+  dispatchCartUpdated(count);
+}
+
 function readCart() {
   const data = readJson(KEYS.cart);
   if (!data || data.version !== 1 || !data.cart || typeof data.cart !== "object") return {};
@@ -70,18 +122,166 @@ function saveCart(cart) {
 }
 
 export function getCart() {
+  if (isAuthenticatedCart()) {
+    ensureAuthCache();
+    return { ...cachedQtyMap };
+  }
   return readCart();
 }
 
 export function cartCount() {
+  if (isAuthenticatedCart()) {
+    ensureAuthCache();
+    return cachedCount ?? Object.values(cachedQtyMap || {}).reduce((sum, qty) => sum + qty, 0);
+  }
   return Object.values(readCart()).reduce((sum, qty) => sum + qty, 0);
+}
+
+export function resolveCartTarget(key) {
+  if (!key || String(key).startsWith(GIFT_PREFIX)) {
+    return null;
+  }
+  const catalogue = productsFromCatalogue();
+  for (const product of catalogue) {
+    const packs = packsFor(product);
+    const productId = Number(product.productId || product.product_id || 0);
+    if (!productId) continue;
+
+    if (key === product.name) {
+      const pack =
+        packs.find((item) => item.isDefault || item.id === product.defaultPackId) ||
+        packs.find((item) => item.price === product.price) ||
+        packs[0];
+      const packageId = Number(pack?.id || 0);
+      if (!packageId) return null;
+      return { productId, productPackageId: packageId, key, product, pack };
+    }
+
+    const sized = packs.find((item) => key === `${product.name} (${item.label})`);
+    if (sized) {
+      const packageId = Number(sized.id || 0);
+      if (!packageId) return null;
+      return { productId, productPackageId: packageId, key, product, pack: sized };
+    }
+  }
+  return null;
+}
+
+export function guestLinesForMerge(cart = readCart()) {
+  return Object.entries(cart).flatMap(([key, qty]) => {
+    if (!qty || String(key).startsWith(GIFT_PREFIX)) return [];
+    const target = resolveCartTarget(key);
+    if (!target) {
+      return [{ key, quantity: qty, product_id: null, product_package_id: null, unresolvable: true }];
+    }
+    return [
+      {
+        key,
+        quantity: qty,
+        product_id: target.productId,
+        product_package_id: target.productPackageId,
+      },
+    ];
+  });
+}
+
+async function apiJson(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "X-CSRF-TOKEN": csrfToken(),
+      "X-Requested-With": "XMLHttpRequest",
+      ...(options.headers || {}),
+    },
+    credentials: "same-origin",
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    window.location.href = cartMeta().loginUrl || "/login";
+    return null;
+  }
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message =
+      payload?.message ||
+      Object.values(payload?.errors || {})
+        .flat()
+        .find(Boolean) ||
+      "Unable to update cart";
+    throw new Error(message);
+  }
+  return payload;
+}
+
+async function addToServerCart(key, delta = 1) {
+  ensureAuthCache();
+  const target = resolveCartTarget(key);
+  if (!target) {
+    throw new Error("This item cannot be added to your account cart.");
+  }
+
+  const current = cachedQtyMap[key] ?? 0;
+  const next = Math.max(0, current + Number(delta || 0));
+  const meta = cartMeta();
+
+  if (next <= 0) {
+    const summary = await apiJson(meta.statusUrl);
+    const line = (summary?.summary?.lines || []).find((row) => row.storefront_key === key);
+    if (!line) {
+      const map = { ...cachedQtyMap };
+      delete map[key];
+      setAuthCache(map, summary?.count ?? 0);
+      return;
+    }
+    const payload = await apiJson(String(meta.removeUrlTemplate).replace("__ID__", String(line.id)), {
+      method: "DELETE",
+    });
+    setAuthCache(payload.qty_map || {}, payload.count ?? 0);
+    return;
+  }
+
+  if (current > 0 && next !== current) {
+    const summary = await apiJson(meta.statusUrl);
+    const line = (summary?.summary?.lines || []).find((row) => row.storefront_key === key);
+    if (line) {
+      const payload = await apiJson(String(meta.updateUrlTemplate).replace("__ID__", String(line.id)), {
+        method: "PATCH",
+        body: JSON.stringify({ quantity: next }),
+      });
+      setAuthCache(payload.qty_map || {}, payload.count ?? 0);
+      return;
+    }
+  }
+
+  const addQty = current > 0 ? Math.max(0, next - current) : next;
+  if (addQty < 1) return;
+
+  const payload = await apiJson(meta.addUrl, {
+    method: "POST",
+    body: JSON.stringify({
+      product_id: target.productId,
+      product_package_id: target.productPackageId,
+      quantity: addQty,
+    }),
+  });
+  setAuthCache(payload.qty_map || {}, payload.count ?? 0);
 }
 
 /** Same rule as the React shop store: add a delta, and never go below zero. */
 export function addToCart(key, delta = 1) {
   if (!key) {
-    return;
+    return Promise.resolve();
   }
+
+  if (isAuthenticatedCart()) {
+    return addToServerCart(key, delta).catch((error) => {
+      window.alert(error?.message || "Unable to update cart");
+    });
+  }
+
   const cart = readCart();
   const next = Math.max(0, (cart[key] ?? 0) + Number(delta || 0));
   if (next <= 0) {
@@ -90,23 +290,39 @@ export function addToCart(key, delta = 1) {
     cart[key] = next;
   }
   saveCart(cart);
+  return Promise.resolve();
 }
 
 export function setQty(key, qty) {
+  if (isAuthenticatedCart()) {
+    ensureAuthCache();
+    const current = cachedQtyMap[key] ?? 0;
+    return addToCart(key, qty - current);
+  }
   const cart = readCart();
   if (qty <= 0) delete cart[key];
   else cart[key] = qty;
   saveCart(cart);
+  return Promise.resolve();
 }
 
 export function removeFromCart(key) {
+  if (isAuthenticatedCart()) {
+    ensureAuthCache();
+    return addToCart(key, -(cachedQtyMap[key] ?? 0));
+  }
   const cart = readCart();
   delete cart[key];
   saveCart(cart);
+  return Promise.resolve();
 }
 
 export function clearCart() {
+  if (isAuthenticatedCart()) {
+    return Promise.resolve();
+  }
   saveCart({});
+  return Promise.resolve();
 }
 
 export function resolveLine(key, qty) {
@@ -139,7 +355,7 @@ export function resolveLine(key, qty) {
     : { key, qty, name: key, pack: "Weekly basket", unitPrice: basket };
 }
 
-export function cartLines(cart = readCart()) {
+export function cartLines(cart = getCart()) {
   return Object.entries(cart).flatMap(([key, qty]) => {
     const line = qty > 0 ? resolveLine(key, qty) : null;
     return line ? [line] : [];
@@ -154,21 +370,31 @@ export function isProductInCart(cart, productName) {
 }
 
 export function lastMinuteProducts(cart, limit = 8) {
-  return productsFromCatalogue()
-    .filter((product) => !isProductInCart(cart, product.name))
-    .slice(0, limit);
+  const payload = cataloguePayload();
+  const configured = Array.isArray(payload.lastMinuteAdditions) ? payload.lastMinuteAdditions : [];
+  const source = configured.length > 0 ? configured : productsFromCatalogue();
+  return source.filter((product) => !isProductInCart(cart, product.name)).slice(0, limit);
 }
 
 export function summarize(lines) {
   const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0);
   const discount = subtotal > 0 ? Math.min(FARM_DISCOUNT, subtotal) : 0;
+  const minimum = minimumOrderRupees();
+  const meta = cartMeta();
+  const deliveryConfigured = Boolean(meta.deliveryIsConfigured);
+  const deliveryIsFree = Boolean(meta.deliveryIsFree);
+  const deliveryPaise = typeof meta.deliveryChargePaise === "number" ? meta.deliveryChargePaise : null;
+  const deliveryRupees = deliveryConfigured && deliveryPaise !== null ? Math.round(deliveryPaise / 100) : 0;
   return {
     subtotal,
-    delivery: 0,
+    delivery: deliveryRupees,
+    deliveryConfigured,
+    deliveryIsFree,
+    deliveryLabel: typeof meta.deliveryLabel === "string" ? meta.deliveryLabel : "At checkout",
     discount,
-    total: subtotal - discount,
-    belowMinimum: subtotal < MIN_ORDER,
-    remaining: Math.max(0, MIN_ORDER - subtotal),
+    total: subtotal - discount + (deliveryConfigured ? deliveryRupees : 0),
+    belowMinimum: subtotal < minimum,
+    remaining: Math.max(0, minimum - subtotal),
   };
 }
 
@@ -193,6 +419,7 @@ export function giftProgress(subtotal) {
 
 /** Drop claimed gifts whose spend milestone is no longer met. */
 export function pruneLockedGifts() {
+  if (isAuthenticatedCart()) return;
   const cart = readCart();
   const subtotal = summarize(cartLines(cart)).subtotal;
   let changed = false;
@@ -205,3 +432,94 @@ export function pruneLockedGifts() {
   }
   if (changed) saveCart(cart);
 }
+
+function dispatchCartUpdated(count) {
+  if (window.Livewire?.dispatch) {
+    window.Livewire.dispatch("cart-updated", { count });
+  }
+  window.dispatchEvent(new CustomEvent("naati:cart-updated", { detail: { count } }));
+}
+
+export function applyCartSnapshot(qtyMap, count) {
+  setAuthCache(qtyMap || {}, count ?? Object.values(qtyMap || {}).reduce((sum, qty) => sum + qty, 0));
+}
+
+export async function maybeMergeGuestCart() {
+  if (!isAuthenticatedCart()) {
+    return null;
+  }
+  if (mergePromise) {
+    return mergePromise;
+  }
+
+  const guestCart = readCart();
+  const lines = guestLinesForMerge(guestCart).filter((line) => line.quantity > 0);
+  if (lines.length === 0) {
+    ensureAuthCache();
+    return null;
+  }
+
+  mergePromise = (async () => {
+    const payload = await apiJson(cartMeta().mergeUrl, {
+      method: "POST",
+      body: JSON.stringify({
+        lines: lines.map((line) => ({
+          product_id: line.product_id,
+          product_package_id: line.product_package_id,
+          quantity: line.quantity,
+          key: line.key,
+        })),
+      }),
+    });
+    if (!payload) return null;
+
+    const mergedKeys = new Set((payload.merged || []).map((row) => row.key).filter(Boolean));
+    const nextGuest = { ...guestCart };
+    for (const key of mergedKeys) {
+      delete nextGuest[key];
+    }
+    // Unresolvable / skipped keys remain in sessionStorage so they are not silently discarded.
+    saveCart(nextGuest);
+    setAuthCache(payload.qty_map || {}, payload.count ?? 0);
+
+    if (payload.message) {
+      window.alert(payload.message);
+    }
+    return payload;
+  })().finally(() => {
+    mergePromise = null;
+  });
+
+  return mergePromise;
+}
+
+function bindLivewireCartBridge() {
+  if (window.__naatiCartLivewireBound) {
+    return;
+  }
+  window.__naatiCartLivewireBound = true;
+
+  const syncCount = (...args) => {
+    const payload = args.length === 1 ? args[0] : Object.assign({}, ...args.filter((arg) => arg && typeof arg === "object"));
+    const detail = Array.isArray(payload) ? payload[0] || {} : payload || {};
+    if (typeof detail.count !== "number") {
+      return;
+    }
+    ensureAuthCache();
+    cachedCount = detail.count;
+    notifyStore();
+  };
+
+  const attach = () => {
+    if (window.__naatiCartLivewireAttached || !window.Livewire?.on) {
+      return;
+    }
+    window.__naatiCartLivewireAttached = true;
+    window.Livewire.on("cart-updated", syncCount);
+  };
+
+  document.addEventListener("livewire:init", attach);
+  attach();
+}
+
+bindLivewireCartBridge();

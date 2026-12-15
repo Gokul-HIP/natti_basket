@@ -91,6 +91,9 @@ class Phase10LastMinuteAdditionServiceTest extends TestCase
         $this->assertCount(1, $this->service->activeOffers());
 
         Carbon::setTestNow('2026-06-15 13:00:00');
+        $this->assertCount(1, $this->service->activeOffers());
+
+        Carbon::setTestNow('2026-06-15 13:00:01');
         $this->assertCount(0, $this->service->activeOffers());
     }
 

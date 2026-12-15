@@ -1,5 +1,5 @@
 import { getDefaultAddress } from "./addresses.js";
-import { cartCount } from "./cart.js";
+import { cartCount, maybeMergeGuestCart } from "./cart.js";
 import { HOME_NAV, categoryFromHash, categoryFromSectionId } from "./home-nav.js";
 import { icon } from "./icons.js";
 import { subscribeStore } from "./store.js";
@@ -270,6 +270,7 @@ export function mountChrome({ home = false } = {}) {
   }
   paintCounts();
   subscribeStore(paintCounts);
+  maybeMergeGuestCart().catch(() => {}).finally(() => paintCounts());
 
   if (!window.__naatiWishlistChromeBound) {
     window.__naatiWishlistChromeBound = true;

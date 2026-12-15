@@ -157,12 +157,57 @@ class LastMinuteAdditionService
             ->with('product')
             ->where('is_active', true)
             ->where('starts_at', '<=', $now)
-            ->where('ends_at', '>', $now)
+            ->where('ends_at', '>=', $now)
             ->orderBy('display_order')
             ->orderBy('id')
             ->get()
             ->filter(fn (LastMinuteAddition $row): bool => $row->product !== null && $row->product->is_active)
             ->values();
+    }
+
+    /**
+     * Storefront-ready LMA cards for cart merchandising.
+     *
+     * @param  list<int>  $excludeProductIds
+     * @return list<array<string, mixed>>
+     */
+    public function presentForCart(
+        StorefrontCatalogueService $catalogue,
+        CartService $carts,
+        array $excludeProductIds = [],
+        ?\DateTimeInterface $now = null,
+    ): array {
+        $excluded = array_map('intval', $excludeProductIds);
+
+        return $this->activeOffers($now)
+            ->map(function (LastMinuteAddition $offer) use ($catalogue, $carts, $excluded): ?array {
+                if (in_array((int) $offer->product_id, $excluded, true)) {
+                    return null;
+                }
+
+                $product = Product::query()
+                    ->publishable()
+                    ->with(['category', 'primaryImage', 'images', 'packages', 'storeInventories'])
+                    ->whereKey($offer->product_id)
+                    ->first();
+                if ($product === null) {
+                    return null;
+                }
+
+                $package = $product->packages->firstWhere('is_default', true) ?? $product->packages->first();
+                if ($package === null || $carts->maxPurchasableUnitsFor($product, $package) < 1) {
+                    return null;
+                }
+
+                $payload = $catalogue->toCardPayload($product);
+                $payload['productId'] = $product->id;
+                $payload['defaultPackageId'] = $package->id;
+
+                return $payload;
+            })
+            ->filter()
+            ->values()
+            ->all();
     }
 
     /**

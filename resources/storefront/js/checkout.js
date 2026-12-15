@@ -9,7 +9,7 @@
  * and only mark it paid after verifying the gateway response. Do not trust the browser.
  */
 
-import { cartLines, gifts, GIFT_PREFIX, isUnlocked, MIN_ORDER, summarize } from "./cart.js";
+import { cartLines, gifts, GIFT_PREFIX, isUnlocked, minimumOrderRupees, summarize } from "./cart.js";
 import { KEYS, notifyStore, readJson, removeKey, writeJson } from "./store.js";
 import { addDays, clockNow, monthShort, startOfDay, toIsoDate, weekdayShort } from "./format.js";
 import { formatIndianMobile, hasErrors, isValidIndianMobile, isValidIndianPin, squash } from "./validate.js";
@@ -152,7 +152,7 @@ export function createOrderFromCheckout(input) {
   if (summary.belowMinimum) {
     return {
       ok: false,
-      error: `Minimum order value is ₹${MIN_ORDER}. Add ₹${summary.remaining} more to proceed.`,
+      error: `Minimum order value is ₹${minimumOrderRupees()}. Add ₹${summary.remaining} more to proceed.`,
     };
   }
 

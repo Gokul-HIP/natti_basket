@@ -1,10 +1,36 @@
-{{-- Server-authoritative catalogue + wishlist payload for storefront JS. --}}
+{{-- Server-authoritative catalogue + wishlist/cart payload for storefront JS. --}}
 @php
     $wishlistSlugs = $wishlistSlugs ?? [];
     if ($wishlistSlugs === [] && auth()->check()) {
         $wishlistSlugs = app(\App\Services\WishlistService::class)->savedSlugsForUser(auth()->user());
     }
     $wishlistCount = is_countable($wishlistSlugs) ? count($wishlistSlugs) : 0;
+
+    $cartService = app(\App\Services\CartService::class);
+    $settings = app(\App\Services\SystemSettingService::class);
+    $cartAuthenticated = auth()->check();
+    $cartSummary = $cartAuthenticated
+        ? $cartService->summarizeForUser(auth()->user())
+        : null;
+    $cartQtyMap = $cartAuthenticated
+        ? $cartService->quantityMapForUser(auth()->user())
+        : [];
+    $cartCount = $cartAuthenticated
+        ? (int) ($cartSummary['total_quantity'] ?? 0)
+        : 0;
+
+    $lastMinutePayload = [];
+    try {
+        $catalogueService = app(\App\Services\StorefrontCatalogueService::class);
+        $cartProductIds = collect($cartSummary['lines'] ?? [])->pluck('product_id')->all();
+        $lastMinutePayload = app(\App\Services\LastMinuteAdditionService::class)->presentForCart(
+            $catalogueService,
+            $cartService,
+            $cartProductIds,
+        );
+    } catch (\Throwable) {
+        $lastMinutePayload = [];
+    }
 @endphp
 <script type="application/json" id="naati-catalogue-data">
 {!! json_encode([
@@ -13,6 +39,7 @@
     'meta' => $catalogueMeta ?? [],
     'product' => $catalogueProduct ?? null,
     'notFound' => $catalogueNotFound ?? false,
+    'lastMinuteAdditions' => $lastMinutePayload,
     'wishlist' => [
         'authenticated' => auth()->check(),
         'slugs' => array_values($wishlistSlugs),
@@ -20,6 +47,23 @@
         'loginUrl' => route('login', ['redirect' => url()->current()]),
         'toggleUrlTemplate' => url('/wishlist/__SLUG__'),
         'statusUrl' => route('storefront.wishlist.status'),
+    ],
+    'cart' => [
+        'authenticated' => $cartAuthenticated,
+        'count' => $cartCount,
+        'qtyMap' => $cartQtyMap,
+        'minOrderPaise' => $settings->minimumOrderValuePaise(),
+        'minOrderRupees' => (int) round($settings->minimumOrderValuePaise() / 100),
+        'deliveryChargePaise' => $cartAuthenticated ? ($cartSummary['delivery_charge_paise'] ?? null) : null,
+        'deliveryIsFree' => $cartAuthenticated ? (bool) ($cartSummary['delivery_is_free'] ?? false) : false,
+        'deliveryIsConfigured' => $cartAuthenticated ? (bool) ($cartSummary['delivery_is_configured'] ?? false) : false,
+        'deliveryLabel' => $cartAuthenticated ? (string) ($cartSummary['delivery_label'] ?? 'Pending') : 'At checkout',
+        'loginUrl' => route('login', ['redirect' => url()->current()]),
+        'statusUrl' => route('storefront.cart.status'),
+        'addUrl' => route('storefront.cart.items.store'),
+        'mergeUrl' => route('storefront.cart.merge'),
+        'updateUrlTemplate' => url('/cart/items/__ID__'),
+        'removeUrlTemplate' => url('/cart/items/__ID__'),
     ],
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
 </script>

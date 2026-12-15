@@ -45,6 +45,6 @@ class LastMinuteAddition extends Model
     {
         $now = $now ?? now();
 
-        return $this->is_active && $this->starts_at <= $now && $now < $this->ends_at;
+        return $this->is_active && $this->starts_at <= $now && $this->ends_at >= $now;
     }
 }

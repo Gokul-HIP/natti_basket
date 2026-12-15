@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\CatalogueMediaController;
 use App\Http\Controllers\Admin\PartnerMediaController;
+use App\Http\Controllers\Storefront\CartController as StorefrontCartController;
 use App\Http\Controllers\Storefront\CatalogueMediaController as StorefrontCatalogueMediaController;
 use App\Http\Controllers\Storefront\WishlistController as StorefrontWishlistController;
 use App\Http\Middleware\EnsureAccountIsActive;
@@ -24,6 +25,7 @@ use App\Livewire\Admin\DeliveryInstructions\Index as DeliveryInstructionsIndex;
 use App\Livewire\Admin\DeliveryPartners\Form as DeliveryPartnerForm;
 use App\Livewire\Admin\DeliveryPartners\Index as DeliveryPartnersIndex;
 use App\Livewire\Admin\DeliveryPartners\Show as DeliveryPartnerShow;
+use App\Livewire\Admin\FreeGifts\Index as FreeGiftsIndex;
 use App\Livewire\Admin\Inventory\Index as InventoryIndex;
 use App\Livewire\Admin\Inventory\Movements as InventoryMovements;
 use App\Livewire\Admin\Inventory\StoreShow as InventoryStoreShow;
@@ -111,8 +113,19 @@ Route::middleware(['auth', EnsureAccountIsActive::class])->group(function (): vo
         ->name('storefront.wishlist.toggle');
     Route::delete('/wishlist/{product}', [StorefrontWishlistController::class, 'destroy'])
         ->name('storefront.wishlist.destroy');
+    Route::get('/cart/status', [StorefrontCartController::class, 'status'])
+        ->name('storefront.cart.status');
+    Route::post('/cart/items', [StorefrontCartController::class, 'store'])
+        ->name('storefront.cart.items.store');
+    Route::patch('/cart/items/{cartItem}', [StorefrontCartController::class, 'update'])
+        ->name('storefront.cart.items.update');
+    Route::delete('/cart/items/{cartItem}', [StorefrontCartController::class, 'destroy'])
+        ->name('storefront.cart.items.destroy');
+    Route::post('/cart/merge', [StorefrontCartController::class, 'merge'])
+        ->name('storefront.cart.merge');
 });
 Route::livewire('/orders', StorefrontOrders::class)->name('storefront.orders');
+Route::livewire('/orders/{orderCode}', StorefrontOrders::class)->name('storefront.orders.show');
 Route::livewire('/wallet', StorefrontWallet::class)->name('storefront.wallet');
 Route::livewire('/referral', StorefrontReferral::class)->name('storefront.referral');
 Route::redirect('/storefront/login', '/login')->name('storefront.login');
@@ -199,6 +212,10 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
         Route::livewire('/last-minute-additions', LastMinuteAdditionsIndex::class)
             ->middleware('permission:last-minute-additions.manage')
             ->name('last-minute-additions.index');
+
+        Route::livewire('/free-gifts', FreeGiftsIndex::class)
+            ->middleware('permission:free-gifts.manage')
+            ->name('free-gifts.index');
 
         Route::livewire('/delivery-instructions', DeliveryInstructionsIndex::class)
             ->middleware('permission:delivery-instructions.manage')

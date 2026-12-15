@@ -35,14 +35,14 @@
                         @foreach ($additions as $addition)
                             @php
                                 $now = now();
-                                $isLive = $addition->is_active && $addition->isWindowOpen($now);
+                                $isActiveWindow = $addition->is_active && $addition->isWindowOpen($now);
                                 $isScheduled = $addition->is_active && $addition->starts_at && $addition->starts_at > $now;
-                                $isEnded = $addition->ends_at && $addition->ends_at <= $now;
+                                $isEnded = $addition->ends_at && $addition->ends_at < $now;
                                 if (! $addition->is_active) {
                                     $statusLabel = 'Inactive';
                                     $statusVariant = 'neutral';
-                                } elseif ($isLive) {
-                                    $statusLabel = 'Live';
+                                } elseif ($isActiveWindow) {
+                                    $statusLabel = 'Active';
                                     $statusVariant = 'success';
                                 } elseif ($isScheduled) {
                                     $statusLabel = 'Scheduled';
@@ -124,9 +124,10 @@
                     :disabled="$editingAdditionId !== null"
                 />
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <x-admin.input label="Starts at" type="datetime-local" wire:model="startsAt" />
-                    <x-admin.input label="Ends at" type="datetime-local" wire:model="endsAt" />
+                    <x-admin.input label="Starts at (Asia/Kolkata)" type="datetime-local" wire:model="startsAt" />
+                    <x-admin.input label="Ends at (Asia/Kolkata)" type="datetime-local" wire:model="endsAt" />
                 </div>
+                <p class="text-xs text-[var(--nb-text-secondary)]">Times use the application timezone (Asia/Kolkata). Boundaries are inclusive.</p>
                 <div class="flex items-center justify-between gap-4 rounded-xl border border-[var(--nb-border)] bg-[var(--nb-surface)] p-3">
                     <div>
                         <div class="text-sm font-medium text-[var(--nb-text-primary)]">Active</div>

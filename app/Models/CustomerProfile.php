@@ -79,6 +79,11 @@ class CustomerProfile extends Model
         return $this->hasOne(CustomerPreference::class);
     }
 
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class);
+    }
+
     /**
      * Account status always delegates to the shared User identity.
      */

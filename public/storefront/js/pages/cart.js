@@ -7,7 +7,7 @@ import {
   GIFT_PREFIX,
   isUnlocked,
   lastMinuteProducts,
-  MIN_ORDER,
+  minimumOrderRupees,
   nextGift,
   pruneLockedGifts,
   removeFromCart,
@@ -44,12 +44,13 @@ function render() {
 }
 
 function emptyBasket() {
+  const suggestions = lastMinuteProducts({});
   return `<section class="empty">
     <span class="empty-icon">${icon("shopping-bag", "icon-5")}</span>
     <h2>Your basket is empty</h2>
     <p>Looks like you haven't added any farm-fresh produce yet. Explore today's harvest to fill your basket.</p>
     <a class="btn btn-primary" href="/">Browse Fresh Produce</a>
-  </section>`;
+  </section>${suggestions.length ? `<div class="cart-layout"><div class="stack">${lastMinute({})}</div></div>` : ""}`;
 }
 
 function filled(lines, summary, cart) {
@@ -59,11 +60,11 @@ function filled(lines, summary, cart) {
       <h2>Order Summary</h2>
       <dl class="summary-rows">
         <div><dt>Subtotal</dt><dd>${rupee(summary.subtotal)}</dd></div>
-        <div><dt>Delivery Charges</dt><dd class="text-primary">Free</dd></div>
+        <div><dt>Delivery Charges</dt><dd class="${summary.deliveryIsFree || (summary.deliveryConfigured && summary.delivery === 0) ? "text-primary" : ""}" data-testid="cart-delivery-charge">${summary.deliveryIsFree || (summary.deliveryConfigured && summary.delivery === 0) ? "Free" : summary.deliveryConfigured ? rupee(summary.delivery) : escapeHtml(summary.deliveryLabel || "At checkout")}</dd></div>
         <div><dt>Farm-Direct Discount</dt><dd class="text-primary">-${rupee(summary.discount)}</dd></div>
       </dl>
-      ${summary.belowMinimum ? `<div class="min-note">${icon("info", "icon-4 icon-fill")}<div><b>Minimum Order: ${rupee(MIN_ORDER)}</b><p>Add ${rupee(summary.remaining)} more to place your farm order.</p></div></div>` : ""}
-      <div class="summary-total"><span>Total Amount</span><b>${rupee(summary.total)}</b></div>
+      ${summary.belowMinimum ? `<div class="min-note">${icon("info", "icon-4 icon-fill")}<div><b>Minimum Order: ${rupee(minimumOrderRupees())}</b><p>Add ${rupee(summary.remaining)} more to place your farm order.</p></div></div>` : ""}
+      <div class="summary-total" data-testid="cart-total-payable"><span>Total Amount</span><b>${rupee(summary.total)}</b></div>
       <a class="btn btn-primary btn-block${summary.belowMinimum ? " is-disabled" : ""}" href="/checkout" ${summary.belowMinimum ? 'aria-disabled="true"' : ""}>Proceed to Checkout ${icon("arrow-right", "icon-4")}</a>
       <a class="continue-link" href="/">${icon("arrow-left", "icon-3")} Continue Shopping</a>
       <div class="summary-trust"><span>${icon("check", "icon-3")} Morning Harvested</span><span>${icon("check", "icon-3")} Zero Chemical Residue</span></div>
@@ -143,8 +144,12 @@ function lastMinute(cart) {
 
 function init() {
   mountChrome({ home: false });
+  const main = document.getElementById("main");
+  if (!main || main.dataset.cartMode === "server") {
+    return;
+  }
   render();
-  document.getElementById("main").addEventListener("click", (event) => {
+  main.addEventListener("click", (event) => {
     const delta = event.target.closest("[data-delta]");
     const remove = event.target.closest("[data-remove]");
     const claim = event.target.closest("[data-claim]");
@@ -174,3 +179,4 @@ function init() {
 }
 
 init();
+

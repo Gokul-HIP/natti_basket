@@ -47,6 +47,37 @@ class WishlistService
     }
 
     /**
+     * Admin customer-details view: all wishlist rows for the user, including
+     * unpublished/unavailable products (handled safely in the UI).
+     *
+     * @return Collection<int, Wishlist>
+     */
+    public function listForAdmin(User $user): Collection
+    {
+        return Wishlist::query()
+            ->where('user_id', $user->id)
+            ->with([
+                'product' => static function ($query): void {
+                    $query->with([
+                        'category:id,name,slug,is_active',
+                        'primaryImage',
+                        'packages',
+                    ]);
+                },
+            ])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    public function countForAdmin(User $user): int
+    {
+        return Wishlist::query()
+            ->where('user_id', $user->id)
+            ->count();
+    }
+
+    /**
      * @return list<string>
      */
     public function savedSlugsForUser(User $user): array
