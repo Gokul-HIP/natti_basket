@@ -9,13 +9,17 @@ use App\Enums\OrderPaymentMethod;
 use App\Enums\OrderPaymentRecordStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
+use App\Enums\RazorpayPaymentStatus;
 use App\Enums\StorePartnerAssignmentMode;
 use App\Models\CouponRedemption;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
+use App\Models\OrderItem;
 use App\Models\OrderPayment;
 use App\Models\OrderPaymentEvent;
+use App\Models\RazorpayPayment;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -32,6 +36,7 @@ class OrderPaymentService
         private readonly SystemSettingService $settings,
         private readonly AuditLogger $auditLogger,
         private readonly CouponRedemptionService $couponRedemptions,
+        private readonly StorefrontCartCommitmentService $cartCommitments,
     ) {}
 
     /**
@@ -46,6 +51,42 @@ class OrderPaymentService
     ): OrderPayment {
         Gate::forUser($actor)->authorize('update', $order);
 
+        return $this->settlePayment($actor, $order, $method, $idempotencyKey, $gatewayOptions);
+    }
+
+    public function processOwnedCheckoutPayment(
+        User $actor,
+        Order $order,
+        OrderPaymentMethod $method,
+        string $idempotencyKey,
+        array $gatewayOptions = [],
+    ): OrderPayment {
+        $profileId = $actor->customerProfile?->id;
+        if ($profileId === null || (int) $order->customer_profile_id !== (int) $profileId) {
+            throw ValidationException::withMessages([
+                'order' => 'You can only pay for your own order.',
+            ]);
+        }
+
+        if ($order->source_channel !== 'storefront') {
+            throw ValidationException::withMessages([
+                'order' => 'Checkout payment is only available for storefront orders.',
+            ]);
+        }
+
+        return $this->settlePayment($actor, $order, $method, $idempotencyKey, $gatewayOptions);
+    }
+
+    /**
+     * @param  array<string, mixed>  $gatewayOptions
+     */
+    private function settlePayment(
+        User $actor,
+        Order $order,
+        OrderPaymentMethod $method,
+        string $idempotencyKey,
+        array $gatewayOptions = [],
+    ): OrderPayment {
         $cleanKey = trim($idempotencyKey);
         if ($cleanKey === '') {
             throw ValidationException::withMessages([
@@ -161,12 +202,14 @@ class OrderPaymentService
                 ]);
             }
 
+            $chargeOptions = $gatewayOptions;
+            $chargeOptions['order_payment_id'] = $payment->id;
             $gatewayResponse = $this->gateway->chargeOrder(
                 $lockedOrder,
                 $method,
                 (int) $lockedOrder->payable_amount_paise,
                 $cleanKey,
-                $gatewayOptions,
+                $chargeOptions,
             );
 
             $gatewayStatus = $gatewayResponse['status'];
@@ -205,95 +248,7 @@ class OrderPaymentService
                 $this->lifecycle->recordTransition($lockedOrder, 'payment', $previousOrderPaymentStatus, OrderPaymentStatus::Paid->value, $actor, 'Payment captured');
                 $this->lifecycle->recordTransition($lockedOrder, 'order', $prevOrderStatus, OrderStatus::Placed->value, $actor, 'Payment captured');
 
-                $pendingClaim = CouponRedemption::query()
-                    ->where('order_id', $lockedOrder->id)
-                    ->where('status', CouponRedemptionStatus::Pending->value)
-                    ->orderBy('id')
-                    ->first();
-                if ($pendingClaim !== null) {
-                    $this->couponRedemptions->redeem($pendingClaim);
-                }
-
-                $storeAutoEnabled = $this->settings->isAutoAssignStoreEnabled();
-                $independentPartnerAutoEnabled = ! $storeAutoEnabled && $this->settings->isAutoAssignDeliveryPartnerEnabled();
-
-                $resolvedIndependentPartner = null;
-                if ($independentPartnerAutoEnabled && $lockedOrder->assigned_delivery_partner_id === null) {
-                    $resolvedIndependentPartner = $this->eligibility->eligibleIndependentPartnersForAutoAssign($lockedOrder->serviceArea)->first();
-                }
-
-                if ($lockedOrder->assigned_store_id === null && ($storeAutoEnabled || $independentPartnerAutoEnabled)) {
-                    $autoStore = $this->eligibility->eligibleStoresForAutoAssign($lockedOrder->serviceArea)->first();
-                    if ($autoStore !== null) {
-                        $prevDelStatus = $lockedOrder->delivery_status->value;
-                        $lockedOrder->update([
-                            'assigned_store_id' => $autoStore->id,
-                            'store_assignment_mode' => 'automatic',
-                            'delivery_status' => OrderDeliveryStatus::StoreAssigned,
-                        ]);
-                        $this->lifecycle->recordTransition($lockedOrder, 'delivery', $prevDelStatus, OrderDeliveryStatus::StoreAssigned->value, $actor, 'Automatic store assignment at confirmation');
-                        OrderAssignmentHistory::query()->create([
-                            'order_id' => $lockedOrder->id,
-                            'assignment_type' => 'store',
-                            'previous_store_id' => null,
-                            'new_store_id' => $autoStore->id,
-                            'selection_mode' => 'automatic',
-                            'reason' => $independentPartnerAutoEnabled
-                                ? 'Auto-assigned fulfillment store for independent partner mode'
-                                : 'Auto-assigned store upon payment confirmation',
-                            'actor_user_id' => $actor->id,
-                        ]);
-                    }
-                }
-
-                if ($lockedOrder->assigned_store_id !== null) {
-                    $reservationResult = $this->inventoryService->reserveForOrder($actor, $lockedOrder, $lockedOrder->assignedStore, "Order {$lockedOrder->order_code} confirmed");
-                    if ($reservationResult['success']) {
-                        $lockedOrder->update([
-                            'order_status' => OrderStatus::Confirmed,
-                            'confirmed_at' => now(),
-                            'updated_by' => $actor->id,
-                        ]);
-                        $this->lifecycle->recordTransition($lockedOrder, 'order', OrderStatus::Placed->value, OrderStatus::Confirmed->value, $actor, 'Inventory reserved');
-                        $this->lifecycle->syncReservationStatus($lockedOrder, $actor, 'Inventory reserved at confirmation');
-                    } else {
-                        $needsAutoRefund = true;
-                    }
-                }
-
-                if (! $needsAutoRefund && $lockedOrder->assigned_delivery_partner_id === null) {
-                    $autoPartner = null;
-
-                    if ($storeAutoEnabled && $lockedOrder->assigned_store_id !== null) {
-                        $assignedStore = $lockedOrder->assignedStore()->first();
-                        if ($assignedStore !== null && $assignedStore->partner_assignment_mode === StorePartnerAssignmentMode::Automatic) {
-                            $autoPartner = $this->eligibility->selectAutomaticPartnerForStore($assignedStore, $lockedOrder->serviceArea);
-                        }
-                    } elseif ($independentPartnerAutoEnabled) {
-                        $autoPartner = $resolvedIndependentPartner;
-                    }
-
-                    if ($autoPartner !== null) {
-                        $prevDelStatus = $lockedOrder->delivery_status->value;
-                        $lockedOrder->update([
-                            'assigned_delivery_partner_id' => $autoPartner->id,
-                            'partner_assignment_mode' => 'automatic',
-                            'delivery_status' => OrderDeliveryStatus::PartnerAssigned,
-                        ]);
-                        $this->lifecycle->recordTransition($lockedOrder, 'delivery', $prevDelStatus, OrderDeliveryStatus::PartnerAssigned->value, $actor, 'Automatic partner assignment at confirmation');
-                        OrderAssignmentHistory::query()->create([
-                            'order_id' => $lockedOrder->id,
-                            'assignment_type' => 'partner',
-                            'previous_partner_id' => null,
-                            'new_partner_id' => $autoPartner->id,
-                            'selection_mode' => 'automatic',
-                            'reason' => $independentPartnerAutoEnabled
-                                ? 'Auto-assigned independent partner upon payment confirmation'
-                                : 'Auto-assigned store-linked partner upon payment confirmation',
-                            'actor_user_id' => $actor->id,
-                        ]);
-                    }
-                }
+                $needsAutoRefund = $this->runPostPaymentFulfillment($actor, $lockedOrder);
             } elseif ($gatewayStatus === 'paid' && $capturedPaise !== (int) $lockedOrder->payable_amount_paise) {
                 $payment->update([
                     'status' => OrderPaymentRecordStatus::ReconciliationRequired,
@@ -391,6 +346,403 @@ class OrderPaymentService
         );
 
         return $result['payment'];
+    }
+
+    /**
+     * First server-verified capture wins. Later captures are kept and marked for refund.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    public function acceptVerifiedCapture(
+        User $actor,
+        RazorpayPayment $attempt,
+        string $razorpayPaymentId,
+        int $capturedPaise,
+        string $currency,
+        array $snapshot,
+        string $verifiedVia,
+    ): string {
+        $razorpayPaymentId = trim($razorpayPaymentId);
+        if ($razorpayPaymentId === '') {
+            throw ValidationException::withMessages([
+                'payment' => 'A Razorpay payment id is required.',
+            ]);
+        }
+
+        try {
+            $result = DB::transaction(function () use ($actor, $attempt, $razorpayPaymentId, $capturedPaise, $currency, $snapshot, $verifiedVia): array {
+                $lockedOrder = Order::query()->whereKey($attempt->order_id)->lockForUpdate()->firstOrFail();
+                $lockedAttempt = RazorpayPayment::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+
+                if ((int) $lockedAttempt->order_id !== (int) $lockedOrder->id) {
+                    throw ValidationException::withMessages([
+                        'payment' => 'Payment attempt does not belong to this order.',
+                    ]);
+                }
+
+                if ($lockedAttempt->is_winning_capture && $lockedAttempt->razorpay_payment_id === $razorpayPaymentId) {
+                    return ['outcome' => 'duplicate', 'auto_refund' => false, 'order' => $lockedOrder, 'payment' => $lockedAttempt->orderPayment];
+                }
+
+                $winnerExists = RazorpayPayment::query()
+                    ->where('order_id', $lockedOrder->id)
+                    ->where('is_winning_capture', true)
+                    ->lockForUpdate()
+                    ->exists();
+
+                $orderAlreadyPaid = in_array($lockedOrder->payment_status, [
+                    OrderPaymentStatus::Paid,
+                    OrderPaymentStatus::PartiallyRefunded,
+                    OrderPaymentStatus::Refunded,
+                ], true);
+
+                if ($lockedOrder->order_status === OrderStatus::Cancelled || $winnerExists || $orderAlreadyPaid || $lockedAttempt->is_winning_capture) {
+                    $this->markAttemptSuperseded($lockedAttempt, $razorpayPaymentId, $capturedPaise, $snapshot, $verifiedVia);
+
+                    return [
+                        'outcome' => $lockedOrder->order_status === OrderStatus::Cancelled ? 'cancelled' : 'superseded',
+                        'auto_refund' => false,
+                        'order' => $lockedOrder,
+                        'payment' => null,
+                    ];
+                }
+
+                if (strtoupper($currency) !== 'INR'
+                    || $capturedPaise !== (int) $lockedOrder->payable_amount_paise
+                    || $capturedPaise !== (int) $lockedAttempt->amount_paise) {
+                    $this->markAttemptAmountMismatch($lockedAttempt, $lockedOrder, $actor, $razorpayPaymentId, $capturedPaise, $snapshot, $verifiedVia);
+
+                    return ['outcome' => 'mismatch', 'auto_refund' => false, 'order' => $lockedOrder, 'payment' => null];
+                }
+
+                $payment = OrderPayment::query()->whereKey($lockedAttempt->order_payment_id)->lockForUpdate()->firstOrFail();
+                $previousOrderPaymentStatus = $lockedOrder->payment_status->value;
+                $previousOrderStatus = $lockedOrder->order_status->value;
+                $previousPaymentStatus = $payment->status instanceof OrderPaymentRecordStatus
+                    ? $payment->status->value
+                    : (string) $payment->status;
+
+                $payment->update([
+                    'status' => OrderPaymentRecordStatus::Paid,
+                    'captured_amount_paise' => $capturedPaise,
+                    'gateway_order_id' => $lockedAttempt->razorpay_order_id,
+                    'gateway_payment_id' => $razorpayPaymentId,
+                    'paid_at' => now(),
+                ]);
+
+                $lockedAttempt->update([
+                    'razorpay_payment_id' => $razorpayPaymentId,
+                    'status' => RazorpayPaymentStatus::Captured,
+                    'is_winning_capture' => true,
+                    'signature_verified_at' => $verifiedVia === 'signature' ? now() : $lockedAttempt->signature_verified_at,
+                    'webhook_verified_at' => $verifiedVia === 'webhook' ? now() : $lockedAttempt->webhook_verified_at,
+                    'captured_at' => now(),
+                    'gateway_response_snapshot' => $snapshot,
+                ]);
+
+                OrderPaymentEvent::query()->create([
+                    'order_payment_id' => $payment->id,
+                    'razorpay_payment_id' => $lockedAttempt->id,
+                    'event_type' => 'captured',
+                    'from_status' => $previousPaymentStatus,
+                    'to_status' => OrderPaymentRecordStatus::Paid->value,
+                    'raw_payload' => $snapshot,
+                    'notes' => 'Server-verified Razorpay capture.',
+                    'actor_user_id' => $actor->id,
+                    'processing_status' => 'processed',
+                    'processed_at' => now(),
+                ]);
+
+                $lockedOrder->update([
+                    'payment_status' => OrderPaymentStatus::Paid,
+                    'order_status' => OrderStatus::Placed,
+                    'placed_at' => $lockedOrder->placed_at ?? now(),
+                    'updated_by' => $actor->id,
+                ]);
+
+                $this->lifecycle->recordTransition($lockedOrder, 'payment', $previousOrderPaymentStatus, OrderPaymentStatus::Paid->value, $actor, 'Payment captured');
+                $this->lifecycle->recordTransition($lockedOrder, 'order', $previousOrderStatus, OrderStatus::Placed->value, $actor, 'Payment captured');
+
+                $needsAutoRefund = $this->runPostPaymentFulfillment($actor, $lockedOrder);
+
+                return [
+                    'outcome' => 'won',
+                    'auto_refund' => $needsAutoRefund,
+                    'order' => $lockedOrder->fresh(),
+                    'payment' => $payment->fresh(),
+                ];
+            }, 5);
+        } catch (UniqueConstraintViolationException) {
+            $this->markAttemptSuperseded($attempt->fresh() ?? $attempt, $razorpayPaymentId, $capturedPaise, $snapshot, $verifiedVia);
+
+            return 'superseded';
+        }
+
+        if ($result['auto_refund'] && $result['payment'] instanceof OrderPayment && $result['order'] instanceof Order) {
+            $this->refundService->createSystemReservationFailureRefund($actor, $result['order'], $result['payment']);
+        }
+
+        $this->auditLogger->log(
+            action: 'orders.razorpay_capture_processed',
+            subject: $attempt->fresh() ?? $attempt,
+            targetLabel: $attempt->order?->order_code ?? ('order-'.$attempt->order_id),
+            newState: [
+                'outcome' => $result['outcome'],
+                'razorpay_payment_id' => $razorpayPaymentId,
+            ],
+        );
+
+        return $result['outcome'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $snapshot
+     */
+    public function recordFailedRazorpayAttempt(RazorpayPayment $attempt, string $razorpayPaymentId, array $snapshot): string
+    {
+        return DB::transaction(function () use ($attempt, $razorpayPaymentId, $snapshot): string {
+            $lockedOrder = Order::query()->whereKey($attempt->order_id)->lockForUpdate()->firstOrFail();
+            $lockedAttempt = RazorpayPayment::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedAttempt->is_winning_capture || in_array($lockedOrder->payment_status, [
+                OrderPaymentStatus::Paid,
+                OrderPaymentStatus::PartiallyRefunded,
+                OrderPaymentStatus::Refunded,
+            ], true)) {
+                return 'ignored';
+            }
+
+            $lockedAttempt->update([
+                'razorpay_payment_id' => $razorpayPaymentId !== '' ? $razorpayPaymentId : $lockedAttempt->razorpay_payment_id,
+                'status' => RazorpayPaymentStatus::Failed,
+                'failed_at' => now(),
+                'failure_message' => 'Payment failed at the provider.',
+                'gateway_response_snapshot' => $snapshot,
+            ]);
+
+            if ($lockedAttempt->order_payment_id !== null) {
+                OrderPayment::query()->whereKey($lockedAttempt->order_payment_id)->update([
+                    'status' => OrderPaymentRecordStatus::Failed,
+                    'failure_reason' => 'Razorpay payment failed.',
+                ]);
+            }
+
+            if ($lockedOrder->payment_status !== OrderPaymentStatus::Paid) {
+                $lockedOrder->update([
+                    'payment_status' => OrderPaymentStatus::Failed,
+                ]);
+            }
+
+            return 'failed';
+        }, 5);
+    }
+
+    private function runPostPaymentFulfillment(User $actor, Order $lockedOrder): bool
+    {
+        $pendingClaim = CouponRedemption::query()
+            ->where('order_id', $lockedOrder->id)
+            ->where('status', CouponRedemptionStatus::Pending->value)
+            ->orderBy('id')
+            ->first();
+        if ($pendingClaim !== null) {
+            $this->couponRedemptions->redeem($pendingClaim);
+        }
+
+        $storeAutoEnabled = $this->settings->isAutoAssignStoreEnabled();
+        $independentPartnerAutoEnabled = ! $storeAutoEnabled && $this->settings->isAutoAssignDeliveryPartnerEnabled();
+
+        $resolvedIndependentPartner = null;
+        if ($independentPartnerAutoEnabled && $lockedOrder->assigned_delivery_partner_id === null) {
+            $resolvedIndependentPartner = $this->eligibility->eligibleIndependentPartnersForAutoAssign($lockedOrder->serviceArea)->first();
+        }
+
+        if ($lockedOrder->assigned_store_id === null && ($storeAutoEnabled || $independentPartnerAutoEnabled)) {
+            $autoStore = $this->eligibility->eligibleStoresForAutoAssign($lockedOrder->serviceArea)->first();
+            if ($autoStore !== null) {
+                $prevDelStatus = $lockedOrder->delivery_status->value;
+                $lockedOrder->update([
+                    'assigned_store_id' => $autoStore->id,
+                    'store_assignment_mode' => 'automatic',
+                    'delivery_status' => OrderDeliveryStatus::StoreAssigned,
+                ]);
+                $this->lifecycle->recordTransition($lockedOrder, 'delivery', $prevDelStatus, OrderDeliveryStatus::StoreAssigned->value, $actor, 'Automatic store assignment at confirmation');
+                OrderAssignmentHistory::query()->create([
+                    'order_id' => $lockedOrder->id,
+                    'assignment_type' => 'store',
+                    'previous_store_id' => null,
+                    'new_store_id' => $autoStore->id,
+                    'selection_mode' => 'automatic',
+                    'reason' => $independentPartnerAutoEnabled
+                        ? 'Auto-assigned fulfillment store for independent partner mode'
+                        : 'Auto-assigned store upon payment confirmation',
+                    'actor_user_id' => $actor->id,
+                ]);
+            }
+        }
+
+        $needsAutoRefund = false;
+
+        if ($lockedOrder->assigned_store_id !== null) {
+            $reservationResult = $this->reserveConfirmedOrder($actor, $lockedOrder);
+            if ($reservationResult['success']) {
+                $lockedOrder->update([
+                    'order_status' => OrderStatus::Confirmed,
+                    'confirmed_at' => now(),
+                    'updated_by' => $actor->id,
+                ]);
+                $this->lifecycle->recordTransition($lockedOrder, 'order', OrderStatus::Placed->value, OrderStatus::Confirmed->value, $actor, 'Inventory reserved');
+                $this->lifecycle->syncReservationStatus($lockedOrder, $actor, 'Inventory reserved at confirmation');
+                $this->cartCommitments->clearCommittedSources($lockedOrder);
+            } else {
+                $needsAutoRefund = true;
+            }
+        }
+
+        if (! $needsAutoRefund && $lockedOrder->assigned_delivery_partner_id === null) {
+            $autoPartner = null;
+
+            if ($storeAutoEnabled && $lockedOrder->assigned_store_id !== null) {
+                $assignedStore = $lockedOrder->assignedStore()->first();
+                if ($assignedStore !== null && $assignedStore->partner_assignment_mode === StorePartnerAssignmentMode::Automatic) {
+                    $autoPartner = $this->eligibility->selectAutomaticPartnerForStore($assignedStore, $lockedOrder->serviceArea);
+                }
+            } elseif ($independentPartnerAutoEnabled) {
+                $autoPartner = $resolvedIndependentPartner;
+            }
+
+            if ($autoPartner !== null) {
+                $prevDelStatus = $lockedOrder->delivery_status->value;
+                $lockedOrder->update([
+                    'assigned_delivery_partner_id' => $autoPartner->id,
+                    'partner_assignment_mode' => 'automatic',
+                    'delivery_status' => OrderDeliveryStatus::PartnerAssigned,
+                ]);
+                $this->lifecycle->recordTransition($lockedOrder, 'delivery', $prevDelStatus, OrderDeliveryStatus::PartnerAssigned->value, $actor, 'Automatic partner assignment at confirmation');
+                OrderAssignmentHistory::query()->create([
+                    'order_id' => $lockedOrder->id,
+                    'assignment_type' => 'partner',
+                    'previous_partner_id' => null,
+                    'new_partner_id' => $autoPartner->id,
+                    'selection_mode' => 'automatic',
+                    'reason' => $independentPartnerAutoEnabled
+                        ? 'Auto-assigned independent partner upon payment confirmation'
+                        : 'Auto-assigned store-linked partner upon payment confirmation',
+                    'actor_user_id' => $actor->id,
+                ]);
+            }
+        }
+
+        return $needsAutoRefund;
+    }
+
+    /**
+     * @return array{success: bool, shortages: array<int, array<string, mixed>>}
+     */
+    private function reserveConfirmedOrder(User $actor, Order $order): array
+    {
+        $store = $order->assignedStore()->first();
+        if ($store === null) {
+            return ['success' => false, 'shortages' => []];
+        }
+
+        $order->load('items');
+        $storefront = $order->source_channel === 'storefront'
+            || $order->items->contains(static fn (OrderItem $item): bool => $item->line_type?->isStorefront() === true);
+
+        $reason = "Order {$order->order_code} confirmed";
+
+        if ($storefront) {
+            return $this->inventoryService->reserveStorefrontOrder($actor, $order, $store, $reason);
+        }
+
+        return $this->inventoryService->reserveForOrder($actor, $order, $store, $reason);
+    }
+
+    /**
+     * @param  array<string, mixed>  $snapshot
+     */
+    private function markAttemptSuperseded(
+        RazorpayPayment $attempt,
+        string $razorpayPaymentId,
+        int $capturedPaise,
+        array $snapshot,
+        string $verifiedVia,
+    ): void {
+        DB::transaction(function () use ($attempt, $razorpayPaymentId, $capturedPaise, $snapshot, $verifiedVia): void {
+            $locked = RazorpayPayment::query()->whereKey($attempt->id)->lockForUpdate()->first();
+            if ($locked === null || $locked->is_winning_capture) {
+                return;
+            }
+
+            $locked->update([
+                'razorpay_payment_id' => $razorpayPaymentId !== '' ? $razorpayPaymentId : $locked->razorpay_payment_id,
+                'status' => RazorpayPaymentStatus::Captured,
+                'is_winning_capture' => false,
+                'refund_status' => 'pending_reconciliation',
+                'refunded_amount_paise' => $capturedPaise,
+                'captured_at' => $locked->captured_at ?? now(),
+                'signature_verified_at' => $verifiedVia === 'signature' ? now() : $locked->signature_verified_at,
+                'webhook_verified_at' => $verifiedVia === 'webhook' ? now() : $locked->webhook_verified_at,
+                'failure_message' => 'Superseded capture queued for refund.',
+                'gateway_response_snapshot' => $snapshot,
+            ]);
+
+            if ($this->gateway instanceof RazorpayPaymentGateway && $razorpayPaymentId !== '') {
+                try {
+                    $this->gateway->refundCapturedPayment($razorpayPaymentId, $capturedPaise);
+                    $locked->update([
+                        'status' => RazorpayPaymentStatus::OrphanRefunded,
+                        'refund_status' => 'refund_requested',
+                        'refunded_at' => now(),
+                    ]);
+                } catch (\Throwable) {
+                    $locked->update([
+                        'refund_status' => 'pending_reconciliation',
+                    ]);
+                }
+            }
+        }, 5);
+    }
+
+    /**
+     * @param  array<string, mixed>  $snapshot
+     */
+    private function markAttemptAmountMismatch(
+        RazorpayPayment $attempt,
+        Order $order,
+        User $actor,
+        string $razorpayPaymentId,
+        int $capturedPaise,
+        array $snapshot,
+        string $verifiedVia,
+    ): void {
+        $attempt->update([
+            'razorpay_payment_id' => $razorpayPaymentId,
+            'status' => RazorpayPaymentStatus::Captured,
+            'is_winning_capture' => false,
+            'refund_status' => 'pending_reconciliation',
+            'captured_at' => now(),
+            'signature_verified_at' => $verifiedVia === 'signature' ? now() : $attempt->signature_verified_at,
+            'webhook_verified_at' => $verifiedVia === 'webhook' ? now() : $attempt->webhook_verified_at,
+            'failure_message' => "Captured {$capturedPaise} paise; expected {$order->payable_amount_paise} paise.",
+            'gateway_response_snapshot' => $snapshot,
+        ]);
+
+        if ($attempt->order_payment_id !== null) {
+            OrderPayment::query()->whereKey($attempt->order_payment_id)->update([
+                'status' => OrderPaymentRecordStatus::ReconciliationRequired,
+                'captured_amount_paise' => $capturedPaise,
+                'gateway_payment_id' => $razorpayPaymentId,
+                'reconciliation_notes' => "Captured {$capturedPaise} paise; expected {$order->payable_amount_paise} paise.",
+            ]);
+        }
+
+        $previous = $order->payment_status->value;
+        $order->update([
+            'payment_status' => OrderPaymentStatus::ReconciliationRequired,
+            'updated_by' => $actor->id,
+        ]);
+        $this->lifecycle->recordTransition($order, 'payment', $previous, OrderPaymentStatus::ReconciliationRequired->value, $actor, 'Payment amount mismatch');
     }
 
     public function reconcilePaymentMismatch(

@@ -4,13 +4,16 @@ namespace App\Services;
 
 use App\Enums\InventoryMovementType;
 use App\Enums\InventoryReservationStatus;
+use App\Enums\OrderItemLineType;
 use App\Models\InventoryMovement;
 use App\Models\InventoryReservation;
 use App\Models\InventoryReservationEvent;
 use App\Models\LocalStore;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\OrderReturn;
 use App\Models\Product;
+use App\Models\ProductPackage;
 use App\Models\StoreInventory;
 use App\Models\User;
 use App\Support\QuantityScale;
@@ -602,6 +605,208 @@ class InventoryService
             'success' => $succeeded,
             'shortages' => $shortages,
         ];
+    }
+
+    /**
+     * Reserve merged milli-unit demand for storefront package, basket, and gift lines.
+     * Does not interpret order item quantity as product UOM. Legacy admin orders stay on reserveForOrder.
+     *
+     * @return array{success: bool, shortages: array<int, array<string, mixed>>}
+     */
+    public function reserveStorefrontOrder(User $actor, Order $order, LocalStore $store, string $reason = 'Order confirmed'): array
+    {
+        $items = $order->items()->orderBy('id')->get();
+        $shortages = [];
+
+        $succeeded = DB::transaction(function () use ($actor, $order, $store, $items, $reason, &$shortages): bool {
+            $existingActive = InventoryReservation::query()
+                ->where('reference_type', Order::class)
+                ->where('reference_id', $order->id)
+                ->where('status', InventoryReservationStatus::Active)
+                ->lockForUpdate()
+                ->count();
+
+            if ($existingActive > 0) {
+                return true;
+            }
+
+            $demand = $this->storefrontDemandMilliByProduct($items);
+            if ($demand === []) {
+                return true;
+            }
+
+            ksort($demand);
+
+            $lockedInventories = [];
+
+            foreach ($demand as $productId => $needMilli) {
+                $product = Product::query()->whereKey($productId)->first();
+                if ($product === null) {
+                    $shortages[] = [
+                        'product_id' => $productId,
+                        'product_name' => 'Product '.$productId,
+                        'requested_milli' => $needMilli,
+                        'available_milli' => 0,
+                    ];
+
+                    continue;
+                }
+
+                $inv = $this->lockOrCreateInventory($actor, $store, $product);
+                $onHandMilli = QuantityScale::fromDb($inv->quantity_on_hand);
+                $reservedMilli = QuantityScale::fromDb($inv->reserved_quantity);
+                $availableMilli = $onHandMilli - $reservedMilli;
+                $lockedInventories[$productId] = [$inv, $product, $needMilli];
+
+                if (! $inv->is_active || $availableMilli < $needMilli) {
+                    $shortages[] = [
+                        'product_id' => $product->id,
+                        'product_name' => $product->name,
+                        'requested_milli' => $needMilli,
+                        'available_milli' => max(0, $availableMilli),
+                    ];
+                }
+            }
+
+            if ($shortages !== []) {
+                return false;
+            }
+
+            foreach ($lockedInventories as $productId => [$inv, $product, $needMilli]) {
+                $newReservedMilli = QuantityScale::fromDb($inv->reserved_quantity) + $needMilli;
+                $qtyStr = QuantityScale::toDbString($needMilli);
+
+                $inv->update([
+                    'reserved_quantity' => QuantityScale::toDbString($newReservedMilli),
+                    'updated_by' => $actor->id,
+                ]);
+
+                $reservation = InventoryReservation::query()->create([
+                    'store_inventory_id' => $inv->id,
+                    'local_store_id' => $store->id,
+                    'product_id' => $productId,
+                    'quantity' => $qtyStr,
+                    'status' => InventoryReservationStatus::Active,
+                    'reference_type' => Order::class,
+                    'reference_id' => $order->id,
+                    'reason' => $reason,
+                    'reserved_by' => $actor->id,
+                ]);
+
+                InventoryReservationEvent::query()->create([
+                    'order_id' => $order->id,
+                    'inventory_reservation_id' => $reservation->id,
+                    'local_store_id' => $store->id,
+                    'product_id' => $productId,
+                    'event_type' => 'reserved',
+                    'quantity' => $qtyStr,
+                    'reason' => $reason,
+                    'actor_user_id' => $actor->id,
+                ]);
+            }
+
+            return true;
+        }, 5);
+
+        if (! $succeeded) {
+            foreach ($shortages as $shortage) {
+                InventoryReservationEvent::query()->create([
+                    'order_id' => $order->id,
+                    'inventory_reservation_id' => null,
+                    'local_store_id' => $store->id,
+                    'product_id' => $shortage['product_id'],
+                    'event_type' => 'reservation_failed',
+                    'quantity' => QuantityScale::toDbString($shortage['requested_milli']),
+                    'reason' => 'Insufficient available stock (available: '.QuantityScale::toDbString($shortage['available_milli']).').',
+                    'actor_user_id' => $actor->id,
+                ]);
+            }
+        }
+
+        return [
+            'success' => $succeeded,
+            'shortages' => $shortages,
+        ];
+    }
+
+    /**
+     * @param  iterable<int, OrderItem>  $items
+     * @return array<int, int>
+     */
+    private function storefrontDemandMilliByProduct(iterable $items): array
+    {
+        $demand = [];
+
+        foreach ($items as $item) {
+            $lineType = $item->line_type;
+
+            if ($lineType === OrderItemLineType::WeeklyBasket) {
+                $baskets = $this->commercialCount($item->quantity);
+                $components = is_array($item->components_snapshot) ? $item->components_snapshot : [];
+
+                foreach ($components as $component) {
+                    if (! is_array($component)) {
+                        continue;
+                    }
+
+                    $productId = (int) ($component['product_id'] ?? 0);
+                    $packageMilli = (int) ($component['package_quantity_milli'] ?? 0);
+                    if ($packageMilli < 1 && ! empty($component['product_package_id'])) {
+                        $package = ProductPackage::query()->find((int) $component['product_package_id']);
+                        $packageMilli = $package !== null ? QuantityScale::fromDb($package->quantity) : 0;
+                    }
+
+                    $packs = (int) ($component['quantity'] ?? 0);
+                    $this->addStorefrontDemand($demand, $productId, $packageMilli * $packs * $baskets);
+                }
+
+                continue;
+            }
+
+            if ($lineType !== OrderItemLineType::ProductPackage && $lineType !== OrderItemLineType::FreeGift) {
+                continue;
+            }
+
+            $productId = (int) ($item->product_id ?? 0);
+            $packageMilli = (int) ($item->package_quantity_milli_snapshot ?? 0);
+            if ($packageMilli < 1 && $item->product_package_id !== null) {
+                $package = $item->relationLoaded('package') ? $item->package : ProductPackage::query()->find($item->product_package_id);
+                $packageMilli = $package !== null ? QuantityScale::fromDb($package->quantity) : 0;
+            }
+
+            $this->addStorefrontDemand($demand, $productId, $packageMilli * $this->commercialCount($item->quantity));
+        }
+
+        return $demand;
+    }
+
+    /**
+     * Storefront order item quantity is a whole commercial count stored at scale 1000.
+     */
+    private function commercialCount(mixed $quantity): int
+    {
+        if ($quantity === null) {
+            return 0;
+        }
+
+        $milli = QuantityScale::fromDb((string) $quantity);
+        if ($milli <= 0) {
+            return 0;
+        }
+
+        return intdiv($milli, QuantityScale::SCALE);
+    }
+
+    /**
+     * @param  array<int, int>  $demand
+     */
+    private function addStorefrontDemand(array &$demand, int $productId, int $milli): void
+    {
+        if ($productId < 1 || $milli <= 0) {
+            return;
+        }
+
+        $demand[$productId] = ($demand[$productId] ?? 0) + $milli;
     }
 
     public function releaseOrderReservations(User $actor, Order $order, string $reason): int

@@ -269,6 +269,7 @@ class WeeklyBasketService
             $existing = CartWeeklyBasketLine::query()
                 ->where('cart_id', $cart->id)
                 ->where('weekly_basket_id', $basket->id)
+                ->whereNull('committed_order_id')
                 ->lockForUpdate()
                 ->first();
 
@@ -313,6 +314,12 @@ class WeeklyBasketService
                 return null;
             }
 
+            if ($line->committed_order_id !== null) {
+                throw ValidationException::withMessages([
+                    'basket' => 'This weekly basket line is already committed to an unpaid order and cannot be changed.',
+                ]);
+            }
+
             $basket = WeeklyBasket::query()
                 ->with(['items.product.storeInventories', 'items.package', 'items.product.category'])
                 ->whereKey($line->weekly_basket_id)
@@ -335,12 +342,28 @@ class WeeklyBasketService
 
     public function removeCartBasket(User $user, int $lineId): bool
     {
-        $cart = $this->carts->getOrCreateCart($user);
+        return DB::transaction(function () use ($user, $lineId): bool {
+            $cart = $this->carts->getOrCreateCart($user);
+            $line = CartWeeklyBasketLine::query()
+                ->where('cart_id', $cart->id)
+                ->whereKey($lineId)
+                ->lockForUpdate()
+                ->first();
 
-        return (bool) CartWeeklyBasketLine::query()
-            ->where('cart_id', $cart->id)
-            ->whereKey($lineId)
-            ->delete();
+            if ($line === null) {
+                return false;
+            }
+
+            if ($line->committed_order_id !== null) {
+                throw ValidationException::withMessages([
+                    'basket' => 'This weekly basket line is already committed to an unpaid order and cannot be removed.',
+                ]);
+            }
+
+            $line->delete();
+
+            return true;
+        });
     }
 
     /**
@@ -355,6 +378,7 @@ class WeeklyBasketService
 
         return CartWeeklyBasketLine::query()
             ->where('cart_id', $cart->id)
+            ->whereNull('committed_order_id')
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->get()

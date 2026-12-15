@@ -21,7 +21,7 @@ class CheckSystemMaintenance
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if ($request->routeIs('login', 'login.*', 'logout', 'password.*', 'maintenance') || $request->is('up')) {
+        if ($request->routeIs('login', 'login.*', 'logout', 'password.*', 'maintenance', 'webhooks.razorpay') || $request->is('up')) {
             return $next($request);
         }
 

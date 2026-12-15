@@ -152,15 +152,6 @@ class AdminNavigation
                         'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
                         'badge' => null,
                     ],
-                    [
-                        'label' => 'Delivery Instructions',
-                        'icon' => 'forum',
-                        'route' => 'admin.delivery-instructions.index',
-                        'active_patterns' => ['admin.delivery-instructions.*'],
-                        'permission' => 'delivery-instructions.manage',
-                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
-                        'badge' => null,
-                    ],
                 ],
             ],
             [

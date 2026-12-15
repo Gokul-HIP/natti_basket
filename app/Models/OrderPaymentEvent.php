@@ -15,13 +15,16 @@ class OrderPaymentEvent extends Model
      */
     protected $fillable = [
         'order_payment_id',
+        'razorpay_payment_id',
         'event_type',
         'from_status',
         'to_status',
         'gateway_event_id',
+        'processing_status',
         'raw_payload',
         'notes',
         'actor_user_id',
+        'processed_at',
     ];
 
     /**
@@ -31,14 +34,22 @@ class OrderPaymentEvent extends Model
     {
         return [
             'raw_payload' => 'array',
+            'processed_at' => 'datetime',
             'created_at' => 'datetime',
         ];
     }
 
     protected static function booted(): void
     {
-        static::updating(function (): void {
-            throw new LogicException('Order payment event records are immutable.');
+        static::updating(function (OrderPaymentEvent $event): void {
+            // Allow limited webhook processing-status updates; all other mutations stay immutable.
+            $allowed = ['processing_status', 'processed_at', 'notes'];
+            $dirty = array_keys($event->getDirty());
+            $forbidden = array_diff($dirty, $allowed);
+
+            if ($forbidden !== []) {
+                throw new LogicException('Order payment event records are immutable except processing fields.');
+            }
         });
 
         static::deleting(function (): void {
@@ -49,6 +60,11 @@ class OrderPaymentEvent extends Model
     public function payment(): BelongsTo
     {
         return $this->belongsTo(OrderPayment::class, 'order_payment_id');
+    }
+
+    public function razorpayPayment(): BelongsTo
+    {
+        return $this->belongsTo(RazorpayPayment::class, 'razorpay_payment_id');
     }
 
     public function actor(): BelongsTo

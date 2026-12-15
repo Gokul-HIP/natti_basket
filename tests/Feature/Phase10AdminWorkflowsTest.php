@@ -7,12 +7,10 @@ use App\Enums\AdminRole;
 use App\Enums\UnitOfMeasure;
 use App\Livewire\Admin\Coupons\Index as CouponsIndex;
 use App\Livewire\Admin\Deals\Index as DealsIndex;
-use App\Livewire\Admin\DeliveryInstructions\Index as DeliveryInstructionsIndex;
 use App\Livewire\Admin\LastMinuteAdditions\Index as LastMinuteAdditionsIndex;
 use App\Models\Category;
 use App\Models\Coupon;
 use App\Models\DealCampaign;
-use App\Models\DeliveryInstructionOption;
 use App\Models\LastMinuteAddition;
 use App\Models\Product;
 use App\Models\User;
@@ -349,7 +347,7 @@ class Phase10AdminWorkflowsTest extends TestCase
         $this->assertFalse($campaign->fresh()->is_active);
     }
 
-    public function test_lma_and_delivery_instruction_edit_reorder_deactivate(): void
+    public function test_lma_edit_reorder_deactivate(): void
     {
         $productA = $this->makeProduct(5000);
         $productB = $this->makeProduct(6000);
@@ -384,34 +382,6 @@ class Phase10AdminWorkflowsTest extends TestCase
         $this->assertFalse($lmaA->fresh()->is_active);
         $this->assertSame(1, $lmaB->fresh()->display_order);
         $this->assertSame(2, $lmaA->fresh()->display_order);
-
-        $optA = DeliveryInstructionOption::query()->create([
-            'label' => 'Door',
-            'code' => 'door',
-            'display_order' => 1,
-            'is_active' => true,
-            'allows_custom_text' => false,
-        ]);
-        $optB = DeliveryInstructionOption::query()->create([
-            'label' => 'Call',
-            'code' => 'call',
-            'display_order' => 2,
-            'is_active' => true,
-            'allows_custom_text' => true,
-        ]);
-
-        Livewire::actingAs($this->admin)
-            ->test(DeliveryInstructionsIndex::class)
-            ->call('startEdit', $optA->id)
-            ->set('label', 'Leave at door')
-            ->call('saveOption')
-            ->assertHasNoErrors()
-            ->call('toggleActive', $optB->id)
-            ->call('moveOrder', $optB->id, 'up');
-
-        $this->assertSame('Leave at door', $optA->fresh()->label);
-        $this->assertFalse($optB->fresh()->is_active);
-        $this->assertSame(1, $optB->fresh()->display_order);
     }
 
     private function makeProduct(int $sellingPricePaise): Product

@@ -189,6 +189,7 @@ class CartGiftService
         $rules = $this->activeRules();
         $claims = CartGiftClaim::query()
             ->where('cart_id', $cart->id)
+            ->whereNull('committed_order_id')
             ->with(['rule', 'product.primaryImage', 'package'])
             ->get()
             ->keyBy('cart_gift_rule_id');
@@ -280,6 +281,7 @@ class CartGiftService
             $existing = CartGiftClaim::query()
                 ->where('cart_id', $cart->id)
                 ->where('cart_gift_rule_id', $rule->id)
+                ->whereNull('committed_order_id')
                 ->lockForUpdate()
                 ->first();
 
@@ -315,6 +317,7 @@ class CartGiftService
     {
         $claims = CartGiftClaim::query()
             ->where('cart_id', $cart->id)
+            ->whereNull('committed_order_id')
             ->get();
 
         foreach ($claims as $claim) {

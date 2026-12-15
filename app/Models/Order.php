@@ -53,6 +53,7 @@ class Order extends Model
         'delivery_instructions_snapshot',
         'admin_notes',
         'source_channel',
+        'placement_idempotency_key',
         'placed_at',
         'confirmed_at',
         'packed_at',
@@ -161,6 +162,16 @@ class Order extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(OrderPayment::class)->orderByDesc('id');
+    }
+
+    public function razorpayPayments(): HasMany
+    {
+        return $this->hasMany(RazorpayPayment::class)->orderByDesc('id');
+    }
+
+    public function invoice(): HasOne
+    {
+        return $this->hasOne(Invoice::class);
     }
 
     public function refunds(): HasMany

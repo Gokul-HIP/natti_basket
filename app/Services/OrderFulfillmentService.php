@@ -26,6 +26,7 @@ class OrderFulfillmentService
         private readonly OrderRefundService $refundService,
         private readonly AuditLogger $auditLogger,
         private readonly CouponRedemptionService $couponRedemptions,
+        private readonly StorefrontCartCommitmentService $cartCommitments,
     ) {}
 
     public function assignStore(User $actor, Order $order, ?LocalStore $store = null, string $reason = 'Store assigned'): Order
@@ -300,6 +301,7 @@ class OrderFulfillmentService
             $this->lifecycle->recordTransition($lockedOrder, 'order', $prevOrderStatus, OrderStatus::Cancelled->value, $actor, $cleanReason);
             $this->lifecycle->recordTransition($lockedOrder, 'delivery', $prevDeliveryStatus, OrderDeliveryStatus::Cancelled->value, $actor, $cleanReason);
             $this->lifecycle->syncReservationStatus($lockedOrder, $actor, "Order cancelled: {$cleanReason}");
+            $this->cartCommitments->releaseUnpaidCommitments($lockedOrder);
 
             $paidPayment = OrderPayment::query()
                 ->where('order_id', $lockedOrder->id)

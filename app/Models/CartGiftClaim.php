@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'product_package_id',
     'threshold_paise_snapshot',
     'status',
+    'committed_order_id',
 ])]
 class CartGiftClaim extends Model
 {
@@ -32,6 +33,7 @@ class CartGiftClaim extends Model
             'product_package_id' => 'integer',
             'threshold_paise_snapshot' => 'integer',
             'status' => CartGiftClaimStatus::class,
+            'committed_order_id' => 'integer',
         ];
     }
 
@@ -53,5 +55,15 @@ class CartGiftClaim extends Model
     public function package(): BelongsTo
     {
         return $this->belongsTo(ProductPackage::class, 'product_package_id');
+    }
+
+    public function committedOrder(): BelongsTo
+    {
+        return $this->belongsTo(Order::class, 'committed_order_id');
+    }
+
+    public function isCommitted(): bool
+    {
+        return $this->committed_order_id !== null;
     }
 }

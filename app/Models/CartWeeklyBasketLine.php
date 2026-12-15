@@ -23,6 +23,7 @@ class CartWeeklyBasketLine extends Model
         'selling_price_paise_snapshot',
         'mrp_paise_snapshot',
         'components_snapshot',
+        'committed_order_id',
     ];
 
     /**
@@ -37,6 +38,7 @@ class CartWeeklyBasketLine extends Model
             'selling_price_paise_snapshot' => 'integer',
             'mrp_paise_snapshot' => 'integer',
             'components_snapshot' => 'array',
+            'committed_order_id' => 'integer',
         ];
     }
 
@@ -48,5 +50,15 @@ class CartWeeklyBasketLine extends Model
     public function basket(): BelongsTo
     {
         return $this->belongsTo(WeeklyBasket::class, 'weekly_basket_id');
+    }
+
+    public function committedOrder(): BelongsTo
+    {
+        return $this->belongsTo(Order::class, 'committed_order_id');
+    }
+
+    public function isCommitted(): bool
+    {
+        return $this->committed_order_id !== null;
     }
 }

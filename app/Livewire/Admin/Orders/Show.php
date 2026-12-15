@@ -376,6 +376,7 @@ class Show extends Component
             'reservationEvents.product',
             'orderReturn.items.orderItem',
             'orderReturn.operations.actor',
+            'invoice',
         ]);
 
         $stores = LocalStore::query()->where('is_active', true)->orderBy('name')->get();

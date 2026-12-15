@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderDeliveryStatus;
+use App\Enums\OrderItemLineType;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
@@ -33,7 +34,6 @@ class OrderService
         private readonly AuditLogger $auditLogger,
         private readonly CartPricingService $cartPricing,
         private readonly CouponRedemptionService $couponRedemptions,
-        private readonly DeliveryInstructionService $deliveryInstructions,
         private readonly OrderAdminDiscountAdjustmentService $adminAdjustments,
     ) {}
 
@@ -164,12 +164,8 @@ class OrderService
 
         $payableAmountPaise = $subtotalPaise - $promoDiscountPaise - $adminAdjustmentInputPaise + $deliveryChargePaise;
 
-        $deliveryBuilt = $this->deliveryInstructions->buildSnapshot(
-            $data['delivery_instruction_option_ids'] ?? [],
-            $data['delivery_instruction_custom_text'] ?? null,
-        );
-        $deliveryInstructionsText = $deliveryBuilt['courier_text'] ?? ($data['delivery_instructions'] ?? null);
-        $deliveryInstructionsSnapshot = $deliveryBuilt['snapshot'];
+        $deliveryInstructionsText = $this->normalizeDeliveryInstructions($data['delivery_instructions'] ?? null);
+        $deliveryInstructionsSnapshot = null;
         $winningCoupon = $priced['coupon'];
         $couponCalculation = $priced['coupon_calculation'];
         $promotionSnapshot = $priced['promotion_snapshot'];
@@ -368,6 +364,7 @@ class OrderService
                     $product = $item['product'];
                     OrderItem::query()->create([
                         'order_id' => $order->id,
+                        'line_type' => OrderItemLineType::LegacyProduct,
                         'product_id' => $product->id,
                         'product_name_snapshot' => $product->name,
                         'sku_code_snapshot' => $product->sku,
@@ -462,5 +459,25 @@ class OrderService
         );
 
         return $order;
+    }
+
+    private function normalizeDeliveryInstructions(mixed $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+
+        $text = trim((string) $raw);
+        if ($text === '') {
+            return null;
+        }
+
+        if (mb_strlen($text) > 500) {
+            throw ValidationException::withMessages([
+                'delivery_instructions' => 'Delivery instructions may not exceed 500 characters.',
+            ]);
+        }
+
+        return $text;
     }
 }

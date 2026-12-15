@@ -32,6 +32,7 @@ class OrderDeliveryService
         private readonly DeliveryFailureRefundPolicyService $refundPolicyService,
         private readonly OrderRefundService $refundService,
         private readonly AuditLogger $auditLogger,
+        private readonly InvoiceService $invoices,
     ) {}
 
     public function assignPartner(
@@ -268,6 +269,8 @@ class OrderDeliveryService
                 'notes' => $notes,
                 'actor_user_id' => $actor->id,
             ]);
+
+            $this->invoices->issueForDeliveredOrder($lockedOrder);
 
             return $lockedOrder->fresh();
         }, 5);

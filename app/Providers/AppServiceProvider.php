@@ -31,9 +31,11 @@ use App\Policies\RolePolicy;
 use App\Policies\ServiceAreaPolicy;
 use App\Policies\StaffPolicy;
 use App\Policies\StoreInventoryPolicy;
+use App\Services\RazorpayPaymentGateway;
 use App\Services\SandboxPaymentGateway;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use RuntimeException;
 use Spatie\Permission\Models\Role;
 
 class AppServiceProvider extends ServiceProvider
@@ -43,7 +45,23 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->bind(PaymentGatewayInterface::class, SandboxPaymentGateway::class);
+        $this->app->bind(PaymentGatewayInterface::class, function ($app): PaymentGatewayInterface {
+            $driver = (string) config('payment.gateway', 'sandbox');
+
+            if ($app->environment('production')) {
+                if ($driver !== 'razorpay') {
+                    throw new RuntimeException('Production payments require the Razorpay gateway.');
+                }
+
+                return $app->make(RazorpayPaymentGateway::class);
+            }
+
+            if ($driver === 'razorpay') {
+                return $app->make(RazorpayPaymentGateway::class);
+            }
+
+            return $app->make(SandboxPaymentGateway::class);
+        });
     }
 
     /**
@@ -51,6 +69,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if ($this->app->environment('production')) {
+            $this->app->make(PaymentGatewayInterface::class);
+        }
+
         Gate::policy(User::class, StaffPolicy::class);
         Gate::policy(Role::class, RolePolicy::class);
         Gate::policy(CustomerProfile::class, CustomerPolicy::class);

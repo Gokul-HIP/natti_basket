@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Admin\CatalogueMediaController;
 use App\Http\Controllers\Admin\PartnerMediaController;
+use App\Http\Controllers\InvoiceDownloadController;
+use App\Http\Controllers\RazorpayWebhookController;
 use App\Http\Controllers\Storefront\CartController as StorefrontCartController;
 use App\Http\Controllers\Storefront\CatalogueMediaController as StorefrontCatalogueMediaController;
 use App\Http\Controllers\Storefront\WishlistController as StorefrontWishlistController;
@@ -21,7 +23,6 @@ use App\Livewire\Admin\Customers\Show as CustomerShow;
 use App\Livewire\Admin\Dashboard;
 use App\Livewire\Admin\Deals\Index as DealsIndex;
 use App\Livewire\Admin\Deliveries\Index as DeliveriesIndex;
-use App\Livewire\Admin\DeliveryInstructions\Index as DeliveryInstructionsIndex;
 use App\Livewire\Admin\DeliveryPartners\Form as DeliveryPartnerForm;
 use App\Livewire\Admin\DeliveryPartners\Index as DeliveryPartnersIndex;
 use App\Livewire\Admin\DeliveryPartners\Show as DeliveryPartnerShow;
@@ -104,6 +105,7 @@ Route::get('/storefront/catalogue-media/{path}', StorefrontCatalogueMediaControl
 Route::livewire('/cart', StorefrontCart::class)->name('storefront.cart');
 Route::livewire('/checkout', StorefrontCheckout::class)->name('storefront.checkout');
 Route::livewire('/order-confirmation', StorefrontOrderConfirmation::class)->name('storefront.order-confirmation');
+Route::post('/webhooks/razorpay', RazorpayWebhookController::class)->name('webhooks.razorpay');
 Route::livewire('/wishlist', StorefrontWishlist::class)->name('storefront.wishlist');
 Route::livewire('/address', StorefrontAddress::class)->name('storefront.address');
 Route::middleware(['auth', EnsureAccountIsActive::class])->group(function (): void {
@@ -126,6 +128,9 @@ Route::middleware(['auth', EnsureAccountIsActive::class])->group(function (): vo
         ->name('storefront.cart.merge');
 });
 Route::livewire('/orders', StorefrontOrders::class)->name('storefront.orders');
+Route::get('/orders/{orderCode}/invoice', [InvoiceDownloadController::class, 'forCustomer'])
+    ->middleware(['auth', EnsureAccountIsActive::class])
+    ->name('storefront.orders.invoice');
 Route::livewire('/orders/{orderCode}', StorefrontOrders::class)->name('storefront.orders.show');
 Route::livewire('/wallet', StorefrontWallet::class)->name('storefront.wallet');
 Route::livewire('/referral', StorefrontReferral::class)->name('storefront.referral');
@@ -221,10 +226,6 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
         Route::livewire('/weekly-baskets', WeeklyBasketsIndex::class)
             ->middleware('permission:weekly-baskets.manage')
             ->name('weekly-baskets.index');
-
-        Route::livewire('/delivery-instructions', DeliveryInstructionsIndex::class)
-            ->middleware('permission:delivery-instructions.manage')
-            ->name('delivery-instructions.index');
 
         Route::middleware('permission:products.view')->group(function (): void {
             Route::livewire('/products', ProductsIndex::class)->name('products.index');
@@ -338,6 +339,7 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
                 Route::livewire('/refund-policies', DeliveryRefundPolicies::class)
                     ->middleware('permission:orders.manage-refund-policy')
                     ->name('refund-policies');
+                Route::get('/{order}/invoice', [InvoiceDownloadController::class, 'forAdmin'])->name('invoice');
                 Route::livewire('/{order}', OrdersShow::class)->name('show');
             });
 

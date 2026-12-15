@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\OrderItemLineType;
 use App\Support\QuantityScale;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -18,12 +19,20 @@ class OrderItem extends Model
      */
     protected $fillable = [
         'order_id',
+        'line_type',
         'product_id',
+        'product_package_id',
+        'weekly_basket_id',
+        'cart_gift_rule_id',
         'product_name_snapshot',
+        'package_label_snapshot',
+        'package_quantity_milli_snapshot',
         'sku_code_snapshot',
         'unit_quantity_snapshot',
         'unit_of_measure_snapshot',
         'unit_price_paise',
+        'mrp_paise_snapshot',
+        'selling_price_paise_snapshot',
         'regular_unit_price_paise',
         'deal_unit_price_paise',
         'deal_campaign_product_id',
@@ -36,6 +45,10 @@ class OrderItem extends Model
         'refunded_qty_milli',
         'quantity',
         'line_subtotal_paise',
+        'components_snapshot',
+        'source_cart_item_id',
+        'source_cart_weekly_basket_line_id',
+        'source_cart_gift_claim_id',
     ];
 
     /**
@@ -44,8 +57,12 @@ class OrderItem extends Model
     protected function casts(): array
     {
         return [
+            'line_type' => OrderItemLineType::class,
+            'package_quantity_milli_snapshot' => 'integer',
             'unit_quantity_snapshot' => 'integer',
             'unit_price_paise' => 'integer',
+            'mrp_paise_snapshot' => 'integer',
+            'selling_price_paise_snapshot' => 'integer',
             'regular_unit_price_paise' => 'integer',
             'deal_unit_price_paise' => 'integer',
             'deal_discount_paise' => 'integer',
@@ -57,6 +74,10 @@ class OrderItem extends Model
             'refunded_qty_milli' => 'integer',
             'quantity' => 'decimal:3',
             'line_subtotal_paise' => 'integer',
+            'components_snapshot' => 'array',
+            'source_cart_item_id' => 'integer',
+            'source_cart_weekly_basket_line_id' => 'integer',
+            'source_cart_gift_claim_id' => 'integer',
             'created_at' => 'datetime',
         ];
     }
@@ -69,6 +90,21 @@ class OrderItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function package(): BelongsTo
+    {
+        return $this->belongsTo(ProductPackage::class, 'product_package_id');
+    }
+
+    public function weeklyBasket(): BelongsTo
+    {
+        return $this->belongsTo(WeeklyBasket::class, 'weekly_basket_id');
+    }
+
+    public function cartGiftRule(): BelongsTo
+    {
+        return $this->belongsTo(CartGiftRule::class, 'cart_gift_rule_id');
     }
 
     public function dealCampaignProduct(): BelongsTo

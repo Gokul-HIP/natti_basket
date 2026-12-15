@@ -1,7 +1,12 @@
+@php
+    $deliverySlotLabel = filled($order->delivery_slot)
+        ? (\App\Enums\DeliverySlot::tryFrom((string) $order->delivery_slot)?->label() ?? $order->delivery_slot)
+        : 'Slot not set';
+@endphp
 <div class="space-y-6">
     <x-admin.page-header
         title="Order {{ $order->order_code }}"
-        subtitle="{{ $order->customerProfile?->user?->name ?? 'Customer' }} • {{ $order->serviceArea?->area?->city?->name }} / {{ $order->serviceArea?->area?->name }} • Scheduled: {{ $order->scheduled_delivery_date?->format('d M Y') ?? 'Unscheduled' }}"
+        subtitle="{{ $order->customerProfile?->user?->name ?? 'Customer' }} • {{ $order->serviceArea?->area?->city?->name }} / {{ $order->serviceArea?->area?->name }} • Scheduled: {{ $order->scheduled_delivery_date?->format('d M Y') ?? 'Unscheduled' }} • {{ $deliverySlotLabel }}"
     >
         <x-slot:actions>
             <x-admin.button href="{{ route('admin.orders.index') }}" variant="secondary" size="sm">Back to Orders</x-admin.button>
@@ -56,6 +61,13 @@
                         <div class="text-xs text-[var(--nb-text-secondary)]">{{ $order->customerProfile?->user?->mobile_number ?? ($addr['phone'] ?? 'No mobile') }}</div>
                     </div>
                     <div>
+                        <div class="text-xs font-medium text-[var(--nb-text-secondary)]">Delivery date and slot</div>
+                        <div class="mt-1 font-medium text-[var(--nb-text-primary)]" data-testid="admin-delivery-schedule">
+                            {{ $order->scheduled_delivery_date?->format('d M Y') ?? 'Unscheduled' }}
+                            • {{ $deliverySlotLabel }}
+                        </div>
+                    </div>
+                    <div>
                         <div class="text-xs font-medium text-[var(--nb-text-secondary)]">Delivery Destination</div>
                         <div class="mt-1 font-medium text-[var(--nb-text-primary)]">{{ $addr['recipient_name'] ?? 'Recipient' }} ({{ $addr['phone'] ?? 'N/A' }})</div>
                         <div class="text-xs text-[var(--nb-text-secondary)]">
@@ -64,6 +76,11 @@
                         </div>
                     </div>
                 </div>
+                @if ($order->invoice)
+                    <div class="mt-4 text-sm">
+                        <a href="{{ route('admin.orders.invoice', $order) }}" class="font-semibold text-[var(--nb-text-primary)]">Download invoice {{ $order->invoice->invoice_number }}</a>
+                    </div>
+                @endif
                 @if ($order->delivery_instructions || $order->admin_notes)
                     <div class="mt-4 grid grid-cols-1 gap-3 border-t border-[var(--nb-border)] pt-3 text-xs sm:grid-cols-2">
                         @if ($order->delivery_instructions)

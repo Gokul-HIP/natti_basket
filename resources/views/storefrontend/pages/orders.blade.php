@@ -336,6 +336,9 @@
                         @if (filled($detail->delivery_instructions))
                             <p class="muted">Instructions: {{ $detail->delivery_instructions }}</p>
                         @endif
+                        @if ($detail->invoice)
+                            <p><a href="{{ route('storefront.orders.invoice', $detail->order_code) }}">Download invoice {{ $detail->invoice->invoice_number }}</a></p>
+                        @endif
                     </section>
 
                     <div class="dialog__footer">

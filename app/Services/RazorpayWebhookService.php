@@ -1,0 +1,172 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Order;
+use App\Models\OrderPaymentEvent;
+use App\Models\RazorpayPayment;
+use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+
+class RazorpayWebhookService
+{
+    public function __construct(
+        private readonly RazorpayPaymentGateway $gateway,
+        private readonly OrderPaymentService $payments,
+    ) {}
+
+    /**
+     * @return array{status: string, http_status: int}
+     */
+    public function handle(string $rawBody, string $signature, string $eventId): array
+    {
+        if (! $this->gateway->verifyWebhookSignature($rawBody, $signature)) {
+            return ['status' => 'invalid_signature', 'http_status' => 400];
+        }
+
+        $eventId = trim($eventId);
+        if ($eventId === '') {
+            return ['status' => 'missing_event_id', 'http_status' => 400];
+        }
+
+        $payload = json_decode($rawBody, true);
+        if (! is_array($payload)) {
+            return ['status' => 'invalid_payload', 'http_status' => 400];
+        }
+
+        try {
+            return DB::transaction(function () use ($payload, $eventId): array {
+                $existing = OrderPaymentEvent::query()
+                    ->where('gateway_event_id', $eventId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($existing !== null && $existing->processing_status === 'processed') {
+                    return ['status' => 'duplicate', 'http_status' => 200];
+                }
+
+                $eventName = (string) ($payload['event'] ?? '');
+                $entity = $payload['payload']['payment']['entity'] ?? null;
+                if (! is_array($entity)) {
+                    return ['status' => 'ignored', 'http_status' => 200];
+                }
+
+                $razorpayOrderId = (string) ($entity['order_id'] ?? '');
+                $attempt = $razorpayOrderId === ''
+                    ? null
+                    : RazorpayPayment::query()->where('razorpay_order_id', $razorpayOrderId)->lockForUpdate()->first();
+
+                if ($attempt === null || $attempt->order_payment_id === null) {
+                    return ['status' => 'unknown_attempt', 'http_status' => 422];
+                }
+
+                $snapshot = $this->sanitize($entity);
+                if ($existing === null) {
+                    $existing = OrderPaymentEvent::query()->create([
+                        'order_payment_id' => $attempt->order_payment_id,
+                        'razorpay_payment_id' => $attempt->id,
+                        'event_type' => substr($eventName !== '' ? $eventName : 'webhook', 0, 40),
+                        'from_status' => $attempt->status->value,
+                        'to_status' => $attempt->status->value,
+                        'gateway_event_id' => $eventId,
+                        'processing_status' => 'received',
+                        'raw_payload' => [
+                            'event' => $eventName,
+                            'payment' => $snapshot,
+                        ],
+                        'notes' => 'Razorpay webhook received.',
+                    ]);
+                }
+
+                $outcome = $this->applyEvent($attempt, $eventName, $entity);
+                $existing->update([
+                    'processing_status' => 'processed',
+                    'processed_at' => now(),
+                    'notes' => substr('Razorpay webhook '.$outcome, 0, 255),
+                ]);
+
+                return ['status' => $outcome, 'http_status' => 200];
+            }, 5);
+        } catch (UniqueConstraintViolationException) {
+            return ['status' => 'duplicate', 'http_status' => 200];
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $entity
+     */
+    private function applyEvent(RazorpayPayment $attempt, string $eventName, array $entity): string
+    {
+        $paymentId = (string) ($entity['id'] ?? '');
+        $amount = (int) ($entity['amount'] ?? 0);
+        $currency = strtoupper((string) ($entity['currency'] ?? ''));
+        $status = (string) ($entity['status'] ?? '');
+        $snapshot = $this->sanitize($entity);
+
+        $order = Order::query()->whereKey($attempt->order_id)->firstOrFail();
+        $actor = $this->actorFor($order);
+        if ($actor === null) {
+            return 'missing_actor';
+        }
+
+        $captured = $eventName === 'payment.captured'
+            || $eventName === 'order.paid'
+            || $status === 'captured';
+        $failed = $eventName === 'payment.failed' || $status === 'failed';
+
+        if ($captured && $paymentId !== '') {
+            return $this->payments->acceptVerifiedCapture(
+                $actor,
+                $attempt,
+                $paymentId,
+                $amount,
+                $currency,
+                $snapshot,
+                'webhook',
+            );
+        }
+
+        if ($failed) {
+            return $this->payments->recordFailedRazorpayAttempt($attempt, $paymentId, $snapshot);
+        }
+
+        return 'ignored';
+    }
+
+    private function actorFor(Order $order): ?User
+    {
+        $order->loadMissing('customerProfile.user', 'createdByUser');
+
+        return $order->customerProfile?->user ?? $order->createdByUser;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function sanitize(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $clean = [];
+        foreach ($value as $key => $item) {
+            if (is_string($key) && preg_match('/secret|password|token/i', $key) === 1) {
+                continue;
+            }
+
+            if (is_array($item)) {
+                $clean[$key] = $this->sanitize($item);
+
+                continue;
+            }
+
+            if (is_scalar($item) || $item === null) {
+                $clean[$key] = $item;
+            }
+        }
+
+        return $clean;
+    }
+}

@@ -8,6 +8,7 @@ use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 class Phase10PromotionsPermissionsTest extends TestCase
@@ -29,7 +30,7 @@ class Phase10PromotionsPermissionsTest extends TestCase
         $this->actingAs($admin)->get(route('admin.coupons.index'))->assertOk();
         $this->actingAs($admin)->get(route('admin.deals.index'))->assertOk();
         $this->actingAs($admin)->get(route('admin.last-minute-additions.index'))->assertOk();
-        $this->actingAs($admin)->get(route('admin.delivery-instructions.index'))->assertOk();
+        $this->assertFalse(Route::has('admin.delivery-instructions.index'));
 
         $orderManager = User::factory()->create(['account_status' => AccountStatus::Active]);
         $orderManager->assignRole(AdminRole::OrderManager->value);

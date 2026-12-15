@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'product_id',
     'product_package_id',
     'quantity',
+    'committed_order_id',
 ])]
 class CartItem extends Model
 {
@@ -27,6 +28,7 @@ class CartItem extends Model
             'product_id' => 'integer',
             'product_package_id' => 'integer',
             'quantity' => 'integer',
+            'committed_order_id' => 'integer',
         ];
     }
 
@@ -43,5 +45,15 @@ class CartItem extends Model
     public function package(): BelongsTo
     {
         return $this->belongsTo(ProductPackage::class, 'product_package_id');
+    }
+
+    public function committedOrder(): BelongsTo
+    {
+        return $this->belongsTo(Order::class, 'committed_order_id');
+    }
+
+    public function isCommitted(): bool
+    {
+        return $this->committed_order_id !== null;
     }
 }

@@ -50,10 +50,12 @@ class CartService
 
         $productQty = (int) CartItem::query()
             ->where('cart_id', $cart->id)
+            ->whereNull('committed_order_id')
             ->sum('quantity');
 
         $basketQty = (int) CartWeeklyBasketLine::query()
             ->where('cart_id', $cart->id)
+            ->whereNull('committed_order_id')
             ->sum('quantity');
 
         return $productQty + $basketQty;
@@ -68,6 +70,7 @@ class CartService
 
         return (int) CartItem::query()
             ->where('cart_id', $cart->id)
+            ->whereNull('committed_order_id')
             ->distinct('product_id')
             ->count('product_id');
     }
@@ -204,6 +207,7 @@ class CartService
                 ->where('cart_id', $cart->id)
                 ->where('product_id', $product->id)
                 ->where('product_package_id', $package->id)
+                ->whereNull('committed_order_id')
                 ->lockForUpdate()
                 ->first();
 
@@ -628,18 +632,31 @@ class CartService
             return null;
         }
 
-        return CartItem::query()
+        $item = CartItem::query()
             ->where('cart_id', $cart->id)
             ->whereKey($cartItemId)
             ->with(['product.category', 'product.primaryImage', 'product.storeInventories', 'package'])
             ->lockForUpdate()
             ->first();
+
+        if ($item === null) {
+            return null;
+        }
+
+        if ($item->committed_order_id !== null) {
+            throw ValidationException::withMessages([
+                'cart_item' => 'This cart line is already committed to an unpaid order and cannot be changed.',
+            ]);
+        }
+
+        return $item;
     }
 
     private function loadItemsQuery(int $cartId)
     {
         return CartItem::query()
             ->where('cart_id', $cartId)
+            ->whereNull('committed_order_id')
             ->with([
                 'product' => static function ($query): void {
                     $query->with([
