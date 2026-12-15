@@ -13,6 +13,20 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+function serverDefaultAddress() {
+  const node = document.querySelector("[data-delivery-address-livewire]");
+  if (!node) {
+    return undefined;
+  }
+  if (node.dataset.hasDefault !== "1") {
+    return null;
+  }
+  return {
+    area: node.dataset.area || "",
+    pin: node.dataset.pin || "",
+  };
+}
+
 function deliverInner(address) {
   if (!address) {
     return {
@@ -159,6 +173,15 @@ export function mountWishlistIndicator() {
   }
 }
 
+function resolveDeliverAddress() {
+  const server = serverDefaultAddress();
+  // `undefined` means no Livewire indicator (guest); fall back to legacy localStorage for guests only.
+  if (server !== undefined) {
+    return server;
+  }
+  return getDefaultAddress();
+}
+
 function paintCounts() {
   const wishLink = document.querySelector('[data-count-link="wishlist"]');
   // Livewire owns authenticated wishlist badges; do not overwrite them from JS cache.
@@ -166,7 +189,7 @@ function paintCounts() {
     setCount(wishLink, wishlistCount());
   }
   setCount(document.querySelector('[data-count-link="cart"]'), cartCount());
-  paintDeliver(getDefaultAddress());
+  paintDeliver(resolveDeliverAddress());
 }
 
 function setActiveCategory(name) {
@@ -230,7 +253,7 @@ function bindScrollSpy() {
 export function mountChrome({ home = false } = {}) {
   const header = document.getElementById("site-header");
   const footer = document.getElementById("site-footer");
-  const address = getDefaultAddress();
+  const address = resolveDeliverAddress();
   if (header) {
     header.classList.add("site-header");
     if (home) header.classList.add("site-header--home");
@@ -254,5 +277,23 @@ export function mountChrome({ home = false } = {}) {
       mountWishlistIndicator();
       paintCounts();
     });
+    const bindDeliveryPaint = () => {
+      if (window.__naatiDeliveryPaintBound || !window.Livewire?.on) {
+        return;
+      }
+      window.__naatiDeliveryPaintBound = true;
+      window.Livewire.on("delivery-address-updated", (...args) => {
+        const payload = args.length === 1 ? args[0] : Object.assign({}, ...args.filter((arg) => arg && typeof arg === "object"));
+        const detail = Array.isArray(payload) ? payload[0] || {} : payload || {};
+        if (Object.prototype.hasOwnProperty.call(detail, "hasDefault") || Object.prototype.hasOwnProperty.call(detail, "has_default")) {
+          const hasDefault = Boolean(detail.hasDefault ?? detail.has_default);
+          paintDeliver(hasDefault ? { area: detail.area || "", pin: detail.pin || "" } : null);
+          return;
+        }
+        setTimeout(() => paintCounts(), 0);
+      });
+    };
+    document.addEventListener("livewire:init", bindDeliveryPaint);
+    bindDeliveryPaint();
   }
 }
