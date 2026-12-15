@@ -812,14 +812,37 @@
   padding: 1.25rem;
   box-shadow: var(--shadow-sm);
 }
-.page-cart .cart-line > img {
+.page-cart .cart-line__hit {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  border-radius: var(--radius-md);
+}
+.page-cart .cart-line__hit:hover .cart-line__name,
+.page-cart .cart-line__hit:focus-visible .cart-line__name {
+  color: var(--primary);
+}
+.page-cart .cart-line__hit:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--primary) 55%, transparent);
+  outline-offset: 3px;
+}
+.page-cart .cart-line__hit img {
   width: 6rem;
   height: 6rem;
   flex-shrink: 0;
   border-radius: var(--radius-xl);
   object-fit: cover;
 }
-.page-cart .cart-line__copy { min-width: 0; }
+.page-cart .cart-line__copy { min-width: 0; display: grid; gap: 0.125rem; }
 .page-cart .cart-line--unavailable {
   border-color: color-mix(in oklch, #b45309 35%, var(--border));
   background: color-mix(in oklch, #fffbeb 80%, var(--card));
@@ -869,8 +892,126 @@
 }
 @media (min-width: 640px) {
   .page-cart .cart-line { display: flex; }
+  .page-cart .cart-line__hit { display: flex; flex: 1 1 auto; min-width: 0; }
   .page-cart .cart-line__copy { flex: 1 1 auto; }
   .page-cart .cart-line__controls { flex: 0 0 auto; grid-column: auto; margin-left: auto; }
+}
+
+/* Cart product details dialog (existing basket lines) */
+.page-cart .cart-product-dialog {
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  z-index: 60;
+}
+.page-cart .cart-product-dialog__panel {
+  display: grid;
+  gap: 1.25rem;
+  width: min(44rem, calc(100% - 1.5rem));
+  max-height: min(90vh, 52rem);
+  overflow: auto;
+  margin: 0;
+}
+@media (min-width: 720px) {
+  .page-cart .cart-product-dialog__panel {
+    grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+.page-cart .cart-product-dialog__media {
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  background: var(--secondary);
+  aspect-ratio: 1;
+}
+.page-cart .cart-product-dialog__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.page-cart .cart-product-dialog__body {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.page-cart .cart-product-dialog__highlights {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.page-cart .cart-product-dialog__highlights li {
+  display: grid;
+  gap: 0.125rem;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+.page-cart .cart-product-dialog__highlights b {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.page-cart .cart-product-dialog__price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.75rem;
+}
+.page-cart .cart-product-dialog__price b {
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+.page-cart .cart-product-dialog__price s {
+  color: var(--muted-foreground);
+  font-size: 0.95rem;
+}
+.page-cart .cart-product-dialog__save {
+  color: var(--primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.page-cart .cart-product-dialog__pack-label {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.page-cart .cart-product-dialog__packs {
+  display: grid;
+  gap: 0.625rem;
+}
+@media (min-width: 520px) {
+  .page-cart .cart-product-dialog__packs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.page-cart .cart-pack {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in oklch, var(--background) 70%, var(--card));
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.page-cart .cart-pack.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 45%, transparent);
+  background: color-mix(in oklch, var(--primary) 8%, var(--card));
+}
+.page-cart .cart-pack.is-disabled,
+.page-cart .cart-pack:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.page-cart .cart-pack__label { font-weight: 600; font-size: 0.875rem; }
+.page-cart .cart-pack__price { font-size: 0.9375rem; }
+.page-cart .cart-pack__stock {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
 }
 
 .page-cart .inline-stepper {

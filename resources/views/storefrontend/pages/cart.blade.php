@@ -67,30 +67,38 @@
                                     data-testid="cart-line-{{ $line['id'] }}"
                                     data-availability="{{ $line['availability_value'] }}"
                                 >
-                                    @if ($line['image_url'])
-                                        <img src="{{ $line['image_url'] }}" alt="{{ $line['name'] }}" width="96" height="96" loading="lazy">
-                                    @else
-                                        <img src="/storefront/assets/images/hero-basket.jpg" alt="" width="96" height="96" loading="lazy">
-                                    @endif
-                                    <div class="cart-line__copy">
-                                        <span class="mini-tag">{{ $line['category'] ?? 'Farm Fresh' }}</span>
-                                        <h3 class="cart-line__name">{{ $line['name'] }}</h3>
-                                        <p class="cart-line__pack">
-                                            {{ $line['package_label'] }}
-                                            @if ($line['unit_price_paise'] !== null)
-                                                • ₹{{ number_format(((int) $line['unit_price_paise']) / 100, 0) }}
-                                                / {{ $line['package_label'] }}
-                                            @endif
-                                        </p>
-                                        @if (! empty($line['availability_message']))
-                                            <p class="cart-line__status" data-testid="cart-line-status-{{ $line['id'] }}">
-                                                @unless ($line['is_purchasable'] && $line['availability_value'] === 'available')
-                                                    <span class="status-pill">{{ $line['availability_label'] }}</span>
-                                                @endunless
-                                                {{ $line['availability_message'] }}
-                                            </p>
+                                    <button
+                                        type="button"
+                                        class="cart-line__hit"
+                                        wire:click="openLineDetail({{ $line['id'] }})"
+                                        data-testid="cart-line-open-{{ $line['id'] }}"
+                                        aria-label="View details for {{ $line['name'] }}"
+                                    >
+                                        @if ($line['image_url'])
+                                            <img src="{{ $line['image_url'] }}" alt="" width="96" height="96" loading="lazy">
+                                        @else
+                                            <img src="/storefront/assets/images/hero-basket.jpg" alt="" width="96" height="96" loading="lazy">
                                         @endif
-                                    </div>
+                                        <span class="cart-line__copy">
+                                            <span class="mini-tag">{{ $line['category'] ?? 'Farm Fresh' }}</span>
+                                            <span class="cart-line__name">{{ $line['name'] }}</span>
+                                            <span class="cart-line__pack">
+                                                {{ $line['package_label'] }}
+                                                @if ($line['unit_price_paise'] !== null)
+                                                    • ₹{{ number_format(((int) $line['unit_price_paise']) / 100, 0) }}
+                                                    / {{ $line['package_label'] }}
+                                                @endif
+                                            </span>
+                                            @if (! empty($line['availability_message']))
+                                                <span class="cart-line__status" data-testid="cart-line-status-{{ $line['id'] }}">
+                                                    @unless ($line['is_purchasable'] && $line['availability_value'] === 'available')
+                                                        <span class="status-pill">{{ $line['availability_label'] }}</span>
+                                                    @endunless
+                                                    {{ $line['availability_message'] }}
+                                                </span>
+                                            @endif
+                                        </span>
+                                    </button>
                                     <div class="cart-line__controls">
                                         <div class="inline-stepper">
                                             <button
@@ -339,6 +347,106 @@
                 @endif
             </div>
         </main>
+
+        @if ($lineDetail)
+            @php
+                $selectedPack = collect($lineDetail['packs'] ?? [])->firstWhere('id', $lineDetailPackageId)
+                    ?? collect($lineDetail['packs'] ?? [])->first();
+                $savings = null;
+                if ($selectedPack && ! empty($selectedPack['mrp']) && (int) $selectedPack['mrp'] > (int) $selectedPack['price']) {
+                    $savings = (int) $selectedPack['mrp'] - (int) $selectedPack['price'];
+                }
+            @endphp
+            <div class="dialog cart-product-dialog" data-testid="cart-product-dialog" wire:key="cart-product-dialog-{{ $lineDetail['productId'] }}">
+                <button type="button" class="dialog__overlay" wire:click="closeLineDetail" aria-label="Close product details"></button>
+                <div
+                    class="dialog__panel dialog__panel--wide cart-product-dialog__panel"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="cart-product-dialog-title"
+                >
+                    <button type="button" class="dialog__close" wire:click="closeLineDetail" aria-label="Close" data-testid="cart-product-dialog-close">
+                        <x-storefront.icon name="x" class="icon-4" />
+                    </button>
+
+                    <div class="cart-product-dialog__media">
+                        <img src="{{ $lineDetail['img'] }}" alt="{{ $lineDetail['name'] }}">
+                    </div>
+
+                    <div class="cart-product-dialog__body">
+                        <p class="eyebrow eyebrow--primary">{{ $lineDetail['categoryName'] ?? 'Farm Fresh' }}</p>
+                        <h2 class="dialog__title" id="cart-product-dialog-title" data-testid="cart-product-dialog-name">{{ $lineDetail['name'] }}</h2>
+                        @if (! empty($lineDetail['description']))
+                            <p class="dialog__desc" data-testid="cart-product-dialog-description">{{ $lineDetail['description'] }}</p>
+                        @endif
+
+                        @if (! empty($lineDetail['highlights']))
+                            <ul class="cart-product-dialog__highlights" data-testid="cart-product-dialog-highlights">
+                                @foreach ($lineDetail['highlights'] as $highlight)
+                                    <li>
+                                        <b>{{ $highlight['title'] }}</b>
+                                        @if (! empty($highlight['body']))
+                                            <span>{{ $highlight['body'] }}</span>
+                                        @endif
+                                    </li>
+                                @endforeach
+                            </ul>
+                        @endif
+
+                        <div class="cart-product-dialog__price" data-testid="cart-product-dialog-price">
+                            <b>₹{{ $selectedPack['price'] ?? $lineDetail['price'] }}</b>
+                            @if (! empty($selectedPack['mrp']))
+                                <s>₹{{ $selectedPack['mrp'] }}</s>
+                            @endif
+                            @if ($savings)
+                                <span class="cart-product-dialog__save">Save ₹{{ $savings }}</span>
+                            @endif
+                        </div>
+
+                        <p class="cart-product-dialog__pack-label">Choose package</p>
+                        <div class="cart-product-dialog__packs" role="listbox" aria-label="Available packages" data-testid="cart-product-dialog-packs">
+                            @foreach ($lineDetail['packs'] as $pack)
+                                @php
+                                    $packId = (int) $pack['id'];
+                                    $inStock = (bool) ($pack['inStock'] ?? false);
+                                    $isSelected = (int) ($lineDetailPackageId ?? 0) === $packId;
+                                @endphp
+                                <button
+                                    type="button"
+                                    role="option"
+                                    class="cart-pack{{ $isSelected ? ' is-selected' : '' }}{{ $inStock ? '' : ' is-disabled' }}"
+                                    wire:click="selectLinePackage({{ $packId }})"
+                                    @disabled(! $inStock)
+                                    aria-selected="{{ $isSelected ? 'true' : 'false' }}"
+                                    data-testid="cart-pack-{{ $packId }}"
+                                >
+                                    <span class="cart-pack__label">{{ $pack['label'] }}</span>
+                                    <span class="cart-pack__price">₹{{ $pack['price'] }}</span>
+                                    @if (! $inStock)
+                                        <span class="cart-pack__stock">Out of stock</span>
+                                    @elseif (($pack['maxUnits'] ?? 0) > 0)
+                                        <span class="cart-pack__stock">Up to {{ $pack['maxUnits'] }} available</span>
+                                    @endif
+                                </button>
+                            @endforeach
+                        </div>
+
+                        <div class="dialog__footer">
+                            <button
+                                type="button"
+                                class="btn btn-primary"
+                                wire:click="addLinePackage"
+                                @disabled(! ($selectedPack['inStock'] ?? false))
+                                data-testid="cart-product-dialog-add"
+                            >
+                                Add to Cart
+                                <x-storefront.icon name="plus" class="icon-3" />
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
     @else
         <main id="main" wire:ignore data-testid="cart-main" data-cart-mode="guest"></main>
     @endif

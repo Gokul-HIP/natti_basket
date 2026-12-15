@@ -19,9 +19,110 @@ class Cart extends Component
 
     public string $flashTone = 'info';
 
+    public ?int $lineDetailProductId = null;
+
+    public ?int $lineDetailPackageId = null;
+
+    public ?int $lineDetailSourceItemId = null;
+
     public function increase(int $itemId, CartService $carts): void
     {
         $this->adjustQuantity($itemId, 1, $carts);
+    }
+
+    public function openLineDetail(int $itemId, CartService $carts, StorefrontCatalogueService $catalogue): void
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            return;
+        }
+
+        $line = collect($carts->presentLinesForUser($user))->firstWhere('id', $itemId);
+        if ($line === null || ! is_numeric($line['product_id'] ?? null)) {
+            $this->flash('That basket item is no longer available.', 'error');
+
+            return;
+        }
+
+        $detail = $this->buildLineDetailPayload((int) $line['product_id'], $catalogue, $carts);
+        if ($detail === null) {
+            $this->flash('That product is no longer available.', 'error');
+
+            return;
+        }
+
+        $preferredPackageId = is_numeric($line['product_package_id'] ?? null)
+            ? (int) $line['product_package_id']
+            : null;
+        $selected = collect($detail['packs'])
+            ->first(static fn (array $pack): bool => (int) $pack['id'] === $preferredPackageId && ($pack['inStock'] ?? false))
+            ?? collect($detail['packs'])->firstWhere('inStock', true)
+            ?? ($detail['packs'][0] ?? null);
+
+        $this->lineDetailSourceItemId = $itemId;
+        $this->lineDetailProductId = (int) $detail['productId'];
+        $this->lineDetailPackageId = is_numeric($selected['id'] ?? null) ? (int) $selected['id'] : null;
+    }
+
+    public function closeLineDetail(): void
+    {
+        $this->lineDetailProductId = null;
+        $this->lineDetailPackageId = null;
+        $this->lineDetailSourceItemId = null;
+    }
+
+    public function selectLinePackage(int $packageId, StorefrontCatalogueService $catalogue, CartService $carts): void
+    {
+        if ($this->lineDetailProductId === null) {
+            return;
+        }
+
+        $detail = $this->buildLineDetailPayload($this->lineDetailProductId, $catalogue, $carts);
+        $pack = collect($detail['packs'] ?? [])->firstWhere('id', $packageId);
+        if ($detail === null || $pack === null || ! ($pack['inStock'] ?? false)) {
+            return;
+        }
+
+        $this->lineDetailPackageId = $packageId;
+    }
+
+    public function addLinePackage(CartService $carts, StorefrontCatalogueService $catalogue): void
+    {
+        $user = Auth::user();
+        if ($user === null || $this->lineDetailProductId === null || $this->lineDetailPackageId === null) {
+            return;
+        }
+
+        $detail = $this->buildLineDetailPayload($this->lineDetailProductId, $catalogue, $carts);
+        $pack = collect($detail['packs'] ?? [])->firstWhere('id', $this->lineDetailPackageId);
+        if ($detail === null || $pack === null) {
+            $this->flash('That package is currently unavailable.', 'error');
+
+            return;
+        }
+
+        if ((int) ($pack['productId'] ?? $detail['productId']) !== $this->lineDetailProductId) {
+            $this->flash('That package does not belong to this product.', 'error');
+
+            return;
+        }
+
+        if (! ($pack['inStock'] ?? false)) {
+            $this->flash('That package is currently unavailable.', 'error');
+
+            return;
+        }
+
+        try {
+            $carts->add($user, $this->lineDetailProductId, $this->lineDetailPackageId, 1);
+            $summary = $carts->summarizeForUser($user);
+            $this->dispatchCartUpdated($summary);
+            $this->closeLineDetail();
+            $this->flash('Added to your basket.', 'success');
+        } catch (ValidationException $exception) {
+            $message = collect($exception->errors())->flatten()->first() ?: 'Unable to add product.';
+            $this->flash((string) $message, 'error');
+        }
     }
 
     public function decrease(int $itemId, CartService $carts): void
@@ -156,10 +257,26 @@ class Cart extends Component
             || ($giftPanel['has_ineligible_claims'] ?? false)
         );
 
+        $lineDetail = null;
+        if ($this->lineDetailProductId !== null) {
+            $lineDetail = $this->buildLineDetailPayload($this->lineDetailProductId, $catalogue, $carts);
+            if ($lineDetail === null) {
+                $this->lineDetailProductId = null;
+                $this->lineDetailPackageId = null;
+                $this->lineDetailSourceItemId = null;
+            } elseif ($this->lineDetailPackageId === null) {
+                $fallback = collect($lineDetail['packs'])->firstWhere('inStock', true)
+                    ?? ($lineDetail['packs'][0] ?? null);
+                $this->lineDetailPackageId = is_numeric($fallback['id'] ?? null) ? (int) $fallback['id'] : null;
+            }
+        }
+
         return view('storefrontend.pages.cart', [
             'authenticatedCart' => $authenticated,
             'cartSummary' => $summary,
             'lastMinuteProducts' => $lastMinute,
+            'lineDetail' => $lineDetail,
+            'lineDetailPackageId' => $this->lineDetailPackageId,
             'giftPanel' => $giftPanel,
             'checkoutBlocked' => $checkoutBlocked,
             'minOrderPaise' => $settings->minimumOrderValuePaise(),
@@ -238,5 +355,59 @@ class Cart extends Component
     {
         $this->flashMessage = $message;
         $this->flashTone = $tone;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function buildLineDetailPayload(
+        int $productId,
+        StorefrontCatalogueService $catalogue,
+        CartService $carts,
+    ): ?array {
+        $product = Product::query()
+            ->publishable()
+            ->with([
+                'category',
+                'primaryImage',
+                'images',
+                'packages',
+                'storeInventories',
+                'activeHighlights',
+            ])
+            ->whereKey($productId)
+            ->first();
+
+        if ($product === null || $product->packages->isEmpty()) {
+            return null;
+        }
+
+        $payload = $catalogue->toDetailPayload($product);
+        $packs = [];
+        foreach ($payload['packs'] as $pack) {
+            if (! is_numeric($pack['id'] ?? null)) {
+                continue;
+            }
+
+            $package = $product->packages->firstWhere('id', (int) $pack['id']);
+            if ($package === null || (int) $package->product_id !== $product->id) {
+                continue;
+            }
+
+            $maxUnits = $carts->maxPurchasableUnitsFor($product, $package);
+            $pack['productId'] = $product->id;
+            $pack['maxUnits'] = $maxUnits;
+            $pack['inStock'] = $maxUnits >= 1;
+            $packs[] = $pack;
+        }
+
+        if ($packs === []) {
+            return null;
+        }
+
+        $payload['packs'] = $packs;
+        $payload['productId'] = $product->id;
+
+        return $payload;
     }
 }
