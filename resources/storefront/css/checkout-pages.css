@@ -349,6 +349,50 @@
 .page-checkout .min-note svg { flex-shrink: 0; fill: #b45309; stroke: #fffced; }
 .page-checkout .min-note a { font-weight: 600; text-decoration: underline; }
 .page-checkout .review-hint { margin-top: 0.75rem; font-size: 0.75rem; color: var(--muted-foreground); }
+.page-checkout .coupon-box { display: grid; gap: 0.75rem; margin-bottom: 0.25rem; }
+.page-checkout .coupon-offers { display: grid; gap: 0.5rem; }
+.page-checkout .coupon-offer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--card, #fff);
+  padding: 0.75rem 0.875rem;
+}
+.page-checkout .coupon-offer.is-applied {
+  border-color: #cfe5d8;
+  background: #f3faf6;
+}
+.page-checkout .coupon-offer b,
+.page-checkout .coupon-offer span { display: block; font-size: 0.75rem; line-height: 1.125rem; }
+.page-checkout .coupon-offer span { color: var(--muted-foreground); margin-top: 0.125rem; }
+.page-checkout .coupon-offer .btn { min-height: 2.25rem; flex-shrink: 0; }
+.page-checkout .coupon-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.page-checkout .coupon-row input {
+  flex: 1 1 10rem;
+  min-height: 2.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  text-transform: uppercase;
+}
+.page-checkout .coupon-row .btn { min-height: 2.5rem; }
+.page-checkout .coupon-applied {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border: 1px solid #cfe5d8;
+  border-radius: 0.625rem;
+  background: #f3faf6;
+  padding: 0.75rem 0.875rem;
+}
+.page-checkout .coupon-applied b,
+.page-checkout .coupon-applied span { display: block; font-size: 0.75rem; line-height: 1.125rem; }
+.page-checkout .coupon-applied span { color: var(--muted-foreground); margin-top: 0.125rem; }
 .page-checkout .submit-error { margin-top: 0.75rem; border-radius: 0.5rem; background: #fdecec; padding: 0.5rem 0.75rem; font-size: 0.75rem; color: var(--danger); }
 .page-checkout .place-btn {
   display: flex;

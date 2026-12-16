@@ -19,7 +19,20 @@ class CouponAdminService
 
     public const SETTING_KEY_RESERVED_AUTOMATIC_PREFIXES = 'coupon.automatic_code_reserved_prefixes';
 
+    /**
+     * Master switch for storefront coupon UX (manual entry + automatic offers).
+     * Key retained for backward-compatible storage; meaning evolved from "manual entry only".
+     */
+    public const SETTING_KEY_ALLOW_MANUAL_ENTRY = 'coupon.allow_manual_entry';
+
+    public const SETTING_KEY_STOREFRONT_COUPONS_ENABLED = self::SETTING_KEY_ALLOW_MANUAL_ENTRY;
+
     public const DEFAULT_AUTOMATIC_CODE_PREFIX = 'NB-FRESH-';
+
+    public const DEFAULT_STOREFRONT_COUPONS_ENABLED = true;
+
+    /** @deprecated Use DEFAULT_STOREFRONT_COUPONS_ENABLED */
+    public const DEFAULT_ALLOW_MANUAL_ENTRY = self::DEFAULT_STOREFRONT_COUPONS_ENABLED;
 
     /**
      * Historically used automatic prefixes that stay reserved forever.
@@ -50,6 +63,64 @@ class CouponAdminService
         }
 
         return $this->normalizePrefix($raw) ?? self::DEFAULT_AUTOMATIC_CODE_PREFIX;
+    }
+
+    /**
+     * Whether the storefront Coupon section (manual + automatic offers) is enabled.
+     */
+    public function storefrontCouponsEnabled(): bool
+    {
+        $raw = SystemSetting::query()
+            ->where('key', self::SETTING_KEY_STOREFRONT_COUPONS_ENABLED)
+            ->value('value');
+
+        if ($raw === null) {
+            return self::DEFAULT_STOREFRONT_COUPONS_ENABLED;
+        }
+
+        return filter_var($raw, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
+     * @deprecated Use storefrontCouponsEnabled()
+     */
+    public function allowManualCouponEntry(): bool
+    {
+        return $this->storefrontCouponsEnabled();
+    }
+
+    public function updateStorefrontCouponsEnabled(User $actor, bool $enabled): bool
+    {
+        if (! $actor->can('coupons.manage')) {
+            abort(403);
+        }
+
+        $previous = $this->storefrontCouponsEnabled();
+
+        DB::transaction(function () use ($actor, $enabled): void {
+            $row = SystemSetting::query()->firstOrNew(['key' => self::SETTING_KEY_STOREFRONT_COUPONS_ENABLED]);
+            $row->value = $enabled ? '1' : '0';
+            $row->updated_by = $actor->id;
+            $row->save();
+        }, 5);
+
+        $this->auditLogger->log(
+            action: 'coupons.storefront_enabled_setting_updated',
+            subject: null,
+            targetLabel: self::SETTING_KEY_STOREFRONT_COUPONS_ENABLED,
+            previousState: ['storefront_coupons_enabled' => $previous],
+            newState: ['storefront_coupons_enabled' => $enabled],
+        );
+
+        return $enabled;
+    }
+
+    /**
+     * @deprecated Use updateStorefrontCouponsEnabled()
+     */
+    public function updateAllowManualCouponEntry(User $actor, bool $enabled): bool
+    {
+        return $this->updateStorefrontCouponsEnabled($actor, $enabled);
     }
 
     /**
@@ -284,13 +355,21 @@ class CouponAdminService
         }
 
         $altBps = $data['alternative_discount_bps'] ?? null;
-        if ($altBps !== null) {
+        if ($altBps !== null && $altBps !== '') {
             $altBps = (int) $altBps;
             if ($altBps < 1 || $altBps > 10_000) {
                 throw ValidationException::withMessages([
-                    'alternative_discount_bps' => 'Alternative bps must be between 1 and 10000.',
+                    'alternative_discount_bps' => 'Alternate discount percentage must be between 0.01% and 100%.',
                 ]);
             }
+
+            if ($type === CouponDiscountType::Percentage && $discountRate !== null && $altBps > (int) $discountRate) {
+                throw ValidationException::withMessages([
+                    'alternative_discount_bps' => 'Alternate discount percentage cannot exceed the normal discount percentage.',
+                ]);
+            }
+        } else {
+            $altBps = null;
         }
 
         $startsAt = $data['starts_at'] ?? null;

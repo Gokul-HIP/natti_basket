@@ -34,6 +34,8 @@ class StorefrontCheckoutService
         private readonly CodeSequenceService $sequences,
         private readonly SystemSettingService $settings,
         private readonly AuditLogger $auditLogger,
+        private readonly StorefrontCartPromotionService $promotions,
+        private readonly CouponRedemptionService $couponRedemptions,
     ) {}
 
     /**
@@ -45,7 +47,8 @@ class StorefrontCheckoutService
      *     delivery_slot: string,
      *     delivery_instructions?: ?string,
      *     idempotency_key: string,
-     *     payment_method?: string
+     *     payment_method?: string,
+     *     coupon_code?: string|null
      * }  $data
      */
     public function placeStorefrontOrder(User $customerUser, array $data): Order
@@ -101,8 +104,13 @@ class StorefrontCheckoutService
             ]);
         }
 
-        $merchandisePaise = (int) $summary['purchasable_subtotal_paise'];
-        $this->settings->validateMinimumOrderSubtotal($merchandisePaise, 0, 'cart');
+        $enteredCouponCode = $this->promotions->normalizeEnteredCode(
+            isset($data['coupon_code']) ? (string) $data['coupon_code'] : null,
+        );
+        $priced = $this->promotions->priceForUser($customerUser, $enteredCouponCode);
+        $merchandisePaise = (int) $priced['merchandise_subtotal_paise'];
+        $promoDiscountPaise = (int) $priced['discount_paise'];
+        $this->settings->validateMinimumOrderSubtotal($merchandisePaise, $promoDiscountPaise, 'cart');
 
         $snapshot = [
             'label' => $address->label,
@@ -124,7 +132,7 @@ class StorefrontCheckoutService
                 $serviceArea,
                 $snapshot,
                 $deliveryChargePaise,
-                $merchandisePaise,
+                $enteredCouponCode,
                 $deliveryDate,
                 $slot,
                 $instructions,
@@ -137,7 +145,7 @@ class StorefrontCheckoutService
                     $serviceArea,
                     $snapshot,
                     $deliveryChargePaise,
-                    $merchandisePaise,
+                    $enteredCouponCode,
                     $deliveryDate,
                     $slot,
                     $instructions,
@@ -221,14 +229,24 @@ class StorefrontCheckoutService
                         $lineSubtotal += (int) $line->selling_price_paise_snapshot * (int) $line->quantity;
                     }
 
-                    if ($lineSubtotal !== $merchandisePaise) {
-                        // Recompute MOV against locked rows; reject if cart changed under us.
-                        $this->settings->validateMinimumOrderSubtotal($lineSubtotal, 0, 'cart');
-                    } else {
-                        $this->settings->validateMinimumOrderSubtotal($merchandisePaise, 0, 'cart');
+                    // Re-price against locked cart rows so browser-supplied discounts cannot win.
+                    $lockedPriced = $this->promotions->priceForUser($customerUser, $enteredCouponCode);
+                    if ((int) $lockedPriced['merchandise_subtotal_paise'] !== $lineSubtotal) {
+                        throw ValidationException::withMessages([
+                            'cart' => 'Your cart changed during checkout. Please review and try again.',
+                        ]);
                     }
 
-                    $payable = $lineSubtotal + $deliveryChargePaise;
+                    $lockedDiscount = (int) $lockedPriced['discount_paise'];
+                    $this->settings->validateMinimumOrderSubtotal($lineSubtotal, $lockedDiscount, 'cart');
+
+                    $winningCoupon = $lockedPriced['coupon'];
+                    $couponCalculation = $lockedPriced['coupon_calculation'];
+                    $mainCouponDiscount = (int) $lockedPriced['main_coupon_discount_paise'];
+                    $altCouponDiscount = (int) $lockedPriced['alternative_coupon_discount_paise'];
+                    $couponDiscount = (int) $lockedPriced['coupon_discount_paise'];
+                    $packageDiscounts = $lockedPriced['package_discounts'];
+                    $payable = $lineSubtotal - $lockedDiscount + $deliveryChargePaise;
                     $orderCode = $this->sequences->nextCode('order_code', 'NB-ORD-', 5);
 
                     $order = Order::query()->create([
@@ -242,11 +260,11 @@ class StorefrontCheckoutService
                         'reservation_status' => OrderReservationStatus::Unreserved,
                         'delivery_status' => OrderDeliveryStatus::Unassigned,
                         'subtotal_paise' => $lineSubtotal,
-                        'discount_paise' => 0,
+                        'discount_paise' => $lockedDiscount,
                         'deal_discount_paise' => 0,
-                        'main_coupon_discount_paise' => 0,
-                        'alternative_coupon_discount_paise' => 0,
-                        'coupon_discount_paise' => 0,
+                        'main_coupon_discount_paise' => $mainCouponDiscount,
+                        'alternative_coupon_discount_paise' => $altCouponDiscount,
+                        'coupon_discount_paise' => $couponDiscount,
                         'admin_adjustment_paise' => 0,
                         'delivery_charge_paise' => $deliveryChargePaise,
                         'payable_amount_paise' => $payable,
@@ -257,13 +275,17 @@ class StorefrontCheckoutService
                         'delivery_instructions_snapshot' => null,
                         'source_channel' => 'storefront',
                         'placement_idempotency_key' => $idempotencyKey,
+                        'applied_coupon_id' => $winningCoupon?->id,
+                        'applied_coupon_code_snapshot' => $winningCoupon?->code,
+                        'entered_coupon_code_snapshot' => $enteredCouponCode,
+                        'promotion_snapshot' => $lockedPriced['promotion_snapshot'],
                         'placed_at' => now(),
                         'created_by' => $customerUser->id,
                         'updated_by' => $customerUser->id,
                     ]);
 
                     foreach ($packageItems as $item) {
-                        $this->createPackageOrderItem($order, $item);
+                        $this->createPackageOrderItem($order, $item, $packageDiscounts[(int) $item->id] ?? null);
                     }
 
                     foreach ($basketLines as $line) {
@@ -272,6 +294,22 @@ class StorefrontCheckoutService
 
                     foreach ($giftClaims as $claim) {
                         $this->createGiftOrderItem($order, $claim);
+                    }
+
+                    if ($winningCoupon !== null && $couponCalculation !== null) {
+                        $this->couponRedemptions->reserve(
+                            $winningCoupon,
+                            $profile,
+                            'storefront-order-'.$order->id,
+                            [
+                                'eligible_subtotal_paise' => (int) $couponCalculation['eligible_subtotal_paise'],
+                                'non_eligible_subtotal_paise' => (int) $couponCalculation['non_eligible_subtotal_paise'],
+                                'main_discount_paise' => (int) $couponCalculation['main_discount_paise'],
+                                'alternative_discount_paise' => (int) $couponCalculation['alternative_discount_paise'],
+                                'total_discount_paise' => (int) $couponCalculation['total_discount_paise'],
+                            ],
+                            $order->id,
+                        );
                     }
 
                     $this->commitSourceRows($order, $packageItems->pluck('id')->all(), $basketLines->pluck('id')->all(), $giftClaims->pluck('id')->all());
@@ -283,6 +321,8 @@ class StorefrontCheckoutService
                         newState: [
                             'order_status' => $order->order_status->value,
                             'payable_amount_paise' => $order->payable_amount_paise,
+                            'coupon_discount_paise' => $order->coupon_discount_paise,
+                            'applied_coupon_code' => $order->applied_coupon_code_snapshot,
                             'package_lines' => $packageItems->count(),
                             'basket_lines' => $basketLines->count(),
                             'gift_lines' => $giftClaims->count(),
@@ -353,7 +393,10 @@ class StorefrontCheckoutService
         }
     }
 
-    private function createPackageOrderItem(Order $order, CartItem $item): void
+    /**
+     * @param  array{main_coupon_discount_paise: int, alternative_coupon_discount_paise: int}|null  $couponShare
+     */
+    private function createPackageOrderItem(Order $order, CartItem $item, ?array $couponShare = null): void
     {
         $product = $item->product;
         $package = $item->package;
@@ -365,6 +408,9 @@ class StorefrontCheckoutService
 
         $unitPrice = (int) $package->selling_price_paise;
         $qty = (int) $item->quantity;
+        $lineSubtotal = $unitPrice * $qty;
+        $mainCoupon = (int) ($couponShare['main_coupon_discount_paise'] ?? 0);
+        $altCoupon = (int) ($couponShare['alternative_coupon_discount_paise'] ?? 0);
         $packageMilli = QuantityScale::fromDb($package->quantity);
 
         OrderItem::query()->create([
@@ -383,12 +429,12 @@ class StorefrontCheckoutService
             'mrp_paise_snapshot' => $package->actual_price_paise !== null ? (int) $package->actual_price_paise : null,
             'regular_unit_price_paise' => $unitPrice,
             'deal_discount_paise' => 0,
-            'main_coupon_discount_paise' => 0,
-            'alternative_coupon_discount_paise' => 0,
+            'main_coupon_discount_paise' => $mainCoupon,
+            'alternative_coupon_discount_paise' => $altCoupon,
             'admin_adjustment_paise' => 0,
-            'net_line_paise' => $unitPrice * $qty,
+            'net_line_paise' => max(0, $lineSubtotal - $mainCoupon - $altCoupon),
             'quantity' => QuantityScale::toDbString($qty * QuantityScale::SCALE),
-            'line_subtotal_paise' => $unitPrice * $qty,
+            'line_subtotal_paise' => $lineSubtotal,
             'source_cart_item_id' => $item->id,
         ]);
     }

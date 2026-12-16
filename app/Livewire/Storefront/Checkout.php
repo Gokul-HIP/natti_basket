@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\CartGiftService;
 use App\Services\CartService;
 use App\Services\OrderPaymentService;
+use App\Services\StorefrontCartPromotionService;
 use App\Services\StorefrontCheckoutService;
 use App\Services\StorefrontPaymentService;
 use App\Support\ServiceabilityQuery;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Throwable;
 
@@ -36,6 +38,12 @@ class Checkout extends Component
     public string $paymentMethod = 'upi';
 
     public string $idempotencyKey = '';
+
+    public string $couponCodeInput = '';
+
+    public string $appliedCouponCode = '';
+
+    public string $couponMessage = '';
 
     public bool $awaitingGateway = false;
 
@@ -103,6 +111,111 @@ class Checkout extends Component
         $this->resetErrorBag('deliverySlot');
     }
 
+    public function applyCoupon(StorefrontCartPromotionService $promotions): void
+    {
+        $user = Auth::user();
+        if ($user === null || $user->customerProfile === null) {
+            $this->redirect(route('login', ['redirect' => route('storefront.checkout')]), navigate: false);
+
+            return;
+        }
+
+        $this->couponMessage = '';
+        $this->resetErrorBag('couponCodeInput');
+
+        try {
+            $promotions->assertStorefrontCouponsEnabled();
+        } catch (ValidationException $exception) {
+            $this->addError('couponCodeInput', $exception->errors()['coupon_code'][0] ?? 'Coupons are currently unavailable.');
+
+            return;
+        }
+
+        $nextCode = $promotions->normalizeEnteredCode($this->couponCodeInput);
+        if ($nextCode === null) {
+            $this->addError('couponCodeInput', 'Enter a coupon code to apply.');
+
+            return;
+        }
+
+        $this->selectCouponCode($user, $promotions, $nextCode, fromAutomaticOffer: false);
+    }
+
+    public function useAutomaticOffer(string $code, StorefrontCartPromotionService $promotions): void
+    {
+        $user = Auth::user();
+        if ($user === null || $user->customerProfile === null) {
+            $this->redirect(route('login', ['redirect' => route('storefront.checkout')]), navigate: false);
+
+            return;
+        }
+
+        $this->couponMessage = '';
+        $this->resetErrorBag('couponCodeInput');
+
+        try {
+            $promotions->assertStorefrontCouponsEnabled();
+        } catch (ValidationException $exception) {
+            $this->addError('couponCodeInput', $exception->errors()['coupon_code'][0] ?? 'Coupons are currently unavailable.');
+
+            return;
+        }
+
+        $nextCode = $promotions->normalizeEnteredCode($code);
+        if ($nextCode === null) {
+            $this->addError('couponCodeInput', 'This offer is not available.');
+
+            return;
+        }
+
+        // Idempotent: repeated Use of the same offer does not re-price into a new selection.
+        if ($this->appliedCouponCode === $nextCode) {
+            $this->couponMessage = 'Offer already applied.';
+
+            return;
+        }
+
+        $this->selectCouponCode($user, $promotions, $nextCode, fromAutomaticOffer: true);
+    }
+
+    public function removeCoupon(): void
+    {
+        $this->appliedCouponCode = '';
+        $this->couponCodeInput = '';
+        $this->couponMessage = 'Coupon removed.';
+        $this->resetErrorBag('couponCodeInput');
+    }
+
+    private function selectCouponCode(
+        User $user,
+        StorefrontCartPromotionService $promotions,
+        string $nextCode,
+        bool $fromAutomaticOffer,
+    ): void {
+        $priced = $promotions->priceForUser($user, $nextCode);
+        $winner = $priced['coupon'];
+
+        if ($winner === null || (int) $priced['coupon_discount_paise'] <= 0) {
+            $this->addError(
+                'couponCodeInput',
+                $fromAutomaticOffer
+                    ? 'This offer is not valid for the current cart.'
+                    : $promotions->rejectionMessageForUser($user, $nextCode),
+            );
+
+            return;
+        }
+
+        $this->appliedCouponCode = (string) $winner->code;
+        $this->couponCodeInput = $fromAutomaticOffer ? '' : (string) $winner->code;
+
+        if (! $priced['entered_coupon_applied'] && ! $fromAutomaticOffer) {
+            $this->couponMessage = 'A better automatic offer is applied instead of '.$nextCode.'.';
+        } else {
+            $this->couponMessage = (string) ($priced['application_message'] ?? ('Coupon '.$winner->code.' applied.'));
+        }
+    }
+
     public function placeOrder(
         StorefrontCheckoutService $checkout,
         OrderPaymentService $payments,
@@ -139,12 +252,18 @@ class Checkout extends Component
             return;
         }
 
+        $couponCodeForPlacement = app(StorefrontCartPromotionService::class)->storefrontCouponsEnabled()
+            && $this->appliedCouponCode !== ''
+            ? $this->appliedCouponCode
+            : null;
+
         $order = $checkout->placeStorefrontOrder($user, [
             'customer_address_id' => $this->customerAddressId,
             'scheduled_delivery_date' => $this->scheduledDeliveryDate,
             'delivery_slot' => $this->deliverySlot,
             'delivery_instructions' => $this->deliveryInstructions,
             'idempotency_key' => $this->idempotencyKey,
+            'coupon_code' => $couponCodeForPlacement,
         ]);
 
         $method = OrderPaymentMethod::from($this->paymentMethod);
@@ -240,7 +359,7 @@ class Checkout extends Component
         $this->js('window.naatiOpenRazorpayCheckout('.Js::from($payload).')');
     }
 
-    public function render(CartService $carts, CartGiftService $gifts): View
+    public function render(CartService $carts, CartGiftService $gifts, StorefrontCartPromotionService $promotions): View
     {
         $user = Auth::user();
         $summary = $user !== null ? $carts->summarizeForUser($user) : null;
@@ -265,8 +384,20 @@ class Checkout extends Component
             }
         }
 
-        $merchandisePaise = (int) ($summary['purchasable_subtotal_paise'] ?? 0);
-        $minimumPaise = (int) ($summary['minimum_order_value_paise'] ?? 0);
+        $storefrontCouponsEnabled = $promotions->storefrontCouponsEnabled();
+        $selectedCode = $storefrontCouponsEnabled && $this->appliedCouponCode !== ''
+            ? $this->appliedCouponCode
+            : null;
+
+        $promo = $user !== null
+            ? $promotions->priceForUser($user, $selectedCode)
+            : null;
+
+        $merchandisePaise = (int) ($promo['merchandise_subtotal_paise'] ?? $summary['purchasable_subtotal_paise'] ?? 0);
+        $couponDiscountPaise = $storefrontCouponsEnabled ? (int) ($promo['coupon_discount_paise'] ?? 0) : 0;
+        $merchandiseNetPaise = (int) ($promo['merchandise_net_paise'] ?? $merchandisePaise);
+        $minimumPaise = (int) ($promo['minimum_order_value_paise'] ?? $summary['minimum_order_value_paise'] ?? 0);
+        $belowMinimum = (bool) ($promo['below_minimum'] ?? ($merchandiseNetPaise < $minimumPaise));
         $giftPanel = $user !== null
             ? $gifts->presentForUser($user, $merchandisePaise)
             : ['claims' => [], 'has_ineligible_claims' => false];
@@ -283,6 +414,10 @@ class Checkout extends Component
 
         // Avoid the view key "slots" — Blade/Livewire layout rendering reserves $slots.
         $availableDeliverySlots = DeliverySlot::checkoutOptions();
+        $appliedCoupon = $couponDiscountPaise > 0 ? ($promo['coupon'] ?? null) : null;
+        $availableAutomaticOffers = $storefrontCouponsEnabled
+            ? ($promo['available_automatic_offers'] ?? [])
+            : [];
 
         return view('storefrontend.pages.checkout', [
             'summary' => $summary,
@@ -293,11 +428,22 @@ class Checkout extends Component
             'availableDeliverySlots' => $availableDeliverySlots,
             'paymentMethods' => OrderPaymentMethod::options(),
             'merchandisePaise' => $merchandisePaise,
+            'couponDiscountPaise' => $couponDiscountPaise,
+            'merchandiseNetPaise' => $merchandiseNetPaise,
             'deliveryPaise' => $deliveryPaise,
             'deliveryConfigured' => $deliveryConfigured,
-            'payablePaise' => $merchandisePaise + $deliveryPaise,
+            'payablePaise' => $merchandiseNetPaise + $deliveryPaise,
             'minimumPaise' => $minimumPaise,
-            'belowMinimum' => $merchandisePaise < $minimumPaise,
+            'belowMinimum' => $belowMinimum,
+            'remainingToMinimumPaise' => (int) ($promo['remaining_to_minimum_paise'] ?? max(0, $minimumPaise - $merchandiseNetPaise)),
+            'storefrontCouponsEnabled' => $storefrontCouponsEnabled,
+            'availableAutomaticOffers' => $availableAutomaticOffers,
+            'appliedCoupon' => $appliedCoupon,
+            'enteredCouponApplied' => (bool) ($promo['entered_coupon_applied'] ?? false),
+            'selectionExplanation' => $promo['selection_explanation'] ?? null,
+            'couponApplicationMessage' => $promo['application_message'] ?? null,
+            'appliedRateMode' => $promo['applied_rate_mode'] ?? null,
+            'appliedRateBps' => $promo['applied_rate_bps'] ?? null,
         ])->layout('storefrontend.layouts.app', [
             'title' => 'Checkout — '.brand()->name(),
             'description' => 'Complete your farm-fresh vegetable basket order with '.brand()->name().'.',

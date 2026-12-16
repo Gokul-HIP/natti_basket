@@ -157,4 +157,169 @@ class CartPricingService
             ],
         ];
     }
+
+    /**
+     * Select at most one coupon against caller-prepared merchandise lines.
+     *
+     * Used by storefront package carts where line money already reflects package selling prices.
+     *
+     * @param  list<array{product_id: int, category_id: int, regular_line_subtotal_paise: int, is_deal?: bool}>  $calcLines
+     * @return array{
+     *     coupon: ?Coupon,
+     *     coupon_calculation: ?array<string, mixed>,
+     *     main_coupon_discount_paise: int,
+     *     alternative_coupon_discount_paise: int,
+     *     coupon_discount_paise: int,
+     *     promotion_snapshot: array<string, mixed>,
+     *     selection_explanation: mixed
+     * }
+     */
+    /**
+     * @param  list<array{product_id: int, category_id?: int, regular_line_subtotal_paise: int, is_deal?: bool}>  $calcLines
+     * @return array{
+     *     coupon: ?Coupon,
+     *     coupon_calculation: ?array<string, mixed>,
+     *     main_coupon_discount_paise: int,
+     *     alternative_coupon_discount_paise: int,
+     *     coupon_discount_paise: int,
+     *     promotion_snapshot: array<string, mixed>,
+     *     selection_explanation: mixed,
+     *     candidates: list<array{coupon_id: int, benefit_paise: int, passes_coupon_mov: bool}>
+     * }
+     */
+    public function selectCouponForPreparedLines(
+        array $calcLines,
+        ?string $enteredCouponCode = null,
+        bool $includeAutomaticCandidates = true,
+    ): array {
+        $normalized = $this->normalizePreparedLines($calcLines);
+
+        $enteredPreferred = null;
+        if ($enteredCouponCode !== null && trim($enteredCouponCode) !== '') {
+            // Prefer the explicitly selected code (manual or automatic) for tie-breaks.
+            $enteredPreferred = Coupon::query()
+                ->with(['products', 'categories'])
+                ->where('code', strtoupper(trim($enteredCouponCode)))
+                ->first();
+        }
+
+        $automatic = $includeAutomaticCandidates
+            ? Coupon::query()
+                ->with(['products', 'categories'])
+                ->where('application_mode', CouponApplicationMode::Automatic->value)
+                ->where('is_active', true)
+                ->get()
+            : collect();
+
+        $selection = $this->promotionSelectionService->selectWinner($normalized, $enteredPreferred, $automatic);
+        $calculation = $selection['calculation'];
+        $mainDiscount = (int) ($calculation['main_discount_paise'] ?? 0);
+        $altDiscount = (int) ($calculation['alternative_discount_paise'] ?? 0);
+
+        return [
+            'coupon' => $selection['winner'],
+            'coupon_calculation' => $calculation,
+            'main_coupon_discount_paise' => $mainDiscount,
+            'alternative_coupon_discount_paise' => $altDiscount,
+            'coupon_discount_paise' => $mainDiscount + $altDiscount,
+            'promotion_snapshot' => [
+                'entered_coupon_code' => $enteredCouponCode,
+                'selection' => $selection['explanation'],
+                'candidates' => $selection['candidates'],
+                'channel' => 'storefront',
+                'include_automatic_candidates' => $includeAutomaticCandidates,
+                'applied_rate_mode' => $calculation['applied_rate_mode'] ?? null,
+                'applied_rate_bps' => $calculation['applied_rate_bps'] ?? null,
+                'normal_rate_bps' => $calculation['normal_rate_bps'] ?? null,
+                'alternate_rate_bps' => $calculation['alternate_rate_bps'] ?? null,
+                'is_mixed_cart' => (bool) ($calculation['is_mixed_cart'] ?? false),
+                'eligible_subtotal_paise' => (int) ($calculation['eligible_subtotal_paise'] ?? 0),
+                'alternate_base_paise' => (int) ($calculation['alternate_base_paise'] ?? 0),
+                'main_discount_paise' => $mainDiscount,
+                'alternative_discount_paise' => $altDiscount,
+                'coupon_discount_paise' => $mainDiscount + $altDiscount,
+            ],
+            'selection_explanation' => $selection['explanation'],
+            'candidates' => $selection['candidates'],
+        ];
+    }
+
+    /**
+     * Eligible automatic offers for storefront display (Phase 10 evaluation, no auto-apply).
+     *
+     * @param  list<array{product_id: int, category_id?: int, regular_line_subtotal_paise: int, is_deal?: bool}>  $calcLines
+     * @return list<array{coupon: Coupon, benefit_paise: int}>
+     */
+    public function eligibleAutomaticOffersForPreparedLines(array $calcLines): array
+    {
+        $normalized = $this->normalizePreparedLines($calcLines);
+        $automatic = Coupon::query()
+            ->with(['products', 'categories'])
+            ->where('application_mode', CouponApplicationMode::Automatic->value)
+            ->where('is_active', true)
+            ->orderBy('priority')
+            ->orderBy('id')
+            ->get();
+
+        $selection = $this->promotionSelectionService->selectWinner($normalized, null, $automatic);
+        $benefitById = [];
+        foreach ($selection['candidates'] as $candidate) {
+            if ((int) $candidate['benefit_paise'] > 0 && (bool) $candidate['passes_coupon_mov']) {
+                $benefitById[(int) $candidate['coupon_id']] = (int) $candidate['benefit_paise'];
+            }
+        }
+
+        $offers = [];
+        foreach ($automatic as $coupon) {
+            $benefit = $benefitById[(int) $coupon->id] ?? 0;
+            if ($benefit <= 0) {
+                continue;
+            }
+            $offers[] = [
+                'coupon' => $coupon,
+                'benefit_paise' => $benefit,
+            ];
+        }
+
+        usort($offers, static function (array $a, array $b): int {
+            $benefitCmp = $b['benefit_paise'] <=> $a['benefit_paise'];
+            if ($benefitCmp !== 0) {
+                return $benefitCmp;
+            }
+
+            $priorityCmp = (int) $a['coupon']->priority <=> (int) $b['coupon']->priority;
+            if ($priorityCmp !== 0) {
+                return $priorityCmp;
+            }
+
+            return (int) $a['coupon']->id <=> (int) $b['coupon']->id;
+        });
+
+        return $offers;
+    }
+
+    /**
+     * @param  list<array{product_id: int, category_id?: int, regular_line_subtotal_paise: int, is_deal?: bool}>  $calcLines
+     * @return list<array{product_id: int, category_id: int, regular_line_subtotal_paise: int, is_deal: bool}>
+     */
+    private function normalizePreparedLines(array $calcLines): array
+    {
+        $normalized = [];
+        foreach ($calcLines as $line) {
+            $productId = (int) ($line['product_id'] ?? 0);
+            $subtotal = (int) ($line['regular_line_subtotal_paise'] ?? 0);
+            if ($productId <= 0 || $subtotal <= 0) {
+                continue;
+            }
+
+            $normalized[] = [
+                'product_id' => $productId,
+                'category_id' => (int) ($line['category_id'] ?? 0),
+                'regular_line_subtotal_paise' => $subtotal,
+                'is_deal' => (bool) ($line['is_deal'] ?? false),
+            ];
+        }
+
+        return $normalized;
+    }
 }

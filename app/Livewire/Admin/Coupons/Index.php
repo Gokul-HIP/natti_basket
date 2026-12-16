@@ -82,10 +82,13 @@ class Index extends Component
 
     public string $automaticCouponPrefix = '';
 
+    public bool $storefrontCouponsEnabled = true;
+
     public function mount(CouponAdminService $service): void
     {
         Gate::authorize('coupons.view');
         $this->automaticCouponPrefix = $service->automaticCodePrefix();
+        $this->storefrontCouponsEnabled = $service->storefrontCouponsEnabled();
     }
 
     public function updatedSearch(): void
@@ -131,7 +134,8 @@ class Index extends Component
     {
         Gate::authorize('coupons.manage');
         $this->automaticCouponPrefix = $service->automaticCodePrefix();
-        $this->resetValidation('automaticCouponPrefix');
+        $this->storefrontCouponsEnabled = $service->storefrontCouponsEnabled();
+        $this->resetValidation(['automaticCouponPrefix', 'storefrontCouponsEnabled']);
         $this->dispatch('open-modal', name: 'coupon-settings-modal');
     }
 
@@ -141,6 +145,7 @@ class Index extends Component
 
         $this->validate([
             'automaticCouponPrefix' => ['required', 'string', 'max:12'],
+            'storefrontCouponsEnabled' => ['boolean'],
         ]);
 
         try {
@@ -148,9 +153,17 @@ class Index extends Component
                 auth()->user(),
                 $this->automaticCouponPrefix,
             );
+            $this->storefrontCouponsEnabled = $service->updateStorefrontCouponsEnabled(
+                auth()->user(),
+                $this->storefrontCouponsEnabled,
+            );
         } catch (ValidationException $e) {
             foreach ($e->errors() as $field => $messages) {
-                $livewireField = $field === 'automatic_coupon_prefix' ? 'automaticCouponPrefix' : $field;
+                $livewireField = match ($field) {
+                    'automatic_coupon_prefix' => 'automaticCouponPrefix',
+                    'allow_manual_entry', 'storefront_coupons_enabled' => 'storefrontCouponsEnabled',
+                    default => $field,
+                };
                 foreach ($messages as $message) {
                     $this->addError($livewireField, $message);
                 }
@@ -160,7 +173,7 @@ class Index extends Component
         }
 
         $this->dispatch('close-modal', name: 'coupon-settings-modal');
-        $this->dispatch('naati-toast', type: 'success', title: 'Coupon settings saved', message: 'Automatic coupon prefix updated.');
+        $this->dispatch('naati-toast', type: 'success', title: 'Coupon settings saved', message: 'Coupon settings updated.');
     }
 
     public function startCreate(): void

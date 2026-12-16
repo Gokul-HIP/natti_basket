@@ -297,14 +297,21 @@
                         <h3>Payment Summary</h3>
                         <dl>
                             <div><dt>Items Subtotal</dt><dd>{{ OrdersPage::formatPaise((int) $detail->subtotal_paise) }}</dd></div>
-                            @if ((int) $detail->discount_paise > 0)
-                                <div class="is-accent"><dt>Discount</dt><dd>-{{ OrdersPage::formatPaise((int) $detail->discount_paise) }}</dd></div>
-                            @endif
                             @if ((int) $detail->deal_discount_paise > 0)
                                 <div class="is-accent"><dt>Deal Discount</dt><dd>-{{ OrdersPage::formatPaise((int) $detail->deal_discount_paise) }}</dd></div>
                             @endif
                             @if ((int) $detail->coupon_discount_paise > 0)
-                                <div class="is-accent"><dt>Coupon Discount</dt><dd>-{{ OrdersPage::formatPaise((int) $detail->coupon_discount_paise) }}</dd></div>
+                                <div class="is-accent" data-testid="order-detail-coupon-discount">
+                                    <dt>
+                                        <span class="payment-summary__coupon-label">
+                                            <x-storefront.icon name="ticket-percent" class="icon-4" data-testid="order-detail-coupon-icon" />
+                                            Coupon Discount
+                                        </span>
+                                    </dt>
+                                    <dd>-{{ OrdersPage::formatPaise((int) $detail->coupon_discount_paise) }}</dd>
+                                </div>
+                            @elseif ((int) $detail->discount_paise > 0)
+                                <div class="is-accent"><dt>Discount</dt><dd>-{{ OrdersPage::formatPaise((int) $detail->discount_paise) }}</dd></div>
                             @endif
                             @if ((int) $detail->admin_adjustment_paise !== 0)
                                 <div><dt>Adjustment</dt><dd>{{ ((int) $detail->admin_adjustment_paise) < 0 ? '-' : '' }}{{ OrdersPage::formatPaise(abs((int) $detail->admin_adjustment_paise)) }}</dd></div>

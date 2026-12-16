@@ -144,6 +144,116 @@
                             @error('delivery_instructions') <p class="field-error" role="alert">{{ $message }}</p> @enderror
                             @error('deliveryInstructions') <p class="field-error" role="alert">{{ $message }}</p> @enderror
 
+                            @if ($storefrontCouponsEnabled)
+                                <p class="group-label">Coupon</p>
+                                <div class="coupon-box" data-testid="checkout-coupon">
+                                    @if ($availableAutomaticOffers !== [])
+                                        <div class="coupon-offers" data-testid="checkout-coupon-offers">
+                                            @foreach ($availableAutomaticOffers as $offer)
+                                                @php
+                                                    $offerApplied = $appliedCouponCode !== ''
+                                                        && strtoupper($appliedCouponCode) === strtoupper($offer['code']);
+                                                @endphp
+                                                <div
+                                                    class="coupon-offer{{ $offerApplied ? ' is-applied' : '' }}"
+                                                    wire:key="checkout-offer-{{ $offer['code'] }}"
+                                                    data-testid="checkout-coupon-offer-{{ $offer['code'] }}"
+                                                >
+                                                    <div>
+                                                        <b>{{ $offer['title'] }}</b>
+                                                        <span>Save {{ $formatPaise((int) $offer['benefit_paise']) }}</span>
+                                                        @if (filled($offer['description'] ?? null))
+                                                            <span>{{ $offer['description'] }}</span>
+                                                        @endif
+                                                    </div>
+                                                    @if ($offerApplied)
+                                                        <button
+                                                            type="button"
+                                                            class="btn btn-outline"
+                                                            wire:click="removeCoupon"
+                                                            data-testid="checkout-coupon-offer-remove-{{ $offer['code'] }}"
+                                                            @disabled($awaitingGateway)
+                                                        >
+                                                            Remove
+                                                        </button>
+                                                    @else
+                                                        <button
+                                                            type="button"
+                                                            class="btn btn-outline"
+                                                            wire:click="useAutomaticOffer('{{ $offer['code'] }}')"
+                                                            wire:loading.attr="disabled"
+                                                            wire:target="useAutomaticOffer"
+                                                            data-testid="checkout-coupon-offer-use-{{ $offer['code'] }}"
+                                                            @disabled($awaitingGateway)
+                                                        >
+                                                            <span wire:loading.remove wire:target="useAutomaticOffer">Use</span>
+                                                            <span wire:loading wire:target="useAutomaticOffer">Applying…</span>
+                                                        </button>
+                                                    @endif
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    @endif
+
+                                    <div class="coupon-row">
+                                        <label class="sr-only" for="coupon-code">Coupon code</label>
+                                        <input
+                                            id="coupon-code"
+                                            type="text"
+                                            maxlength="32"
+                                            autocomplete="off"
+                                            placeholder="Enter coupon code"
+                                            wire:model="couponCodeInput"
+                                            data-testid="checkout-coupon-input"
+                                            @disabled($awaitingGateway)
+                                        />
+                                        <button
+                                            type="button"
+                                            class="btn btn-outline"
+                                            wire:click="applyCoupon"
+                                            wire:loading.attr="disabled"
+                                            wire:target="applyCoupon"
+                                            data-testid="checkout-coupon-apply"
+                                            @disabled($awaitingGateway)
+                                        >
+                                            <span wire:loading.remove wire:target="applyCoupon">Apply</span>
+                                            <span wire:loading wire:target="applyCoupon">Checking…</span>
+                                        </button>
+                                    </div>
+
+                                    @if ($appliedCoupon !== null && $couponDiscountPaise > 0)
+                                        <div class="coupon-applied" data-testid="checkout-coupon-applied">
+                                            <div>
+                                                <b>{{ $appliedCoupon->title ?: $appliedCoupon->code }}</b>
+                                                <span data-testid="checkout-coupon-applied-detail">
+                                                    Saving {{ $formatPaise($couponDiscountPaise) }}
+                                                    @if ($appliedRateBps)
+                                                        · {{ rtrim(rtrim(number_format($appliedRateBps / 100, 2, '.', ''), '0'), '.') }}%
+                                                        {{ ($appliedRateMode ?? '') === 'alternate' ? 'alternate rate' : 'on eligible products' }}
+                                                    @endif
+                                                </span>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                class="btn btn-outline"
+                                                wire:click="removeCoupon"
+                                                data-testid="checkout-coupon-remove"
+                                                @disabled($awaitingGateway)
+                                            >
+                                                Remove
+                                            </button>
+                                        </div>
+                                    @endif
+
+                                    @error('couponCodeInput') <p class="field-error" role="alert" data-testid="checkout-coupon-error">{{ $message }}</p> @enderror
+                                    @if ($couponMessage !== '')
+                                        <p class="review-hint" role="status" data-testid="checkout-coupon-message">{{ $couponMessage }}</p>
+                                    @elseif (! empty($couponApplicationMessage))
+                                        <p class="review-hint" role="status" data-testid="checkout-coupon-message">{{ $couponApplicationMessage }}</p>
+                                    @endif
+                                </div>
+                            @endif
+
                             <p class="group-label">Payment</p>
                             <div class="slot-grid" role="radiogroup" aria-label="Payment method">
                                 @foreach ($paymentMethods as $value => $label)
@@ -198,7 +308,13 @@
                             @endforeach
                         </ul>
                         <dl class="totals">
-                            <div><dt>Item Subtotal</dt><dd>{{ $formatPaise($merchandisePaise) }}</dd></div>
+                            <div><dt>Item Subtotal</dt><dd data-testid="checkout-subtotal">{{ $formatPaise($merchandisePaise) }}</dd></div>
+                            @if ($couponDiscountPaise > 0)
+                                <div class="is-good">
+                                    <dt>Coupon Discount</dt>
+                                    <dd data-testid="checkout-coupon-discount">−{{ $formatPaise($couponDiscountPaise) }}</dd>
+                                </div>
+                            @endif
                             <div>
                                 <dt>Delivery Fee</dt>
                                 <dd>{{ $deliveryConfigured ? $formatPaise($deliveryPaise) : 'Pending' }}</dd>
@@ -213,7 +329,10 @@
                             <div class="min-note" role="status" data-testid="checkout-minimum">
                                 <div>
                                     <p><b>Minimum order value is {{ $formatPaise($minimumPaise) }}</b></p>
-                                    <p>Add a little more fresh produce before checkout. Delivery is not counted toward the minimum.</p>
+                                    <p>
+                                        After discounts, add {{ $formatPaise($remainingToMinimumPaise) }} more in produce.
+                                        Delivery and free gifts are not counted toward the minimum.
+                                    </p>
                                 </div>
                             </div>
                         @endif

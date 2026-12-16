@@ -37,6 +37,16 @@
                     </p>
                     <dl class="totals">
                         <div>
+                            <dt>Subtotal</dt>
+                            <dd data-testid="confirmation-subtotal">{{ $formatPaise((int) $order->subtotal_paise) }}</dd>
+                        </div>
+                        @if ((int) $order->coupon_discount_paise > 0)
+                            <div class="is-good" data-testid="confirmation-coupon-discount">
+                                <dt>Coupon Discount</dt>
+                                <dd>−{{ $formatPaise((int) $order->coupon_discount_paise) }}</dd>
+                            </div>
+                        @endif
+                        <div>
                             <dt>Payable</dt>
                             <dd data-testid="confirmation-payable">{{ $formatPaise((int) $order->payable_amount_paise) }}</dd>
                         </div>
