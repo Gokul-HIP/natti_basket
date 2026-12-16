@@ -84,7 +84,7 @@ class AdminAuthAndLayoutTest extends TestCase
             ->assertSee('Recent Orders')
             ->assertSee('Upcoming Deliveries')
             ->assertSee('Important Alerts')
-            ->assertSee('Phase 1 Foundation Active');
+            ->assertSee('Live Metrics');
 
         $logoutResponse = $this->post(route('logout'));
         $logoutResponse->assertRedirect('/');
@@ -192,7 +192,7 @@ class AdminAuthAndLayoutTest extends TestCase
             ->test(Dashboard::class)
             ->assertSee('Anand!')
             ->assertSet('showDemoPreview', false)
-            ->assertSee('No Orders in Phase 1')
+            ->assertSee('No Recent Orders')
             ->call('setChartView', 'weekly')
             ->assertSet('chartView', 'weekly')
             ->set('dateRange', '7d')

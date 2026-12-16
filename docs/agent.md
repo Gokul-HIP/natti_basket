@@ -1,144 +1,328 @@
-# NaatiBasket S5 — Final Targeted Verification Audit (Read-Only)
+# NaatiBasket — Admin Dashboard Visual Restoration and Live Chart Refinement
 
-Perform a final read-only audit of the S5 corrective implementation on the existing `UI` branch.
+## Objective
 
-**Do not modify any files. Do not fix issues during this audit. Report evidence and exact findings only.**
+The Admin Dashboard database integration is implemented and verified.
 
-## 1. Repository safety
+However, the current live dashboard UI does not visually match the original Demo Preview design.
 
-- Confirm current branch and Git working-tree status.
-- Preserve every existing uncommitted change.
-- Do not reset, stash, clean, overwrite, or discard files.
-- Do not modify `.env`, run migrations, or change database records.
-- Do not commit, push, or deploy.
+The Demo Preview has a polished chart, better visual hierarchy, balanced spacing, attractive KPI cards and well-designed dashboard sections.
 
-## 2. Verify reservation routing
+The live dashboard currently looks significantly less polished, particularly the Revenue & Order Overview chart.
 
-Inspect and verify:
+**Your task is to restore the visual quality of the Demo Preview across the actual live dashboard while retaining real database metrics.**
 
-- Admin order confirmation.
-- Store reassignment.
-- Payment-time reservation.
-- Shared `InventoryService::reserveOrderInventory()` routing.
-- `orderRequiresStorefrontReservation()` classification.
+This is a UI refinement task, not a new dashboard implementation.
 
-Confirm:
-- Storefront orders use `reserveStorefrontOrder()`.
-- Admin/manual and historical legacy orders use `reserveForOrder()`.
-- `legacy_product` compatibility is preserved.
-- Package quantities, weekly basket component snapshots, and free gifts use milli-demand correctly.
-- Repeated confirmation/reassignment cannot deduct inventory twice.
-- Failed reservation does not leave partial inventory deductions or an incorrectly confirmed order.
+## 1. Reference screenshots
 
-Report exact methods and relevant test evidence.
+Use the supplied screenshots as visual references.
 
-## 3. Critical: concurrent duplicate-refund protection
+There are two important states:
 
-Inspect the complete refund lifecycle, especially:
+A. Original Demo Preview:
+- Smooth green revenue-area visualization.
+- Translucent vertical order-volume columns with green highlights.
+- Four well-balanced KPI cards.
+- Attractive sales-source progress bars.
+- Product ranking cards.
+- Delivery performance panel.
+- Recent orders table.
+- Important alerts and upcoming deliveries.
 
-- `acceptVerifiedCapture()`
-- `markAttemptSuperseded()`
-- `requestOrphanRefund()`
-- `refundCapturedPayment()`
-- `gateway_response_snapshot.orphan_captures`
-- Refund status and refund ID persistence.
-- Webhook and callback idempotency.
+B. Current Live Metrics:
+- Actual database metrics.
+- Existing date filters.
+- Real order and payment data.
+- Current live product and fulfillment data.
 
-Determine whether two concurrent processes handling the same additional Razorpay payment ID can both initiate a refund.
+The target is to make B look like A without changing the underlying business data.
 
-Verify whether the transition to `refund_requested` is protected by:
-- A database row lock and transaction, or
-- An atomic conditional update, or
-- Another durable concurrency-safe mechanism.
+## 2. Preserve the current implementation
 
-A normal read-check-write sequence without concurrency protection is insufficient.
+Before making changes:
 
-Also verify:
-- The same orphan payment ID cannot be refunded twice.
-- Different orphan payment IDs are independently tracked.
-- A failed refund remains retryable.
-- A retry does not duplicate a refund already accepted by Razorpay.
-- The original winning capture is never overwritten.
-- The order is paid and inventory-reserved only once.
+- Inspect Git branch and working-tree status.
+- Read `docs/agent.md`.
+- Inspect `AdminDashboardMetricsService.php`.
+- Inspect `Dashboard.php`.
+- Inspect the dashboard Blade view and all related CSS, JavaScript and chart-rendering code.
+- Inspect the existing Demo Preview implementation.
+- Identify the differences between Demo Preview and Live Metrics.
 
-**If the implementation uses a JSON snapshot, specifically inspect whether concurrent updates can overwrite each other's orphan-capture entries.**
+Preserve all existing uncommitted work.
 
-Run a concurrency-focused test if the existing test infrastructure supports it. If it cannot be tested, state that explicitly. Do not claim concurrency safety based only on sequential tests.
+Do not reset, stash or discard changes.
 
-## 4. Critical: selective cart cleanup after Admin confirmation
+Do not change the existing metric calculations unless a specific rendering/data-contract defect is found.
 
-Trace the complete Admin confirmation path after successful reservation.
+Do not commit, push or deploy.
 
-Verify that cleanup deletes or updates only:
-- `cart_items` committed to the confirmed order.
-- `cart_weekly_basket_lines` committed to the confirmed order.
-- `cart_gift_claims` committed to the confirmed order.
+## 3. Revenue & Order Overview — highest priority
 
-Confirm that:
-- Rows added to the cart after order placement survive.
-- Rows belonging to another order survive.
-- An uncommitted equivalent cart row is not accidentally deleted.
-- Repeated confirmation does not delete unrelated cart content.
-- Cleanup is transactional or safely idempotent.
+The live chart currently renders a few isolated bars and excessive empty space.
 
-Inspect the actual queries and predicates. Do not rely only on method names or comments.
+The Demo Preview chart looks significantly better.
 
-If a suitable test exists, run it. Otherwise, report the missing test without changing code.
+Restore the same visual concept in live mode:
 
-## 5. Verify PHPUnit isolation
+- Smooth revenue area or curved revenue trend.
+- Soft green gradient fill beneath the revenue curve.
+- Translucent grey/green vertical columns for order volume.
+- Green accent caps or highlights.
+- Proper chart gridlines.
+- Consistent chart padding and plot dimensions.
+- Clear legend.
+- Balanced axis scaling.
+- Responsive rendering.
+- Consistent typography and colours.
 
-Confirm:
-- `phpunit.xml` forces `PAYMENT_GATEWAY=sandbox`.
-- `tests/TestCase.php` maintains the intended isolation.
-- Dedicated Razorpay tests explicitly configure Razorpay and mock HTTP calls.
-- Running tests with shell `PAYMENT_GATEWAY=razorpay` does not cause ordinary tests to use Razorpay.
+Use the same visual language as the Demo Preview.
 
-Run the focused tests with the shell environment override if safe.
+### Chart data correctness
 
-## 6. Run regression tests
+The chart must render every expected time bucket, including buckets with zero activity.
 
-Run the relevant existing tests without changing code:
+Hourly Waves:
+- Show all 24 hourly buckets for the selected business day.
+- Zero-order and zero-revenue hours must remain present.
+- Use Asia/Kolkata boundaries.
 
-- `S5SchemaFoundationTest.php`
-- `StorefrontCheckoutPlacementTest.php`
-- `S5StorefrontFulfillmentTest.php`
-- `RazorpayPaymentTest.php`
-- `CheckoutDeliverySlotsAndRazorpayUiTest.php`
-- Related cart selective-cleanup tests.
-- Related Admin confirmation and reassignment tests.
-- Related legacy inventory reservation tests.
-- Related webhook idempotency and invoice lifecycle tests.
+Daily Totals:
+- Show every day in the selected reporting range.
 
-Report exact commands and actual results.
+7-Day Trend:
+- Always show all seven dates.
+- Do not omit dates without orders.
+- Do not compress data to only dates with activity.
 
-## 7. Final report
+### Separate scales
 
-For each of the eight verification areas, provide:
+Revenue and order volume have different units and magnitudes.
 
-- PASS / FAIL / NOT VERIFIED.
-- Relevant class and method names.
-- Actual database constraints or locking mechanisms.
-- Test names and results.
-- Any remaining race conditions or gaps.
+Use suitable independent scales or normalized rendering so that one series does not visually flatten the other.
 
-The eight areas are:
+Keep the legend accurate.
 
-1. Storefront Admin confirmation reservation.
-2. Storefront store-reassignment reservation.
-3. Legacy Admin/historical reservation compatibility.
-4. Same-attempt second-capture refund.
-5. Concurrent duplicate-refund protection.
-6. Refund failure and retry.
-7. Selective cart cleanup after Admin confirmation.
-8. PHPUnit sandbox isolation.
+Do not plot order counts as currency or revenue as order counts.
 
-Also explicitly report these known limitations:
-- Invoice PDF is still a stub, not a production-rendered invoice.
-- Public Razorpay webhook delivery has not yet been verified against a publicly reachable endpoint.
-- Live Admin confirmation of `NB-ORD-00015` has not yet been verified, unless safely verified during this audit.
+### Important
 
-Do not silently mark these limitations as passed.
+Inspect why the live chart currently appears to show isolated bars while the Demo Preview displays a smooth area visualization.
 
-**Final verdict must be one of: READY TO CLOSE, NOT READY TO CLOSE, or READY WITH EXPLICIT RELEASE CAVEATS.**
+Check:
+- SVG path generation.
+- X-coordinate distribution.
+- Y-axis scaling.
+- Zero-value bucket handling.
+- Chart container dimensions.
+- CSS series selectors.
+- Series colour mapping.
+- Chart initialization and Livewire DOM updates.
 
-No implementation changes are permitted during this audit.
+The current screenshot shows black and green bars despite the intended green and grey legend. Fix the actual colour mismatch.
+
+Do not simply increase bar heights or add decorative fake data.
+
+## 4. Restore KPI card design
+
+Restore the Demo Preview's visual quality:
+
+- Same four-column layout where screen width permits.
+- Matching card heights.
+- Clear label/value hierarchy.
+- Appropriate typography.
+- Subtle card shadows and borders.
+- Small contextual badges.
+- Secondary metrics separated by a subtle divider.
+- Proper spacing and alignment.
+
+Keep all existing live metric values and definitions.
+
+Examples:
+- Today's Revenue.
+- Today's Orders.
+- Delivered Orders.
+- Total Customers.
+- Monthly Revenue.
+- Pending Orders.
+- Ready for Dispatch.
+- In Transit.
+- Low Stock Products.
+
+Do not show a demo badge on live values.
+
+## 5. Sales Sources
+
+Restore the Demo Preview's horizontal progress-bar design.
+
+Requirements:
+- Clear source labels and icons.
+- Accurate percentages.
+- Proper progress-bar widths.
+- Consistent spacing.
+- Currency totals where supported.
+- Proper zero and unsupported states.
+
+Retain the current honest handling of unsupported WhatsApp and Customer Phone Desk channels.
+
+Never fabricate source attribution.
+
+## 6. Top-Selling Products
+
+Restore the product ranking card layout.
+
+Use actual live order-item aggregation.
+
+Show:
+- Rank.
+- Product image when available.
+- Product name.
+- Supporting category or other valid product metadata.
+- Quantity sold with its actual UOM.
+- Net sales value.
+- Consistent progress indicators.
+
+Keep the layout visually close to the Demo Preview.
+
+Provide a polished empty state when there is no product velocity data.
+
+Do not invent products or sales figures.
+
+## 7. Delivery Performance
+
+Improve the panel's presentation:
+
+- On-time delivery completion, only if computable.
+- Active delivery partners.
+- Failed/returned runs.
+- Consistent metric rows.
+- Clear unavailable state for unsupported SLA calculations.
+
+Do not invent an on-time percentage.
+
+Do not add GPS or live fleet tracking.
+
+## 8. Recent Orders
+
+Restore the original table's visual quality.
+
+Keep real order records.
+
+Improve:
+- Header styling.
+- Row spacing.
+- Source indicators.
+- Payment badges.
+- Fulfillment status badges.
+- Amount alignment.
+- Search/filter control.
+- Empty state.
+- Responsive behavior.
+
+Actions must continue to open the correct existing order detail page.
+
+Do not add fake order rows.
+
+## 9. Important Alerts and Upcoming Deliveries
+
+Maintain the Demo Preview's card layout and visual hierarchy.
+
+Important Alerts:
+- Show actual operational alerts.
+- Show a clean empty state when there are no active alerts.
+- Do not show sample alerts in live mode.
+
+Upcoming Deliveries:
+- Use real order delivery dates and slots.
+- Group only where supported by persisted order data.
+- Display an appropriate empty state.
+- No GPS or live tracking.
+
+## 10. Demo Preview separation
+
+Keep the existing Demo Layout Preview functionality if it is already useful.
+
+But ensure:
+
+- Demo mode uses sample values only.
+- Live mode uses database values only.
+- No sample values leak into live calculations.
+- Switching between modes does not corrupt chart state.
+- Live mode never displays sample/demo badges or demo alerts.
+- The same underlying UI design system is used in both modes.
+
+The goal is visual consistency, not identical numbers.
+
+## 11. Responsive and interaction verification
+
+Verify:
+- Desktop widescreen.
+- Standard laptop width.
+- Tablet.
+- Mobile.
+
+Check:
+- Chart resizing.
+- KPI card stacking.
+- Sales source layout.
+- Product card layout.
+- Recent orders horizontal overflow or responsive alternative.
+- Livewire filter changes.
+- Chart redraw after filter changes.
+- Switching Hourly Waves, Daily Totals and 7-Day Trend.
+- Switching Demo Preview and Live Metrics.
+
+Avoid duplicate chart initialization and stale SVG output after Livewire updates.
+
+## 12. Tests and verification
+
+Run existing dashboard tests:
+
+`php artisan test --compact tests/Feature/AdminDashboardMetricsTest.php tests/Feature/AdminAuthAndLayoutTest.php`
+
+Add or update tests only where the chart data contract or rendering state requires it.
+
+Verify that:
+- All seven daily buckets are returned.
+- All 24 hourly buckets are returned.
+- Missing activity is represented by zero values.
+- Series labels and values remain correct.
+- Live mode never uses demo values.
+
+Perform actual browser verification and compare the resulting live dashboard with the supplied Demo Preview screenshots.
+
+Automated tests alone are not sufficient for this visual task.
+
+## 13. Scope boundaries
+
+Do not:
+- Change order or payment business logic.
+- Change inventory reservation logic.
+- Change financial calculations.
+- Change customer records.
+- Change production data.
+- Add WhatsApp/Phone channel support.
+- Implement Reports & Analytics.
+- Implement Support Tickets.
+- Implement Notifications.
+- Implement storefront coupon application.
+- Fix the deferred Razorpay refund bug.
+- Redesign the entire Admin layout or navigation.
+
+## 14. Completion report
+
+Report:
+1. Git status before and after.
+2. Files changed.
+3. Root cause of the live chart's poor appearance.
+4. Chart rendering improvements.
+5. KPI and dashboard visual improvements.
+6. Confirmation that live database calculations were preserved.
+7. Tests and exact results.
+8. Browser verification at desktop and mobile widths.
+9. Remaining visual differences or limitations.
+
+Do not commit, push or deploy.
+
+**Acceptance criterion:** The actual Live Metrics dashboard should have the same visual quality and chart presentation as the supplied Demo Preview, while every number, chart point, product, order and alert in Live Metrics continues to come from genuine application data.

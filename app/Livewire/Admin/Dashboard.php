@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use App\Services\AdminDashboardMetricsService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
 use Livewire\Component;
@@ -10,7 +11,7 @@ class Dashboard extends Component
 {
     public string $dateRange = 'today';
 
-    public string $financialYear = '2026-27';
+    public string $financialYear = '';
 
     public string $chartView = 'hourly';
 
@@ -20,19 +21,22 @@ class Dashboard extends Component
 
     public string $lastRefreshedAt = '';
 
-    public function mount(): void
+    public function mount(AdminDashboardMetricsService $metrics): void
     {
-        $this->lastRefreshedAt = Carbon::now()->format('H:i:s');
+        $now = Carbon::now(AdminDashboardMetricsService::TIMEZONE);
+        $options = $metrics->financialYearOptions($now);
+        $this->financialYear = array_key_first($options) ?: '2026-27';
+        $this->lastRefreshedAt = $now->format('H:i:s');
     }
 
     public function refreshSnapshot(): void
     {
-        $this->lastRefreshedAt = Carbon::now()->format('H:i:s');
+        $this->lastRefreshedAt = Carbon::now(AdminDashboardMetricsService::TIMEZONE)->format('H:i:s');
 
         $this->dispatch('naati-toast',
             type: 'success',
             title: 'Operations View Refreshed',
-            message: 'Phase 1 baseline refreshed at '.$this->lastRefreshedAt.'. Live queries will populate in Phase 2+.',
+            message: 'Live dashboard metrics refreshed at '.$this->lastRefreshedAt.'.',
         );
     }
 
@@ -42,10 +46,10 @@ class Dashboard extends Component
 
         $this->dispatch('naati-toast',
             type: $this->showDemoPreview ? 'warning' : 'info',
-            title: $this->showDemoPreview ? 'Demonstration Preview Enabled' : 'Returned to Live Empty State',
+            title: $this->showDemoPreview ? 'Demonstration Preview Enabled' : 'Returned to Live Metrics',
             message: $this->showDemoPreview
                 ? 'Showing sample UI preview data only. These are not real production metrics.'
-                : 'Showing honest Phase 1 empty-state placeholders.',
+                : 'Showing live database metrics for the selected filters.',
         );
     }
 
@@ -56,12 +60,27 @@ class Dashboard extends Component
         }
     }
 
+    public function updatedDateRange(): void
+    {
+        $this->lastRefreshedAt = Carbon::now(AdminDashboardMetricsService::TIMEZONE)->format('H:i:s');
+
+        // Hourly Waves always plot a single business day; prefer Daily Totals for multi-day scopes.
+        if ($this->dateRange !== 'today' && $this->chartView === 'hourly') {
+            $this->chartView = 'daily';
+        }
+    }
+
+    public function updatedFinancialYear(): void
+    {
+        $this->lastRefreshedAt = Carbon::now(AdminDashboardMetricsService::TIMEZONE)->format('H:i:s');
+    }
+
     /**
      * Resolve time-aware greeting for the authenticated staff member.
      */
     public function greeting(): string
     {
-        $hour = (int) Carbon::now()->format('H');
+        $hour = (int) Carbon::now(AdminDashboardMetricsService::TIMEZONE)->format('H');
         $firstName = explode(' ', trim((string) auth()->user()?->name))[0] ?: 'Team';
 
         $salutation = match (true) {
@@ -73,28 +92,216 @@ class Dashboard extends Component
         return "{$salutation}, {$firstName}!";
     }
 
-    public function render(): View
+    public function render(AdminDashboardMetricsService $metrics): View
     {
+        $now = Carbon::now(AdminDashboardMetricsService::TIMEZONE);
+        $financialYearOptions = $metrics->financialYearOptions($now);
+        if ($this->financialYear === '' || ! array_key_exists($this->financialYear, $financialYearOptions)) {
+            $this->financialYear = array_key_first($financialYearOptions) ?: $this->financialYear;
+        }
+
+        $snapshot = $metrics->snapshot(
+            auth()->user(),
+            $this->dateRange,
+            $this->financialYear,
+            $this->chartView,
+            $this->orderSearch,
+        );
+
         return view('livewire.admin.dashboard', [
             'greeting' => $this->greeting(),
-            'todayFormatted' => Carbon::now()->format('l, d F Y'),
+            'todayFormatted' => $now->format('l, d F Y'),
             'dateRangeOptions' => [
-                'today' => 'Today ('.Carbon::now()->format('d M').')',
+                'today' => 'Today ('.$now->format('d M').')',
                 '7d' => 'Last 7 Days',
                 'month' => 'This Month',
-                'custom' => 'Custom Range (Phase 2)',
             ],
-            'financialYearOptions' => [
-                '2026-27' => 'FY 2026-27',
-                '2025-26' => 'FY 2025-26',
-            ],
+            'financialYearOptions' => $financialYearOptions,
+            'metrics' => $snapshot,
+            'money' => $metrics,
             'demoOrders' => $this->filteredDemoOrders(),
+            'liveChart' => $this->liveChartGeometry($snapshot['chart']),
+            'revenueCardLabel' => $this->dateRange === 'today' ? "Today's Revenue" : 'Period Revenue',
+            'ordersCardLabel' => $this->dateRange === 'today' ? "Today's Orders" : 'Period Orders',
         ])->layout('layouts.admin', [
             'title' => 'Operations Dashboard',
             'breadcrumbs' => [
                 ['label' => 'Operations'],
             ],
         ]);
+    }
+
+    /**
+     * Build Demo-matching SVG geometry for live chart series.
+     *
+     * Revenue and order volume use independent scales so one series cannot flatten the other.
+     * Every bucket from the metrics service is plotted — zeros keep their slot.
+     *
+     * @param  array{labels: list<string>, revenue: list<int>, orders: list<int>}  $chart
+     * @return array{
+     *     width: int,
+     *     baseline: int,
+     *     plot_top: int,
+     *     plot_height: int,
+     *     has_activity: bool,
+     *     column_width: float,
+     *     area_path: string,
+     *     line_path: string,
+     *     columns: list<array{x: float, order_y: float, order_h: float, rev_y: float, rev_h: float, label: string}>,
+     *     axis_labels: list<array{x: float, text: string}>
+     * }
+     */
+    private function liveChartGeometry(array $chart): array
+    {
+        $revenue = array_map('intval', $chart['revenue'] ?? []);
+        $orders = array_map('intval', $chart['orders'] ?? []);
+        $labels = array_values(array_map('strval', $chart['labels'] ?? []));
+        $count = count($labels);
+        $width = 720;
+        $baseline = 190;
+        $plotTop = 30;
+        $plotHeight = 140;
+
+        if ($count === 0) {
+            return [
+                'width' => $width,
+                'baseline' => $baseline,
+                'plot_top' => $plotTop,
+                'plot_height' => $plotHeight,
+                'has_activity' => false,
+                'column_width' => 22.0,
+                'area_path' => '',
+                'line_path' => '',
+                'columns' => [],
+                'axis_labels' => [],
+            ];
+        }
+
+        $maxRevenue = max(1, ...($revenue ?: [0]));
+        $maxOrders = max(1, ...($orders ?: [0]));
+        $left = 30.0;
+        $right = 710.0;
+        $span = $right - $left;
+        $step = $count > 1 ? $span / ($count - 1) : 0.0;
+        $columnWidth = min(28.0, max(10.0, $step * 0.42));
+        if ($count === 1) {
+            $columnWidth = 28.0;
+        }
+
+        $points = [];
+        $columns = [];
+        $hasActivity = false;
+
+        for ($i = 0; $i < $count; $i++) {
+            $x = $count === 1 ? ($left + $right) / 2 : $left + ($i * $step);
+            $rev = $revenue[$i] ?? 0;
+            $ord = $orders[$i] ?? 0;
+            if ($rev > 0 || $ord > 0) {
+                $hasActivity = true;
+            }
+
+            $revNorm = $rev / $maxRevenue;
+            $ordNorm = $ord / $maxOrders;
+            $revH = $rev > 0 ? max(8.0, $revNorm * $plotHeight) : 0.0;
+            $ordH = $ord > 0 ? max(10.0, $ordNorm * $plotHeight) : 0.0;
+            $revY = $baseline - $revH;
+            $ordY = $baseline - $ordH;
+            $points[] = [$x, $rev > 0 ? $revY : $baseline];
+
+            $columns[] = [
+                'x' => $x - ($columnWidth / 2),
+                'order_y' => $ordY,
+                'order_h' => $ordH,
+                'rev_y' => $revY,
+                'rev_h' => $revH,
+                'label' => $labels[$i],
+            ];
+        }
+
+        [$areaPath, $linePath] = $this->smoothRevenuePaths($points, $baseline);
+
+        $axisLabels = [];
+        $labelEvery = match (true) {
+            $count > 16 => 3,
+            $count > 10 => 2,
+            default => 1,
+        };
+        for ($i = 0; $i < $count; $i++) {
+            if ($i % $labelEvery !== 0 && $i !== $count - 1) {
+                continue;
+            }
+            $x = $count === 1 ? ($left + $right) / 2 : $left + ($i * $step);
+            $axisLabels[] = [
+                'x' => $x,
+                'text' => $labels[$i],
+            ];
+        }
+
+        return [
+            'width' => $width,
+            'baseline' => $baseline,
+            'plot_top' => $plotTop,
+            'plot_height' => $plotHeight,
+            'has_activity' => $hasActivity,
+            'column_width' => $columnWidth,
+            'area_path' => $areaPath,
+            'line_path' => $linePath,
+            'columns' => $columns,
+            'axis_labels' => $axisLabels,
+        ];
+    }
+
+    /**
+     * Convert revenue plot points into a smooth cubic area + stroke path pair.
+     *
+     * @param  list<array{0: float, 1: float}>  $points
+     * @return array{0: string, 1: string}
+     */
+    private function smoothRevenuePaths(array $points, float $baseline): array
+    {
+        $count = count($points);
+        if ($count === 0) {
+            return ['', ''];
+        }
+
+        if ($count === 1) {
+            [$x, $y] = $points[0];
+            $line = sprintf('M %.2f,%.2f L %.2f,%.2f', $x - 24, $baseline, $x + 24, $y);
+            $area = sprintf(
+                'M %.2f,%.2f L %.2f,%.2f L %.2f,%.2f L %.2f,%.2f Z',
+                $x - 24,
+                $baseline,
+                $x - 24,
+                $y,
+                $x + 24,
+                $y,
+                $x + 24,
+                $baseline,
+            );
+
+            return [$area, $line];
+        }
+
+        $line = sprintf('M %.2f,%.2f', $points[0][0], $points[0][1]);
+        for ($i = 0; $i < $count - 1; $i++) {
+            [$x0, $y0] = $points[max(0, $i - 1)];
+            [$x1, $y1] = $points[$i];
+            [$x2, $y2] = $points[$i + 1];
+            [$x3, $y3] = $points[min($count - 1, $i + 2)];
+
+            $cp1x = $x1 + (($x2 - $x0) / 6);
+            $cp1y = $y1 + (($y2 - $y0) / 6);
+            $cp2x = $x2 - (($x3 - $x1) / 6);
+            $cp2y = $y2 - (($y3 - $y1) / 6);
+
+            $line .= sprintf(' C %.2f,%.2f %.2f,%.2f %.2f,%.2f', $cp1x, $cp1y, $cp2x, $cp2y, $x2, $y2);
+        }
+
+        $firstX = $points[0][0];
+        $lastX = $points[$count - 1][0];
+        $area = $line.sprintf(' L %.2f,%.2f L %.2f,%.2f Z', $lastX, $baseline, $firstX, $baseline);
+
+        return [$area, $line];
     }
 
     /**
@@ -121,6 +328,7 @@ class Dashboard extends Component
                 'status' => 'Ready for Dispatch',
                 'status_variant' => 'ready',
                 'action' => 'Dispatch',
+                'url' => '',
             ],
             [
                 'id' => 'DEMO-1002',
@@ -129,11 +337,12 @@ class Dashboard extends Component
                 'source' => 'Web Store',
                 'source_icon' => 'language',
                 'amount' => '₹2,100',
-                'payment' => 'COD Pending',
+                'payment' => 'Unpaid',
                 'payment_ok' => '0',
                 'status' => 'Awaiting Assignment',
                 'status_variant' => 'assigned',
                 'action' => 'Assign Rider',
+                'url' => '',
             ],
             [
                 'id' => 'DEMO-1003',
@@ -147,6 +356,7 @@ class Dashboard extends Component
                 'status' => 'Out for Delivery',
                 'status_variant' => 'out_for_delivery',
                 'action' => 'Inspect',
+                'url' => '',
             ],
             [
                 'id' => 'DEMO-1004',
@@ -160,6 +370,7 @@ class Dashboard extends Component
                 'status' => 'Confirmed',
                 'status_variant' => 'new',
                 'action' => 'Pack',
+                'url' => '',
             ],
         ];
 
