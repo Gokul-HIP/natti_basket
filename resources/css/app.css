@@ -593,3 +593,17 @@ main.bg-dashboard select:not(.nb-select):not([class*='border-input-border']):not
 main.bg-dashboard select:not(.nb-select):not([class*='border-input-border']):not([class*='border-danger'])::-ms-expand {
     display: none;
 }
+
+/* Hide visible scrollbars in Admin shell (sidebar & right-side page) while preserving scroll */
+html:has(body.bg-dashboard),
+body.bg-dashboard,
+aside[aria-label='Admin navigation'] .overflow-y-auto {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+
+html:has(body.bg-dashboard)::-webkit-scrollbar,
+body.bg-dashboard::-webkit-scrollbar,
+aside[aria-label='Admin navigation'] .overflow-y-auto::-webkit-scrollbar {
+    display: none !important;
+}
