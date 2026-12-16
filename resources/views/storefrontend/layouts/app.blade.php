@@ -43,6 +43,9 @@
         {{-- Outstanding requirement: publish resources/storefront/js → public/storefront/js so ES modules resolve. --}}
         <script type="module" src="{{ asset('storefront/js/pages/'.$pageScript.'.js') }}"></script>
     @endif
+    @if (request()->routeIs('storefront.home'))
+        <script type="module" src="{{ asset('storefront/js/scroll-rise.js') }}"></script>
+    @endif
     @livewireScripts
 </body>
 </html>
