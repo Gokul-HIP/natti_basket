@@ -162,7 +162,7 @@ function reviewCard(view) {
     ${addressMissing && !view.summary.belowMinimum ? `<p class="review-hint" role="status">Add a delivery address to continue.</p>` : ""}
     ${submitError ? `<p class="submit-error" role="alert">${escapeHtml(submitError)}</p>` : ""}
     <button type="button" class="place-btn" data-place ${disabled ? "disabled" : ""}>${submitting ? "Placing order…" : `Place Order ${icon("arrow-right", "icon-4")}`}</button>
-    <p class="terms-note">By placing this order, you agree to NAATI BASKET's fresh-delivery terms. No payment is collected now; your order is saved as Awaiting Payment.</p>
+    <p class="terms-note">By placing this order, you agree to ${(window.NAATI_BRAND?.name || "Naati Fresh")}'s fresh-delivery terms. No payment is collected now; your order is saved as Awaiting Payment.</p>
     <a class="continue-link" href="/cart">${icon("arrow-left", "icon-3")} Back to Basket</a>
   </aside>`;
 }

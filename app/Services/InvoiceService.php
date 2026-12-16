@@ -121,7 +121,7 @@ class InvoiceService
 
     private function pdfStub(string $invoiceNumber, string $orderCode): string
     {
-        $text = 'Naati Basket invoice '.$invoiceNumber.' for '.$orderCode;
+        $text = brand()->name().' invoice '.$invoiceNumber.' for '.$orderCode;
 
         return "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
             ."2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n"

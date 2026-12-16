@@ -1,0 +1,190 @@
+@property --r {
+    syntax: '<percentage>';
+    inherits: false;
+    initial-value: 0%;
+}
+
+:root {
+    --nf-intro-bg: #faf7f0;
+    --nf-leaves-x-min: 26.7%;
+    --nf-leaves-x-max: 78.2%;
+    --nf-leaves-y-max: 52.6%;
+    --nf-bottom-y-min: 91.7%;
+}
+
+html.nf-intro-lock,
+html.nf-intro-lock body {
+    overflow: hidden !important;
+}
+
+.nf-intro {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+}
+
+.nf-intro--hidden {
+    display: none;
+}
+
+.nf-intro__backdrop {
+    position: absolute;
+    inset: 0;
+    background-color: var(--nf-intro-bg);
+    will-change: opacity;
+}
+
+.nf-intro__stage {
+    position: relative;
+    width: min(440px, 72vw);
+    aspect-ratio: 2 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    will-change: transform, opacity;
+    transform-origin: center center;
+}
+
+.nf-intro__layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    user-select: none;
+    pointer-events: none;
+}
+
+/* Piece 1: Leaves / top part (0.3s - 1.4s) */
+.nf-intro__layer--leaves {
+    clip-path: inset(var(--nf-leaves-y-max) calc(100% - var(--nf-leaves-x-max)) calc(100% - var(--nf-leaves-y-max)) var(--nf-leaves-x-min));
+    transform: scale(0.92);
+    opacity: 0;
+    will-change: clip-path, transform, opacity;
+}
+
+.nf-intro.is-playing .nf-intro__layer--leaves {
+    animation: nf-leaves-grow 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.3s forwards;
+}
+
+/* Piece 2: Logo body left-to-right wipe (1.1s - 2.4s) */
+.nf-intro__layer--body {
+    clip-path: inset(var(--nf-leaves-y-max) 100% calc(100% - var(--nf-bottom-y-min)) 0%);
+    opacity: 0;
+    will-change: clip-path, opacity;
+}
+
+.nf-intro.is-playing .nf-intro__layer--body {
+    animation: nf-body-wipe 1.3s cubic-bezier(0.22, 1, 0.36, 1) 1.1s forwards;
+}
+
+/* Piece 3: Bottom row from center (2.2s - 3.0s) */
+.nf-intro__layer--bottom {
+    clip-path: inset(var(--nf-bottom-y-min) 50% 0% 50%);
+    opacity: 0;
+    will-change: clip-path, opacity;
+}
+
+.nf-intro.is-playing .nf-intro__layer--bottom {
+    animation: nf-bottom-open 0.8s cubic-bezier(0.22, 1, 0.36, 1) 2.2s forwards;
+}
+
+/* Fallback simple reveal */
+.nf-intro--simple .nf-intro__layer--leaves,
+.nf-intro--simple .nf-intro__layer--bottom {
+    display: none;
+}
+
+.nf-intro--simple .nf-intro__layer--body {
+    clip-path: inset(100% 0% 0% 0%);
+}
+
+.nf-intro--simple.is-playing .nf-intro__layer--body {
+    animation: nf-simple-wipe 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.3s forwards;
+}
+
+.nf-intro__skip {
+    position: absolute;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    z-index: 2;
+    padding: 0.5rem 1rem;
+    border-radius: 9999px;
+    border: 1px solid rgba(23, 59, 45, 0.18);
+    background: rgba(255, 255, 255, 0.9);
+    color: #173b2d;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease, transform 0.2s ease;
+}
+
+.nf-intro.is-skippable .nf-intro__skip {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.nf-intro__skip:hover {
+    transform: translateY(-1px);
+}
+
+@keyframes nf-leaves-grow {
+    0% {
+        opacity: 0;
+        transform: scale(0.92);
+        clip-path: inset(var(--nf-leaves-y-max) calc(100% - var(--nf-leaves-x-max)) calc(100% - var(--nf-leaves-y-max)) var(--nf-leaves-x-min));
+    }
+    15% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+        clip-path: inset(0% calc(100% - var(--nf-leaves-x-max)) calc(100% - var(--nf-leaves-y-max)) var(--nf-leaves-x-min));
+    }
+}
+
+@keyframes nf-body-wipe {
+    0% {
+        opacity: 0;
+        clip-path: inset(var(--nf-leaves-y-max) 100% calc(100% - var(--nf-bottom-y-min)) 0%);
+    }
+    10% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 1;
+        clip-path: inset(var(--nf-leaves-y-max) 0% calc(100% - var(--nf-bottom-y-min)) 0%);
+    }
+}
+
+@keyframes nf-bottom-open {
+    0% {
+        opacity: 0;
+        clip-path: inset(var(--nf-bottom-y-min) 50% 0% 50%);
+    }
+    15% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 1;
+        clip-path: inset(var(--nf-bottom-y-min) 0% 0% 0%);
+    }
+}
+
+@keyframes nf-simple-wipe {
+    0% {
+        opacity: 0;
+        clip-path: inset(100% 0% 0% 0%);
+    }
+    100% {
+        opacity: 1;
+        clip-path: inset(0% 0% 0% 0%);
+    }
+}

@@ -2,9 +2,12 @@
     <div class="wrap auth-top">
         <div class="auth-grid">
             <section class="plain-card auth-card">
+                <div class="auth-brand">
+                    <x-brand.logo variant="auth" />
+                </div>
                 <span class="auth-chip"><span data-icon="wheat" data-icon-class="icon-4"></span> Native Kitchen Club</span>
                 <h1>Create Your Account</h1>
-                <p class="muted">Join Naati Basket and enjoy fresh vegetables harvested at dawn, delivered straight to your kitchen.</p>
+                <p class="muted">Join {{ brand()->name() }} and enjoy fresh vegetables harvested at dawn, delivered straight to your kitchen.</p>
 
                 <form wire:submit="register" id="register-form">
                     <div class="field">
@@ -77,7 +80,7 @@
                     <div class="field">
                         <label class="check-row check-row--terms">
                             <input type="checkbox" wire:model="terms" @error('terms') aria-invalid="true" @enderror>
-                            <span>I agree to Naati Basket's <b>Terms &amp; Conditions</b> and understand the <b>Privacy Policy</b> regarding daily harvest dispatches.</span>
+                            <span>I agree to {{ brand()->name() }}'s <b>Terms &amp; Conditions</b> and understand the <b>Privacy Policy</b> regarding daily harvest dispatches.</span>
                         </label>
                         @error('terms') <p class="field-error" role="alert">{{ $message }}</p> @enderror
                     </div>

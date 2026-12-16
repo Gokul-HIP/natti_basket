@@ -18,11 +18,11 @@ export const referralHowItWorks = [
 ];
 
 export const referralTerms = [
-  "Referral rewards apply only to eligible first-time Naati Basket customers.",
-  "Cashback is credited to your Naati Basket wallet after your friend's first eligible order is completed and delivered.",
+  `Referral rewards apply only to eligible first-time ${(window.NAATI_BRAND?.name || "Naati Fresh")} customers.`,
+  `Cashback is credited to your ${(window.NAATI_BRAND?.name || "Naati Fresh")} wallet after your friend's first eligible order is completed and delivered.`,
   "Referral codes cannot be used on your own account or combined with certain promotional offers.",
   "Minimum order value and delivery area conditions apply as per current offer terms.",
-  "Naati Basket reserves the right to update, modify, or discontinue referral offers at any time.",
+  `${(window.NAATI_BRAND?.name || "Naati Fresh")} reserves the right to update, modify, or discontinue referral offers at any time.`,
 ];
 
 export const referralStatusLabel = {
@@ -32,7 +32,7 @@ export const referralStatusLabel = {
 };
 
 export function buildReferralInviteMessage(code = REFERRAL_CODE) {
-  return `Hey! I've been shopping for fresh and quality products on Naati Basket. Join using my referral code ${code} and get ₹${FRIEND_REWARD_RUPEES} off your first eligible order. Let's enjoy farm-fresh goodness together!`;
+  return `Hey! I've been shopping for fresh and quality products on ${(window.NAATI_BRAND?.name || "Naati Fresh")}. Join using my referral code ${code} and get ₹${FRIEND_REWARD_RUPEES} off your first eligible order. Let's enjoy farm-fresh goodness together!`;
 }
 
 export function buildDemoReferralUrl(origin = window.location.origin) {

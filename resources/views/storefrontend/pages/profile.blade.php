@@ -10,7 +10,7 @@
                 <div class="card-head">
                     <div>
                         <h2 id="devices-title">Manage Devices</h2>
-                        <p class="muted">Active sessions signed in to your Naati Basket account</p>
+                        <p class="muted">Active sessions signed in to your {{ brand()->name() }} account</p>
                     </div>
                 </div>
 
@@ -92,7 +92,7 @@
             <div class="dialog__panel" role="alertdialog" aria-modal="true" aria-labelledby="signout-all-title">
                 <h2 class="dialog__title" id="signout-all-title">Sign out from all devices?</h2>
                 <p class="dialog__desc">
-                    Enter your password to end every active Naati Basket session, including this one. You will need to sign in again on each device.
+                    Enter your password to end every active {{ brand()->name() }} session, including this one. You will need to sign in again on each device.
                 </p>
                 <form wire:submit="logoutFromAllDevices" class="devices-confirm-form">
                     <div class="field">

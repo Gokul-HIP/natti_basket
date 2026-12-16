@@ -11,7 +11,7 @@ class NotFound extends Component
     {
         return view('storefrontend.pages.404')
             ->layout('storefrontend.layouts.app', [
-                'title' => 'Page not found — Naati Basket',
+                'title' => 'Page not found — '.brand()->name(),
                 'description' => 'The page you\'re looking for doesn\'t exist or has been moved.',
                 'bodyClass' => 'page-body',
                 'styles' => [

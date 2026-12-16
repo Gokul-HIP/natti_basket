@@ -52,8 +52,8 @@ class OrderConfirmation extends Component
             'order' => $order,
             'slotLabel' => $slotLabel,
         ])->layout('storefrontend.layouts.app', [
-            'title' => 'Order Confirmation — Naati Basket',
-            'description' => 'Your Naati Basket order confirmation.',
+            'title' => 'Order Confirmation — '.brand()->name(),
+            'description' => 'Your '.brand()->name().' order confirmation.',
             'bodyClass' => 'page-body page-confirmation',
             'styles' => [
                 0 => 'tokens',

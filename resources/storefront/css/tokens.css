@@ -43,7 +43,7 @@
   --shadow-lg: 0 10px 15px -3px oklch(0 0 0 / 0.1), 0 4px 6px -4px oklch(0 0 0 / 0.1);
   --shadow-2xl: 0 25px 50px -12px oklch(0 0 0 / 0.25);
 
-  --header-offset: 7rem;
+  --header-offset: 7.5rem;
   --wrap: 80rem;
   --page-x: 1.5rem;
 }

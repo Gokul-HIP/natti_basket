@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>{{ $title ?? 'Naati Basket' }}</title>
+    <title>{{ $title ?? brand()->name() }}</title>
+    <meta property="og:site_name" content="{{ brand()->name() }}">
     @if (! empty($description))
         <meta name="description" content="{{ $description }}">
     @endif
@@ -13,14 +14,21 @@
     @endif
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;700&family=Inter:wght@400;600&display=swap">
-    <link rel="icon" href="{{ asset('assets/logo-wbg.png') }}" type="image/png">
+    <link rel="icon" href="{{ brand()->logoUrl() ?? asset('assets/logo-wbg.png') }}" type="image/png">
+    <script>
+        window.NAATI_BRAND = @json(['name' => brand()->name(), 'logoUrl' => brand()->logoUrl()]);
+    </script>
     @foreach (($styles ?? ['tokens', 'base', 'layout', 'components', 'pages']) as $sheet)
         {{-- Outstanding requirement: publish resources/storefront/css → public/storefront/css (or add a Vite entry) before browser load works. --}}
         <link rel="stylesheet" href="{{ asset('storefront/css/'.$sheet.'.css') }}">
     @endforeach
+    @if (request()->routeIs('storefront.home') && brand()->hasLogo() && brand()->introEnabled())
+        <link rel="stylesheet" href="{{ asset('storefront/css/logo-intro.css') }}">
+    @endif
     @livewireStyles
 </head>
 <body class="{{ $bodyClass ?? '' }}">
+    <x-storefront.logo-intro />
     {{-- Outside page Livewire trees so chrome wipe / page morph cannot destroy indicators. --}}
     @auth
         <div id="wishlist-indicator-source" hidden>

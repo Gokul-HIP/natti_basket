@@ -56,7 +56,7 @@ function comingSoon(feature) {
   show({
     tone: "info",
     title: `${feature} isn't available yet.`,
-    body: "This part of Naati Basket is still being built, so there's nothing to open here.",
+    body: `This part of ${(window.NAATI_BRAND?.name || "Naati Fresh")} is still being built, so there's nothing to open here.`,
   });
 }
 

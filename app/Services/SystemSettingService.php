@@ -19,7 +19,7 @@ class SystemSettingService
 
     public const DEFAULT_MINIMUM_ORDER_VALUE_PAISE = 100000;
 
-    public const DEFAULT_MAINTENANCE_MESSAGE = 'Naatibasket is currently undergoing scheduled maintenance. Please check back shortly.';
+    public const DEFAULT_MAINTENANCE_MESSAGE = 'Naati Fresh is currently undergoing scheduled maintenance. Please check back shortly.';
 
     public function __construct(
         private readonly AuditLogger $auditLogger,

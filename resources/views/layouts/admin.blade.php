@@ -10,7 +10,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="csrf-token" content="{{ csrf_token() }}" />
 
-        <title>{{ $title ?? 'Dashboard' }} — NaatiBasket Admin</title>
+        <title>{{ $title ?? 'Dashboard' }} — {{ brand()->name() }} Admin</title>
 
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,7 +19,7 @@
             rel="stylesheet"
         />
 
-        <link rel="icon" href="{{ asset('assets/logo-wbg.png') }}" type="image/png">
+        <link rel="icon" href="{{ brand()->logoUrl() ?? asset('assets/logo-wbg.png') }}" type="image/png">
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
         @livewireStyles

@@ -75,7 +75,7 @@ class AdminAuthAndLayoutTest extends TestCase
         $dashboardResponse = $this->get(route('admin.dashboard'));
         $dashboardResponse
             ->assertOk()
-            ->assertSee('Naatibasket')
+            ->assertSee('Naati Fresh')
             ->assertSee('Priya Sharma')
             ->assertSee('Super Admin')
             ->assertSee('Sales Management')

@@ -37,15 +37,15 @@ class Product extends Component
     {
         $title = $this->catalogueProduct['name'] ?? 'Product';
         $description = $this->catalogueProduct['blurb']
-            ?? 'Farm-fresh produce from Naati Basket.';
+            ?? 'Farm-fresh produce from '.brand()->name().'.';
 
         return view('storefrontend.pages.product', [
             'catalogueProduct' => $this->catalogueProduct,
             'catalogueNotFound' => $this->notFound,
         ])->layout('storefrontend.layouts.app', [
             'title' => $this->notFound
-                ? 'Product not found — Naati Basket'
-                : $title.' — Naati Basket',
+                ? 'Product not found — '.brand()->name()
+                : $title.' — '.brand()->name(),
             'description' => $description,
             'bodyClass' => 'page-body page-product',
             'styles' => [

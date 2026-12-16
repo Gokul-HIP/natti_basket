@@ -2,7 +2,7 @@
     <!-- Top Action Bar & Greeter -->
     <x-admin.page-header
         :title="$greeting"
-        subtitle="Naatibasket daily operations shell across regional fulfillment hubs, order dispatch, and stock telemetry."
+        subtitle="{{ brand()->name() }} daily operations shell across regional fulfillment hubs, order dispatch, and stock telemetry."
     >
         <x-slot:eyebrow>
             <x-admin.badge variant="new" :dot="true">
@@ -67,7 +67,7 @@
     <!-- Explicit Status Notice -->
     @if ($showDemoPreview)
         <x-admin.alert type="warning" title="Demonstration Preview Mode Active (Sample UI Data Only)">
-            The figures and rows below are illustrative layout samples matching the Naatibasket UI specification—they are <strong>not</strong> live production metrics. Turn off Demo Layout Preview to return to Phase 1 empty states.
+            The figures and rows below are illustrative layout samples matching the {{ brand()->name() }} UI specification—they are <strong>not</strong> live production metrics. Turn off Demo Layout Preview to return to Phase 1 empty states.
         </x-admin.alert>
     @else
         <x-admin.alert type="info" title="Phase 1 Foundation Active — No Fabricated Metrics">

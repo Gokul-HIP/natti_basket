@@ -1,4 +1,4 @@
-<section class="benefit-strip" aria-label="Why Naati Basket">
+<section class="benefit-strip" aria-label="Why {{ brand()->name() }}">
     <ul class="wrap">
         <li>
             <span class="benefit-strip__icon"><span data-icon="truck" data-icon-class="icon-5"></span></span>

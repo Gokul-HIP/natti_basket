@@ -2,6 +2,9 @@
     <div class="wrap auth-top">
         <div class="auth-grid">
             <section class="plain-card auth-card">
+                <div class="auth-brand">
+                    <x-brand.logo variant="auth" />
+                </div>
                 <div class="auth-tabs" role="tablist">
                     <button type="button" role="tab" wire:click="switchTab('signin')" aria-selected="{{ $tab === 'signin' ? 'true' : 'false' }}">
                         <span data-icon="lock-keyhole" data-icon-class="icon-4"></span> Sign In
@@ -15,7 +18,7 @@
                     <div class="auth-copy">
                         <span class="auth-chip"><span class="auth-chip__dot" aria-hidden="true"></span> Account Recovery</span>
                         <h1>Reset Password</h1>
-                        <p class="muted">Enter the mobile number or email linked to your Naati Basket account and we'll send you reset instructions.</p>
+                        <p class="muted">Enter the mobile number or email linked to your {{ brand()->name() }} account and we'll send you reset instructions.</p>
                     </div>
                     <form wire:submit="sendPasswordResetLink" id="reset-form">
                         <div class="field">
@@ -108,7 +111,7 @@
                     <div class="auth-copy">
                         <span class="auth-chip"><span class="auth-chip__dot" aria-hidden="true"></span> Fresh Harvest Access</span>
                         <h1>Welcome Back!</h1>
-                        <p class="muted">Sign in to your Naati Basket account and continue shopping fresh.</p>
+                        <p class="muted">Sign in to your {{ brand()->name() }} account and continue shopping fresh.</p>
                     </div>
                     <form wire:submit="login" id="signin-form">
                         <div class="field">
@@ -145,7 +148,7 @@
                         <button type="button" class="btn btn-secondary btn-block" wire:click="startOtp" wire:loading.attr="disabled">
                             <span data-icon="smartphone" data-icon-class="icon-4"></span> Sign in via One-Time Password (OTP)
                         </button>
-                        <p class="auth-switch">New to Naati Basket? <a href="{{ route('storefront.register') }}">Create an Account</a></p>
+                        <p class="auth-switch">New to {{ brand()->name() }}? <a href="{{ route('storefront.register') }}">Create an Account</a></p>
                     </form>
                 @endif
 

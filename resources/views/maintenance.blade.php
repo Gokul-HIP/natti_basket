@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Maintenance — Naatibasket</title>
+    <title>Maintenance — {{ brand()->name() }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-[var(--nb-canvas)] text-[var(--nb-text-primary)] flex items-center justify-center p-6">
@@ -18,7 +18,7 @@
             We will be back shortly
         </h1>
         <p class="text-sm leading-relaxed text-[var(--nb-text-secondary)]">
-            {{ $message }}
+            {{ preg_replace('/\bnaati\s?basket\b/i', brand()->name(), $message) }}
         </p>
         <div class="pt-2 flex justify-center gap-3">
             @auth

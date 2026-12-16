@@ -2,12 +2,29 @@
 
 namespace App\Livewire\Admin\Settings;
 
+use App\Services\BrandSettings;
 use App\Services\SystemSettingService;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\WithFileUploads;
 
 class Index extends Component
 {
+    use WithFileUploads;
+
+    public string $brandName = BrandSettings::DEFAULT_NAME;
+
+    public ?TemporaryUploadedFile $brandLogoUpload = null;
+
+    public ?string $existingBrandLogoUrl = null;
+
+    public bool $removeBrandLogo = false;
+
+    public bool $brandIntroEnabled = true;
+
     public string $minimumOrderValueRupees = '300.00';
 
     public bool $maintenanceEnabled = false;
@@ -18,9 +35,13 @@ class Index extends Component
 
     public ?string $maintenanceUpdatedAt = null;
 
-    public function mount(SystemSettingService $settings): void
+    public function mount(SystemSettingService $settings, BrandSettings $brandSettings): void
     {
         abort_unless(auth()->user()?->can('settings.view'), 403);
+
+        $this->brandName = $brandSettings->name();
+        $this->existingBrandLogoUrl = $brandSettings->logoUrl();
+        $this->brandIntroEnabled = $brandSettings->introEnabled();
 
         $this->minimumOrderValueRupees = number_format($settings->minimumOrderValuePaise() / 100, 2, '.', '');
         $state = $settings->maintenanceState();
@@ -28,6 +49,97 @@ class Index extends Component
         $this->maintenanceMessage = $state['message'];
         $this->maintenanceUpdatedBy = $state['updated_by_name'];
         $this->maintenanceUpdatedAt = $state['updated_at'];
+    }
+
+    public function updatedBrandLogoUpload(): void
+    {
+        $this->resetErrorBag('brandLogoUpload');
+
+        if (! $this->brandLogoUpload instanceof UploadedFile) {
+            return;
+        }
+
+        try {
+            $this->validateOnly(
+                'brandLogoUpload',
+                [
+                    'brandLogoUpload' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:2048', 'dimensions:min_width=600'],
+                ],
+                [
+                    'brandLogoUpload.mimes' => 'Logo must be a PNG, WebP, or JPG image. SVG files are not allowed.',
+                    'brandLogoUpload.dimensions' => 'Logo image must be at least 600px wide.',
+                ]
+            );
+            $this->removeBrandLogo = false;
+        } catch (ValidationException $e) {
+            $this->brandLogoUpload = null;
+            $this->dispatch(
+                'naati-toast',
+                type: 'error',
+                title: 'Invalid Brand Logo',
+                message: collect($e->errors())->flatten()->first() ?? 'Logo must be PNG, WebP, or JPG (max 2 MB, min 600px wide).',
+            );
+
+            throw $e;
+        }
+    }
+
+    public function removeBrandLogoAction(): void
+    {
+        $this->resetErrorBag('brandLogoUpload');
+
+        if ($this->brandLogoUpload !== null) {
+            $this->brandLogoUpload = null;
+            $this->dispatch('naati-toast', type: 'info', title: 'Selection Cleared', message: 'Selected brand logo preview cleared.');
+
+            return;
+        }
+
+        if ($this->existingBrandLogoUrl !== null && ! $this->removeBrandLogo) {
+            $this->removeBrandLogo = true;
+            $this->dispatch('naati-toast', type: 'info', title: 'Logo Marked for Removal', message: 'Existing brand logo will be removed when you save.');
+        }
+    }
+
+    public function restoreBrandLogo(): void
+    {
+        $this->removeBrandLogo = false;
+    }
+
+    public function toggleBrandIntro(): void
+    {
+        abort_unless(auth()->user()?->can('settings.update'), 403);
+        $this->brandIntroEnabled = ! $this->brandIntroEnabled;
+    }
+
+    public function saveBrandSettings(BrandSettings $brandSettings): void
+    {
+        abort_unless(auth()->user()?->can('settings.update'), 403);
+
+        $this->validate([
+            'brandName' => ['required', 'string', 'max:60'],
+            'brandLogoUpload' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:2048', 'dimensions:min_width=600'],
+            'brandIntroEnabled' => ['boolean'],
+        ], [
+            'brandLogoUpload.mimes' => 'Logo must be a PNG, WebP, or JPG image. SVG files are not allowed.',
+            'brandLogoUpload.dimensions' => 'Logo image must be at least 600px wide.',
+        ]);
+
+        $brandSettings->update(
+            actor: auth()->user(),
+            name: $this->brandName,
+            logoUpload: $this->brandLogoUpload instanceof UploadedFile ? $this->brandLogoUpload : null,
+            removeLogo: $this->removeBrandLogo,
+            introEnabled: $this->brandIntroEnabled,
+        );
+
+        $this->brandName = $brandSettings->name();
+        $this->existingBrandLogoUrl = $brandSettings->logoUrl();
+        $this->brandIntroEnabled = $brandSettings->introEnabled();
+        $this->brandLogoUpload = null;
+        $this->removeBrandLogo = false;
+
+        $this->dispatch('naati-toast', type: 'success', title: 'Brand Settings Saved', message: 'Brand name, logo, and intro preferences updated.');
     }
 
     public function saveMinimumOrderValue(SystemSettingService $settings): void

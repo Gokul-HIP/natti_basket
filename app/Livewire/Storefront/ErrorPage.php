@@ -11,7 +11,7 @@ class ErrorPage extends Component
     {
         return view('storefrontend.pages.error')
             ->layout('storefrontend.layouts.app', [
-                'title' => 'This page didn\'t load — Naati Basket',
+                'title' => 'This page didn\'t load — '.brand()->name(),
                 'description' => 'Something went wrong on our end. You can try refreshing or head back home.',
                 'bodyClass' => 'page-body',
                 'styles' => [

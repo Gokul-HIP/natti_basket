@@ -22,7 +22,7 @@
                     <x-admin.input label="Store Name" name="name" wire:model="name" placeholder="e.g. Jayanagar Fresh Hub" required />
                     <x-admin.input label="Contact Person / Manager" name="contact_person" wire:model="contact_person" placeholder="e.g. Suresh Gowda" required />
                     <x-admin.input label="Mobile Number" name="mobile_number" wire:model="mobile_number" placeholder="e.g. 9876543210" required />
-                    <x-admin.input label="Email" name="email" type="email" wire:model="email" placeholder="store@naatibasket.com" />
+                    <x-admin.input label="Email" name="email" type="email" wire:model="email" placeholder="store@naatifresh.com" />
                     <x-admin.select label="City" name="city_id" wire:model.live="city_id" :options="$cityOptions" placeholder="Select active city..." required />
                     <x-admin.select label="Area" name="area_id" wire:model="area_id" :options="$areaOptions" placeholder="Select active area..." required />
                 </div>

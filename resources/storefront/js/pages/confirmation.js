@@ -9,7 +9,7 @@ const orderId = new URLSearchParams(window.location.search).get("id") || "";
 
 function render() {
   const order = orderId ? findOrderById(orderId) : null;
-  if (order) document.title = `Order #${order.id} Received — Naati Basket`;
+  if (order) document.title = `Order #${order.id} Received — ${(window.NAATI_BRAND?.name || "Naati Fresh")}`;
   const main = document.getElementById("main");
   main.innerHTML = `<div class="wrap page-pad">${order ? confirmation(order) : missing()}</div>`;
   fillIcons(main);

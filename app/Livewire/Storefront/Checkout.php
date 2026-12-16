@@ -299,8 +299,8 @@ class Checkout extends Component
             'minimumPaise' => $minimumPaise,
             'belowMinimum' => $merchandisePaise < $minimumPaise,
         ])->layout('storefrontend.layouts.app', [
-            'title' => 'Checkout — Naati Basket',
-            'description' => 'Complete your farm-fresh vegetable basket order with Naati Basket.',
+            'title' => 'Checkout — '.brand()->name(),
+            'description' => 'Complete your farm-fresh vegetable basket order with '.brand()->name().'.',
             'bodyClass' => 'page-body page-checkout',
             'styles' => [
                 0 => 'tokens',

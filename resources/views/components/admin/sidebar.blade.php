@@ -33,7 +33,7 @@
             <a href="{{ $user && method_exists($user, 'hasRole') && $user->hasRole(\App\Enums\AgronomistRole::Agronomist->value) ? route('agronomist.dashboard') : route('admin.dashboard') }}" class="flex items-center gap-2.5 min-w-0">
                 <x-admin.brand-logo size="md" />
                 <div class="flex flex-col min-w-0" x-show="!sidebarCollapsed" x-transition.opacity.duration.150ms>
-                    <span class="font-title-sm text-primary tracking-tight truncate">NaatiBasket</span>
+                    <span class="font-title-sm text-primary tracking-tight truncate"><x-brand.name /></span>
                     <span class="font-label-sm text-secondary uppercase font-semibold tracking-wider">Admin Ops</span>
                 </div>
             </a>

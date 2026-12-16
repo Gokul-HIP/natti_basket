@@ -303,8 +303,8 @@ class Address extends Component
             'confirming' => $confirming,
             'noServiceAreas' => $cities === [],
         ])->layout('storefrontend.layouts.app', [
-            'title' => 'Delivery Addresses — Naati Basket',
-            'description' => 'Manage your Naati Basket delivery addresses.',
+            'title' => 'Delivery Addresses — '.brand()->name(),
+            'description' => 'Manage your '.brand()->name().' delivery addresses.',
             'bodyClass' => 'page-body page-address',
             'styles' => [
                 0 => 'tokens',

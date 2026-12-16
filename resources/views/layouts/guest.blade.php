@@ -5,7 +5,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="csrf-token" content="{{ csrf_token() }}" />
 
-        <title>{{ $title ?? 'Sign In' }} — Naatibasket Admin</title>
+        <title>{{ $title ?? 'Sign In' }} — {{ brand()->name() }} Admin</title>
 
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,7 +14,7 @@
             rel="stylesheet"
         />
 
-        <link rel="icon" href="{{ asset('assets/logo-wbg.png') }}" type="image/png">
+        <link rel="icon" href="{{ brand()->logoUrl() ?? asset('assets/logo-wbg.png') }}" type="image/png">
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
@@ -25,7 +25,7 @@
                     <a href="{{ url('/') }}" class="inline-flex items-center gap-3 group">
                         <x-admin.brand-logo size="lg" />
                         <div class="text-left">
-                            <span class="block font-headline-md text-primary tracking-tight">Naatibasket</span>
+                            <span class="block font-headline-md text-primary tracking-tight"><x-brand.name /></span>
                             <span class="block font-label-sm uppercase text-secondary tracking-wider">Admin Operations</span>
                         </div>
                     </a>
@@ -40,7 +40,7 @@
                 </div>
 
                 <p class="text-center font-body-sm text-outline">
-                    Authorized Naatibasket operations staff only. Protected session authentication.
+                    Authorized {{ brand()->name() }} operations staff only. Protected session authentication.
                 </p>
             </div>
         </div>

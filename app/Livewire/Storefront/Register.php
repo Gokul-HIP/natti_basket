@@ -9,17 +9,8 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
-use Livewire\Attributes\Layout;
 use Livewire\Component;
 
-#[Layout('storefrontend.layouts.app', [
-    'title' => 'Create Your Account — Naati Basket',
-    'description' => 'Join Naati Basket and enjoy fresh vegetables harvested at dawn, delivered straight to your kitchen.',
-    'bodyClass' => 'page-body page-body--auth page-register',
-    'styles' => ['tokens', 'base', 'layout', 'components', 'pages', 'auth-pages'],
-    'pageScript' => 'auth-chrome',
-    'robots' => 'noindex',
-])]
 class Register extends Component
 {
     public string $name = '';
@@ -94,6 +85,13 @@ class Register extends Component
         return view('storefrontend.pages.register', [
             'termsVersion' => config('naatibasket.terms_version', '1.0'),
             'passwordStrength' => $this->passwordStrength(),
+        ])->layout('storefrontend.layouts.app', [
+            'title' => 'Create Your Account — '.brand()->name(),
+            'description' => 'Join '.brand()->name().' and enjoy fresh vegetables harvested at dawn, delivered straight to your kitchen.',
+            'bodyClass' => 'page-body page-body--auth page-register',
+            'styles' => ['tokens', 'base', 'layout', 'components', 'pages', 'auth-pages'],
+            'pageScript' => 'auth-chrome',
+            'robots' => 'noindex',
         ]);
     }
 

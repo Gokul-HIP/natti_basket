@@ -11,8 +11,8 @@ class Wallet extends Component
     {
         return view('storefrontend.pages.wallet')
             ->layout('storefrontend.layouts.app', [
-                'title' => 'My Wallet — Naati Basket',
-                'description' => 'View your Naati Basket wallet balance and history.',
+                'title' => 'My Wallet — '.brand()->name(),
+                'description' => 'View your '.brand()->name().' wallet balance and history.',
                 'bodyClass' => 'page-body page-wallet',
                 'styles' => [
                     0 => 'tokens',

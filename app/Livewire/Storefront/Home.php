@@ -224,7 +224,7 @@ class Home extends Component
                 'variantsSupported' => false,
             ],
         ])->layout('storefrontend.layouts.app', [
-            'title' => 'Naati Basket — Farm-fresh vegetables in Bengaluru',
+            'title' => brand()->name().' — Farm-fresh vegetables in Bengaluru',
             'description' => 'Fresh, naati vegetables sourced from local farmers and delivered to your doorstep in Bengaluru.',
             'bodyClass' => '',
             'styles' => [

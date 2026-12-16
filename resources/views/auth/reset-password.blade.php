@@ -5,7 +5,7 @@
         <div class="space-y-1">
             <h1 class="font-headline-lg text-primary tracking-tight">Create new password</h1>
             <p class="font-body-md text-on-surface-variant">
-                Choose a strong password for your Naatibasket operations account.
+                Choose a strong password for your {{ brand()->name() }} operations account.
             </p>
         </div>
 

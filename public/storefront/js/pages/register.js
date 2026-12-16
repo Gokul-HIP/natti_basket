@@ -65,7 +65,7 @@ function strengthHtml() {
 }
 
 function benefitStrip() {
-  return `<section class="benefit-strip" aria-label="Why Naati Basket"><ul class="wrap">
+  return `<section class="benefit-strip" aria-label=`Why ${(window.NAATI_BRAND?.name || "Naati Fresh")}`><ul class="wrap">
     <li><span class="benefit-strip__icon">${icon("truck", "icon-5")}</span><span><b>6 AM Slot Delivery</b><small>Guaranteed morning dispatch</small></span></li>
     <li><span class="benefit-strip__icon">${icon("droplets", "icon-5")}</span><span><b>Ozone Washed</b><small>Cleaned without chemical residue</small></span></li>
     <li><span class="benefit-strip__icon">${icon("qr-code", "icon-5")}</span><span><b>Batch Traceability</b><small>Know your farmer on every pack</small></span></li>
@@ -103,7 +103,7 @@ function render() {
     <section class="plain-card auth-card">
       <span class="auth-chip">${icon("wheat", "icon-4")} Native Kitchen Club</span>
       <h1>Create Your Account</h1>
-      <p class="muted">Join Naati Basket and enjoy fresh vegetables harvested at dawn, delivered straight to your kitchen.</p>
+      <p class="muted">Join ${(window.NAATI_BRAND?.name || "Naati Fresh")} and enjoy fresh vegetables harvested at dawn, delivered straight to your kitchen.</p>
       <form id="register-form" novalidate>
         <div class="field">
           <div class="field__label-row">
@@ -189,7 +189,7 @@ function render() {
         <div class="field">
           <label class="check-row check-row--terms">
             <input type="checkbox" name="terms" ${terms ? "checked" : ""} ${errors.terms ? 'aria-invalid="true"' : ""}>
-            <span>I agree to Naati Basket's <b>Terms &amp; Conditions</b> and understand the <b>Privacy Policy</b> regarding daily harvest dispatches.</span>
+            <span>I agree to ${(window.NAATI_BRAND?.name || "Naati Fresh")}'s <b>Terms &amp; Conditions</b> and understand the <b>Privacy Policy</b> regarding daily harvest dispatches.</span>
           </label>
           ${errors.terms ? `<p class="field-error" role="alert">${esc(errors.terms)}</p>` : ""}
         </div>

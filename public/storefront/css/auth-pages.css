@@ -58,6 +58,38 @@
   border-radius: var(--radius-2xl);
   background: var(--card);
   box-shadow: var(--shadow-xs, var(--shadow));
+}
+
+:is(.page-login, .page-register) .auth-brand {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+
+:is(.page-login, .page-register) .auth-brand img {
+  display: block;
+  height: 56px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+:is(.page-login, .page-register) .auth-brand > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+:is(.page-login, .page-register) .auth-brand > span svg {
+  width: 1.375rem;
+  height: 1.375rem;
+  flex-shrink: 0;
+}
   padding: 1.5rem;
 }
 

@@ -290,7 +290,7 @@
                 key: payload.keyId,
                 amount: payload.amount,
                 currency: payload.currency || 'INR',
-                name: 'Naati Basket',
+                name: @js(brand()->name()),
                 description: 'Order ' + (payload.orderCode || ''),
                 image: '{{ asset('assets/logo-wbg.png') }}',
                 order_id: payload.orderId,

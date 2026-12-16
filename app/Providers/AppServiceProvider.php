@@ -73,6 +73,16 @@ class AppServiceProvider extends ServiceProvider
             $this->app->make(PaymentGatewayInterface::class);
         }
 
+        try {
+            $brandName = brand()->name();
+            config([
+                'app.name' => $brandName,
+                'mail.from.name' => $brandName,
+            ]);
+        } catch (\Throwable) {
+            // Gracefully fall back before migrations/tables exist.
+        }
+
         Gate::policy(User::class, StaffPolicy::class);
         Gate::policy(Role::class, RolePolicy::class);
         Gate::policy(CustomerProfile::class, CustomerPolicy::class);

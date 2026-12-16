@@ -128,7 +128,7 @@ class Orders extends Component
                 ['id' => 'cancelled', 'label' => 'Cancelled'],
             ],
         ])->layout('storefrontend.layouts.app', [
-            'title' => 'My Orders — Naati Basket',
+            'title' => 'My Orders — '.brand()->name(),
             'description' => 'Track and manage your recent farm-to-kitchen harvest orders.',
             'bodyClass' => 'page-body page-orders',
             'styles' => [

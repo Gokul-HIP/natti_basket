@@ -78,8 +78,8 @@ class Wishlist extends Component
             ],
             'wishlistSlugs' => $wishlistSlugs,
         ])->layout('storefrontend.layouts.app', [
-            'title' => 'My Wishlist — Naati Basket',
-            'description' => 'Your saved farm-fresh favourites from Naati Basket.',
+            'title' => 'My Wishlist — '.brand()->name(),
+            'description' => 'Your saved farm-fresh favourites from '.brand()->name().'.',
             'bodyClass' => 'page-body page-wishlist',
             'styles' => [
                 0 => 'tokens',

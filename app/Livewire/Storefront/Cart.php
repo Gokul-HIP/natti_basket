@@ -359,7 +359,7 @@ class Cart extends Component
                 'authenticated' => $authenticated,
             ],
         ])->layout('storefrontend.layouts.app', [
-            'title' => 'My Basket — Naati Basket',
+            'title' => 'My Basket — '.brand()->name(),
             'description' => 'Review your farm-fresh basket before checkout.',
             'bodyClass' => 'page-body page-cart',
             'styles' => [

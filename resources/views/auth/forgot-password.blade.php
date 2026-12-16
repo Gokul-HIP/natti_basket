@@ -40,7 +40,7 @@
                         required
                         autofocus
                         autocomplete="email"
-                        placeholder="operations@naatibasket.com"
+                        placeholder="operations@naatifresh.com"
                         class="w-full rounded-control border border-input-border bg-input-bg pl-10 pr-3.5 py-2.5 text-body-md text-input-text placeholder:text-input-placeholder focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15"
                     />
                 </div>

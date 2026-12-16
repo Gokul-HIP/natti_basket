@@ -1,7 +1,7 @@
 <div class="space-y-6">
     <x-admin.page-header
         title="Permission Matrix"
-        subtitle="Cross-role permission governance across all Naatibasket operational modules."
+        subtitle="Cross-role permission governance across all {{ brand()->name() }} operational modules."
         :breadcrumbs="[
             ['label' => 'Administration'],
             ['label' => 'Roles & Permissions', 'url' => route('admin.roles.index')],

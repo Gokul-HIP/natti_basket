@@ -47,7 +47,7 @@ function banner() {
     <div class="referral-banner__copy">
       <p class="eyebrow eyebrow--primary">Refer &amp; Earn Program</p>
       <h2 id="referral-banner-heading">Good Food Is Better When Shared!</h2>
-      <p>Invite your friends to Naati Basket. When they place their first eligible order, you both get rewarded!</p>
+      <p>Invite your friends to ${(window.NAATI_BRAND?.name || "Naati Fresh")}. When they place their first eligible order, you both get rewarded!</p>
       <div class="reward-pair">
         <div class="reward-pair__card reward-pair__card--you">
           <span class="reward-pair__icon">${icon("wallet", "icon-5")}</span>
@@ -299,7 +299,7 @@ async function onClick(event) {
   if (event.target.closest("[data-share]")) {
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Join Naati Basket", text: message, url });
+        await navigator.share({ title: `Join ${(window.NAATI_BRAND?.name || "Naati Fresh")}`, text: message, url });
         return;
       } catch (error) {
         if (error?.name === "AbortError") return;

@@ -38,7 +38,7 @@
             <x-admin.empty-state
                 icon="menu_book"
                 title="No recipes found"
-                description="Create a recipe and link relevant NaatiBasket products."
+                description="Create a recipe and link relevant {{ brand()->name() }} products."
             />
         @else
             <div class="overflow-x-auto">

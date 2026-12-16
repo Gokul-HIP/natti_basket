@@ -11,8 +11,8 @@ class Referral extends Component
     {
         return view('storefrontend.pages.referral')
             ->layout('storefrontend.layouts.app', [
-                'title' => 'Refer & Earn — Naati Basket',
-                'description' => 'Share Naati Basket and earn referral rewards.',
+                'title' => 'Refer & Earn — '.brand()->name(),
+                'description' => 'Share '.brand()->name().' and earn referral rewards.',
                 'bodyClass' => 'page-body page-referral',
                 'styles' => [
                     0 => 'tokens',

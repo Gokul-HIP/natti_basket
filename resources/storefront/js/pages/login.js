@@ -70,7 +70,7 @@ function fieldControl({ id, name, type = "text", value, placeholder = "", autoco
 }
 
 function benefitStrip() {
-  return `<section class="benefit-strip" aria-label="Why Naati Basket"><ul class="wrap">
+  return `<section class="benefit-strip" aria-label=`Why ${(window.NAATI_BRAND?.name || "Naati Fresh")}`><ul class="wrap">
     <li><span class="benefit-strip__icon">${icon("truck", "icon-5")}</span><span><b>6 AM Slot Delivery</b><small>Guaranteed morning dispatch</small></span></li>
     <li><span class="benefit-strip__icon">${icon("droplets", "icon-5")}</span><span><b>Ozone Washed</b><small>Cleaned without chemical residue</small></span></li>
     <li><span class="benefit-strip__icon">${icon("qr-code", "icon-5")}</span><span><b>Batch Traceability</b><small>Know your farmer on every pack</small></span></li>
@@ -119,7 +119,7 @@ function signInHtml() {
   return `<div class="auth-copy">
       <span class="auth-chip"><span class="auth-chip__dot" aria-hidden="true"></span> Fresh Harvest Access</span>
       <h1>Welcome Back!</h1>
-      <p class="muted">Sign in to your Naati Basket account and continue shopping fresh.</p>
+      <p class="muted">Sign in to your ${(window.NAATI_BRAND?.name || "Naati Fresh")} account and continue shopping fresh.</p>
     </div>
     <form id="signin-form" novalidate>
       <div class="field">
@@ -159,7 +159,7 @@ function signInHtml() {
       <button type="submit" class="btn btn-primary btn-block" ${pending ? "disabled" : ""}>${pending ? "Signing in…" : `Login ${icon("arrow-right", "icon-4")}`}</button>
       <p class="or-line"><span>Or sign in with OTP</span></p>
       <button type="button" class="btn btn-secondary btn-block" data-otp ${pending ? "disabled" : ""}>${icon("smartphone", "icon-4")} Sign in via One-Time Password (OTP)</button>
-      <p class="auth-switch">New to Naati Basket? <a href="/register">Create an Account</a></p>
+      <p class="auth-switch`>New to ${(window.NAATI_BRAND?.name || "Naati Fresh")}? <a href=`/register">Create an Account</a></p>
     </form>`;
 }
 
@@ -215,7 +215,7 @@ function resetHtml() {
   return `<div class="auth-copy">
       <span class="auth-chip"><span class="auth-chip__dot" aria-hidden="true"></span> Account Recovery</span>
       <h1>Reset Password</h1>
-      <p class="muted">Enter the mobile number or email linked to your Naati Basket account and we'll send you reset instructions.</p>
+      <p class="muted">Enter the mobile number or email linked to your ${(window.NAATI_BRAND?.name || "Naati Fresh")} account and we'll send you reset instructions.</p>
     </div>
     <form id="reset-form" novalidate>
       <div class="field">

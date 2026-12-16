@@ -341,7 +341,7 @@
   <section id="reasons" class="reasons" aria-labelledby="reasons-heading">
     <div class="wrap">
       <p class="eyebrow">05 / Our promise</p>
-      <h2 id="reasons-heading" class="section-title">Why Choose Naati Basket?</h2>
+      <h2 id="reasons-heading" class="section-title">Why Choose {{ brand()->name() }}?</h2>
       <div class="reason-grid">
         <div class="reason">
           <span class="reason__icon"><span data-icon="sprout" data-icon-class="icon-5"></span></span>

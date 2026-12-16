@@ -136,8 +136,8 @@ class Profile extends Component
         return view('storefrontend.pages.profile', [
             'deviceSessions' => $deviceSessions,
         ])->layout('storefrontend.layouts.app', [
-            'title' => 'My Profile — Naati Basket',
-            'description' => 'Manage your Naati Basket profile and preferences.',
+            'title' => 'My Profile — '.brand()->name(),
+            'description' => 'Manage your '.brand()->name().' profile and preferences.',
             'bodyClass' => 'page-body page-profile',
             'styles' => [
                 0 => 'tokens',

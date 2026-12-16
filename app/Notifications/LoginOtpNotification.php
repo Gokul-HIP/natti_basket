@@ -29,7 +29,7 @@ class LoginOtpNotification extends Notification
         $action = $this->purpose === 'password_reset' ? 'reset your password' : 'sign in';
 
         return (new MailMessage)
-            ->subject('Your Naati Basket verification code')
+            ->subject('Your '.brand()->name().' verification code')
             ->greeting('Hello '.$notifiable->name.',')
             ->line("Use this one-time code to {$action}:")
             ->line('**'.$this->code.'**')

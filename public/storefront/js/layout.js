@@ -61,6 +61,11 @@ function accountActionHtml() {
   return `<a class="btn btn-primary btn-sm header-signin" href="/login" data-testid="header-signin">Sign In</a>`;
 }
 
+function brandInfo() {
+  const b = (typeof window !== "undefined" && window.NAATI_BRAND) || {};
+  return { name: b.name || "Naati Fresh", logoUrl: b.logoUrl || null };
+}
+
 function headerHtml(home, address) {
   const search = home
     ? `<label class="search">${icon("search", "icon-4")}<input type="text" placeholder="Search for fresh vegetables..." aria-label="Search for fresh vegetables"></label>`
@@ -74,8 +79,13 @@ function headerHtml(home, address) {
       ).join("")}</nav>`
     : "";
 
+  const brand = brandInfo();
+  const logoInner = brand.logoUrl
+    ? `<img src="${escapeHtml(brand.logoUrl)}" alt="${escapeHtml(brand.name)}" class="logo__img">`
+    : `${icon("leaf", "icon-5")} ${escapeHtml(brand.name.toUpperCase())}`;
+
   return `<div class="wrap site-header__bar">
-      <a class="logo" href="/">${icon("leaf", "icon-5")} NAATI BASKET</a>
+      <a class="logo" href="/" data-brand-logo-target>${logoInner}</a>
       ${deliverLink("deliver-to--desktop", address)}
       ${search}
       <div class="header-actions">
@@ -90,12 +100,13 @@ function headerHtml(home, address) {
 }
 
 function footerHtml() {
+  const brand = brandInfo();
   const links = ["About Us", "Contact", "FAQs", "Privacy Policy", "Terms"]
     .map((label) => `<li>${label}</li>`)
     .join("");
   return `<div class="wrap site-footer__grid">
       <div>
-        <p class="site-footer__brand">NAATI BASKET</p>
+        <p class="site-footer__brand">${escapeHtml(brand.name.toUpperCase())}</p>
         <p class="site-footer__blurb">Farm-fresh, authentic, and traceable Indian produce harvested daily and delivered with care to your kitchen.</p>
       </div>
       <div>
@@ -105,7 +116,7 @@ function footerHtml() {
       <div>
         <h2>Connect With Us</h2>
         <div class="site-footer__social">${icon("share-2", "icon-5")}${icon("mail", "icon-5")}</div>
-        <p class="site-footer__copy">© 2025 NAATI BASKET. All rights reserved.</p>
+        <p class="site-footer__copy">© 2025 ${escapeHtml(brand.name.toUpperCase())}. All rights reserved.</p>
       </div>
     </div>`;
 }
@@ -263,6 +274,7 @@ export function mountChrome({ home = false } = {}) {
       bindCategoryNav();
       bindScrollSpy();
     }
+    window.dispatchEvent(new CustomEvent("naati:header-mounted"));
   }
   if (footer) {
     footer.classList.add("site-footer");

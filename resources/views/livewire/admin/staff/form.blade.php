@@ -46,7 +46,7 @@
                         type="email"
                         wire:model="email"
                         icon="mail"
-                        placeholder="kavya@naatibasket.com"
+                        placeholder="kavya@naatifresh.com"
                         required
                     />
 

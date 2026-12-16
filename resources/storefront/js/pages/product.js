@@ -51,7 +51,7 @@ function checks(item) {
 }
 
 function renderNotFound() {
-  document.title = "Product not found — Naati Basket";
+  document.title = `Product not found — ${window.NAATI_BRAND?.name || "Naati Fresh"}`;
   document.getElementById("main").innerHTML = `<div class="center-screen">
     <div>
       <h1 class="font-display" style="font-size:1.875rem;font-weight:500" data-testid="product-not-found">Product not found</h1>
@@ -92,7 +92,7 @@ function render() {
   const panel = { love, use, store, details }[tab];
   const recipe = (product.recipes || []).find((item) => item.id === recipeId) || null;
 
-  document.title = `${product.name} — Naati Basket`;
+  document.title = `${product.name} — ${window.NAATI_BRAND?.name || "Naati Fresh"}`;
   const desc = document.querySelector('meta[name="description"]');
   if (desc) desc.setAttribute("content", product.blurb);
 
