@@ -7,6 +7,7 @@
 
 import { cataloguePayload, packsFor, productsFromCatalogue } from "./data/products.js";
 import { KEYS, notifyStore, readJson, writeJson } from "./store.js";
+import { NaatiUI } from "./ui-dialog.js";
 
 export const FARM_DISCOUNT = 15;
 export const GIFT_PREFIX = "gift:";
@@ -278,7 +279,18 @@ export function addToCart(key, delta = 1) {
 
   if (isAuthenticatedCart()) {
     return addToServerCart(key, delta).catch((error) => {
-      window.alert(error?.message || "Unable to update cart");
+      const rawMessage = String(error?.message || "Unable to update cart");
+      const target = resolveCartTarget(key);
+      const productName = target?.product?.name;
+      const isOutOfStock = /out of stock/i.test(rawMessage);
+      NaatiUI.alert({
+        title: isOutOfStock ? "Out of stock" : "Could not add item",
+        message: isOutOfStock && productName
+          ? `${productName} is out of stock right now. Please check back soon.`
+          : rawMessage,
+        tone: isOutOfStock ? "warning" : "error",
+        confirmText: "Got it",
+      });
     });
   }
 
@@ -483,7 +495,12 @@ export async function maybeMergeGuestCart() {
     setAuthCache(payload.qty_map || {}, payload.count ?? 0);
 
     if (payload.message) {
-      window.alert(payload.message);
+      NaatiUI.alert({
+        title: "Basket update",
+        message: payload.message,
+        tone: "warning",
+        confirmText: "Got it",
+      });
     }
     return payload;
   })().finally(() => {

@@ -337,8 +337,12 @@
                         <ul class="review-lines">
                             @foreach ($lines as $line)
                                 <li wire:key="checkout-line-{{ $line['id'] }}">
-                                    <span class="review-line__thumb">
-                                        <img src="{{ $line['image_url'] ?? asset('storefront/assets/images/hero-basket.jpg') }}" alt="{{ $line['name'] }}" width="44" height="44">
+                                    <span class="review-line__thumb{{ empty($line['image_url']) ? ' is-placeholder' : '' }}">
+                                        @if (! empty($line['image_url']))
+                                            <img src="{{ $line['image_url'] }}" alt="{{ $line['name'] }}" width="48" height="48">
+                                        @else
+                                            <x-storefront.icon name="shopping-basket" class="icon-5" />
+                                        @endif
                                     </span>
                                     <div class="review-line__copy">
                                         <b>{{ $line['name'] }}</b>
@@ -349,8 +353,12 @@
                             @endforeach
                             @foreach ($basketLines as $basketLine)
                                 <li wire:key="checkout-basket-{{ $basketLine['id'] }}">
-                                    <span class="review-line__thumb">
-                                        <img src="{{ $basketLine['image_url'] ?? asset('storefront/assets/images/hero-basket.jpg') }}" alt="{{ $basketLine['name'] }}" width="44" height="44">
+                                    <span class="review-line__thumb{{ empty($basketLine['image_url']) ? ' is-placeholder' : '' }}">
+                                        @if (! empty($basketLine['image_url']))
+                                            <img src="{{ $basketLine['image_url'] }}" alt="{{ $basketLine['name'] }}" width="48" height="48">
+                                        @else
+                                            <x-storefront.icon name="shopping-basket" class="icon-5" />
+                                        @endif
                                     </span>
                                     <div class="review-line__copy">
                                         <b>{{ $basketLine['name'] }}</b>
@@ -417,11 +425,11 @@
                         >
                             <span class="btn-label" wire:loading.remove wire:target="placeOrder">
                                 <x-storefront.icon name="lock" class="icon-4" />
-                                {{ $awaitingGateway ? 'Pay with Razorpay' : 'Place Order & Pay' }}
+                                <span>{{ $awaitingGateway ? 'Pay with Razorpay' : 'Place Order & Pay' }}</span>
                             </span>
                             <span class="btn-loading" wire:loading.inline-flex wire:target="placeOrder">
                                 <span class="btn-spinner" aria-hidden="true"></span>
-                                Starting payment…
+                                <span>Starting payment…</span>
                             </span>
                         </button>
                         <p class="terms-note">Pay with UPI, card, or netbanking via Razorpay’s secure Checkout.</p>
@@ -443,11 +451,11 @@
                     >
                         <span class="btn-label" wire:loading.remove wire:target="placeOrder">
                             <x-storefront.icon name="lock" class="icon-4" />
-                            {{ $awaitingGateway ? 'Pay with Razorpay' : 'Place Order & Pay' }}
+                            <span>{{ $awaitingGateway ? 'Pay with Razorpay' : 'Place Order & Pay' }}</span>
                         </span>
                         <span class="btn-loading" wire:loading.inline-flex wire:target="placeOrder">
                             <span class="btn-spinner" aria-hidden="true"></span>
-                            Starting…
+                            <span>Starting…</span>
                         </span>
                     </button>
                 </div>
