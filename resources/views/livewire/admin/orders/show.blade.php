@@ -122,7 +122,31 @@
                 </div>
                 <div class="mt-4 space-y-1.5 border-t border-[var(--nb-border)] pt-3 text-sm">
                     <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Subtotal</span><span>₹{{ number_format($order->subtotal_paise / 100, 2) }}</span></div>
-                    <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Promo discount</span><span>-₹{{ number_format($order->discount_paise / 100, 2) }}</span></div>
+                    @if ((int) $order->discount_paise > 0)
+                        <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Promo discount</span><span>-₹{{ number_format($order->discount_paise / 100, 2) }}</span></div>
+                    @endif
+                    @if ((int) $order->coupon_discount_paise > 0)
+                        @php
+                            $promoSnap = is_array($order->promotion_snapshot) ? $order->promotion_snapshot : [];
+                            $rateMode = $promoSnap['applied_rate_mode'] ?? null;
+                            $rateBps = isset($promoSnap['applied_rate_bps']) ? (int) $promoSnap['applied_rate_bps'] : null;
+                        @endphp
+                        <div class="flex justify-between text-[var(--nb-text-secondary)]" data-testid="admin-order-coupon">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">confirmation_number</span>
+                                Coupon
+                                @if (filled($order->applied_coupon_code_snapshot))
+                                    <span class="font-data-mono font-semibold text-[var(--nb-text-primary)]">{{ $order->applied_coupon_code_snapshot }}</span>
+                                @endif
+                                @if ($rateMode === 'alternate' && $rateBps)
+                                    <span class="text-xs">(alternate {{ rtrim(rtrim(number_format($rateBps / 100, 2, '.', ''), '0'), '.') }}%)</span>
+                                @elseif ($rateMode === 'normal' && $rateBps)
+                                    <span class="text-xs">({{ rtrim(rtrim(number_format($rateBps / 100, 2, '.', ''), '0'), '.') }}% eligible)</span>
+                                @endif
+                            </span>
+                            <span>-₹{{ number_format($order->coupon_discount_paise / 100, 2) }}</span>
+                        </div>
+                    @endif
                     <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Admin adjustment</span><span>-₹{{ number_format(($order->admin_adjustment_paise ?? 0) / 100, 2) }}</span></div>
                     <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Delivery Charge</span><span>₹{{ number_format($order->delivery_charge_paise / 100, 2) }}</span></div>
                     <div class="flex justify-between border-t border-[var(--nb-border)] pt-2 text-base font-bold text-[var(--nb-text-primary)]"><span>Payable Amount</span><span>₹{{ number_format($order->payable_amount_paise / 100, 2) }}</span></div>

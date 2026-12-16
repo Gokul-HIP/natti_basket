@@ -1,144 +1,91 @@
-# NaatiBasket S5 — Final Targeted Verification Audit (Read-Only)
+# NaatiBasket — Coupon Icon on Customer Order Details
 
-Perform a final read-only audit of the S5 corrective implementation on the existing `UI` branch.
+## Status: COMPLETE
 
-**Do not modify any files. Do not fix issues during this audit. Report evidence and exact findings only.**
+## Implementation Summary
 
-## 1. Repository safety
+Customer order-detail payment summary now shows a Lucide `ticket-percent` icon before the "Coupon Discount" label when `coupon_discount_paise > 0`. Coupon codes and internal identifiers remain hidden on the customer view. Admin order details were not changed. No calculator, checkout, snapshot, schema, MOV, or settings changes.
 
-- Confirm current branch and Git working-tree status.
-- Preserve every existing uncommitted change.
-- Do not reset, stash, clean, overwrite, or discard files.
-- Do not modify `.env`, run migrations, or change database records.
-- Do not commit, push, or deploy.
+## Files Changed (this task)
 
-## 2. Verify reservation routing
+- `resources/views/storefrontend/pages/orders.blade.php` — coupon row label wraps icon + text; `data-testid="order-detail-coupon-icon"`
+- `resources/views/components/storefront/icon.blade.php` — added `ticket-percent` path
+- `resources/storefront/js/icons.js` — synced `ticket-percent`
+- `public/storefront/js/icons.js` — synced `ticket-percent`
+- `resources/storefront/css/account-hub.css` — inline-flex coupon label alignment
+- `public/storefront/css/account-hub.css` — synced
+- `tests/Feature/StorefrontCouponIntegrationTest.php` — strengthened existing snapshot visibility assertions; added zero-discount omit-icon case
 
-Inspect and verify:
+## Behavior
 
-- Admin order confirmation.
-- Store reassignment.
-- Payment-time reservation.
-- Shared `InventoryService::reserveOrderInventory()` routing.
-- `orderRequiresStorefrontReservation()` classification.
+| Case | Result |
+|------|--------|
+| Persisted coupon discount > 0 | Icon + "Coupon Discount" + amount; no code |
+| Discount = 0 | No coupon row / icon |
+| My Orders list | Unchanged; no codes |
+| Admin order show | Unchanged; still shows code + amount |
 
-Confirm:
-- Storefront orders use `reserveStorefrontOrder()`.
-- Admin/manual and historical legacy orders use `reserveForOrder()`.
-- `legacy_product` compatibility is preserved.
-- Package quantities, weekly basket component snapshots, and free gifts use milli-demand correctly.
-- Repeated confirmation/reassignment cannot deduct inventory twice.
-- Failed reservation does not leave partial inventory deductions or an incorrectly confirmed order.
+## Tests Executed
 
-Report exact methods and relevant test evidence.
+```sh
+php artisan test --compact --filter='test_existing_order_snapshot_survives_setting_disable|test_customer_order_details_omit_coupon_row_when_discount_is_zero|test_orders_list_does_not_expose_coupon_codes|test_placement_persists_alternate_rate_snapshot'
+```
 
-## 3. Critical: concurrent duplicate-refund protection
+Result: **4 passed (29 assertions)**
 
-Inspect the complete refund lifecycle, especially:
+```sh
+php artisan test --compact --filter='StorefrontCouponIntegrationTest::test_existing_order_snapshot_survives_setting_disable|StorefrontCouponIntegrationTest::test_customer_order_details_omit_coupon_row_when_discount_is_zero|StorefrontCouponIntegrationTest::test_orders_list_does_not_expose_coupon_codes'
+```
 
-- `acceptVerifiedCapture()`
-- `markAttemptSuperseded()`
-- `requestOrphanRefund()`
-- `refundCapturedPayment()`
-- `gateway_response_snapshot.orphan_captures`
-- Refund status and refund ID persistence.
-- Webhook and callback idempotency.
+Result: **3 passed (16 assertions)**
 
-Determine whether two concurrent processes handling the same additional Razorpay payment ID can both initiate a refund.
+Confirmations:
+- Coupon codes remain hidden from customer order details (`assertDontSee` code + internal keys).
+- Admin still sees code + discount in the existing snapshot test.
+- Unrelated dirty coupon/checkout/Admin tree preserved (no reset/stash/clean).
 
-Verify whether the transition to `refund_requested` is protected by:
-- A database row lock and transaction, or
-- An atomic conditional update, or
-- Another durable concurrency-safe mechanism.
+## Browser Verification
 
-A normal read-check-write sequence without concurrency protection is insufficient.
+Not performed (no live browser pass claimed).
 
-Also verify:
-- The same orphan payment ID cannot be refunded twice.
-- Different orphan payment IDs are independently tracked.
-- A failed refund remains retryable.
-- A retry does not duplicate a refund already accepted by Razorpay.
-- The original winning capture is never overwritten.
-- The order is paid and inventory-reserved only once.
+## Remaining Limitations
 
-**If the implementation uses a JSON snapshot, specifically inspect whether concurrent updates can overwrite each other's orphan-capture entries.**
+- Icon is server-rendered via `<x-storefront.icon>`; JS icon map updated for consistency only.
+- Snapshot still does not add `discount_type` / max-cap flags (out of scope; prior audit Medium/Low only icon authorized here).
+- MOV boundary tests remain thin (out of scope).
 
-Run a concurrency-focused test if the existing test infrastructure supports it. If it cannot be tested, state that explicitly. Do not claim concurrency safety based only on sequential tests.
+## Git Status
 
-## 4. Critical: selective cart cleanup after Admin confirmation
+**Branch:** `UI` (confirmed before work)
 
-Trace the complete Admin confirmation path after successful reservation.
+**Before (this task):** Dirty tree already held Phase 10 coupon / UX / mixed-cart / Admin work; `orders.blade.php` lacked coupon icon; `ticket-percent` absent from icon maps.
 
-Verify that cleanup deletes or updates only:
-- `cart_items` committed to the confirmed order.
-- `cart_weekly_basket_lines` committed to the confirmed order.
-- `cart_gift_claims` committed to the confirmed order.
+**After:**
 
-Confirm that:
-- Rows added to the cart after order placement survive.
-- Rows belonging to another order survive.
-- An uncommitted equivalent cart row is not accidentally deleted.
-- Repeated confirmation does not delete unrelated cart content.
-- Cleanup is transactional or safely idempotent.
+```
+ M app/Livewire/Admin/Coupons/Index.php
+ M app/Livewire/Storefront/Checkout.php
+ M app/Services/CartPricingService.php
+ M app/Services/CouponAdminService.php
+ M app/Services/CouponDiscountCalculator.php
+ M app/Services/StorefrontCheckoutService.php
+ M docs/agent.md
+ M public/storefront/css/account-hub.css
+ M public/storefront/css/checkout-pages.css
+ M public/storefront/js/icons.js
+ M resources/storefront/css/account-hub.css
+ M resources/storefront/css/checkout-pages.css
+ M resources/storefront/js/icons.js
+ M resources/views/components/storefront/icon.blade.php
+ M resources/views/livewire/admin/coupons/index.blade.php
+ M resources/views/livewire/admin/orders/show.blade.php
+ M resources/views/storefrontend/pages/checkout.blade.php
+ M resources/views/storefrontend/pages/order-confirmation.blade.php
+ M resources/views/storefrontend/pages/orders.blade.php
+ M tests/Feature/Phase10CouponDiscountCalculatorTest.php
+?? app/Services/StorefrontCartPromotionService.php
+?? tests/Feature/StorefrontCouponIntegrationTest.php
+?? tests/Feature/StorefrontMixedCartCouponTest.php
+```
 
-Inspect the actual queries and predicates. Do not rely only on method names or comments.
-
-If a suitable test exists, run it. Otherwise, report the missing test without changing code.
-
-## 5. Verify PHPUnit isolation
-
-Confirm:
-- `phpunit.xml` forces `PAYMENT_GATEWAY=sandbox`.
-- `tests/TestCase.php` maintains the intended isolation.
-- Dedicated Razorpay tests explicitly configure Razorpay and mock HTTP calls.
-- Running tests with shell `PAYMENT_GATEWAY=razorpay` does not cause ordinary tests to use Razorpay.
-
-Run the focused tests with the shell environment override if safe.
-
-## 6. Run regression tests
-
-Run the relevant existing tests without changing code:
-
-- `S5SchemaFoundationTest.php`
-- `StorefrontCheckoutPlacementTest.php`
-- `S5StorefrontFulfillmentTest.php`
-- `RazorpayPaymentTest.php`
-- `CheckoutDeliverySlotsAndRazorpayUiTest.php`
-- Related cart selective-cleanup tests.
-- Related Admin confirmation and reassignment tests.
-- Related legacy inventory reservation tests.
-- Related webhook idempotency and invoice lifecycle tests.
-
-Report exact commands and actual results.
-
-## 7. Final report
-
-For each of the eight verification areas, provide:
-
-- PASS / FAIL / NOT VERIFIED.
-- Relevant class and method names.
-- Actual database constraints or locking mechanisms.
-- Test names and results.
-- Any remaining race conditions or gaps.
-
-The eight areas are:
-
-1. Storefront Admin confirmation reservation.
-2. Storefront store-reassignment reservation.
-3. Legacy Admin/historical reservation compatibility.
-4. Same-attempt second-capture refund.
-5. Concurrent duplicate-refund protection.
-6. Refund failure and retry.
-7. Selective cart cleanup after Admin confirmation.
-8. PHPUnit sandbox isolation.
-
-Also explicitly report these known limitations:
-- Invoice PDF is still a stub, not a production-rendered invoice.
-- Public Razorpay webhook delivery has not yet been verified against a publicly reachable endpoint.
-- Live Admin confirmation of `NB-ORD-00015` has not yet been verified, unless safely verified during this audit.
-
-Do not silently mark these limitations as passed.
-
-**Final verdict must be one of: READY TO CLOSE, NOT READY TO CLOSE, or READY WITH EXPLICIT RELEASE CAVEATS.**
-
-No implementation changes are permitted during this audit.
+No commit / push / deploy / migrate / seed / `.env` change.

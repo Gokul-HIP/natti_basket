@@ -188,7 +188,13 @@
                             <x-admin.input label="Rate (%)" type="number" step="0.01" wire:model="discountRatePercent" />
                             <x-admin.input label="Max discount (₹)" type="number" step="0.01" wire:model="maxDiscountRupees" />
                         @endif
-                        <x-admin.input label="Alternative discount (%)" type="number" step="0.01" wire:model="alternativeDiscountPercent" />
+                        <x-admin.input
+                            label="Alternate discount (%)"
+                            type="number"
+                            step="0.01"
+                            wire:model="alternativeDiscountPercent"
+                            hint="Optional. Used when the cart mixes eligible and other products; applied to the merchandise subtotal (excluding baskets, gifts, and delivery). Leave blank to keep product-specific discounts only."
+                        />
                     </div>
                 </section>
 
@@ -277,6 +283,21 @@
                     wire:model="automaticCouponPrefix"
                     hint="2–12 characters, A–Z / 0–9 / hyphen, must end with a hyphen. Applies only to newly generated automatic codes."
                 />
+                <label class="flex items-start gap-3 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3 cursor-pointer">
+                    <input
+                        type="checkbox"
+                        wire:model="storefrontCouponsEnabled"
+                        class="mt-1 rounded border-[var(--nb-border)] text-[var(--nb-brand-secondary)] focus:ring-[var(--nb-brand-secondary)]"
+                        data-testid="admin-storefront-coupons-enabled"
+                    />
+                    <span>
+                        <span class="block text-sm font-semibold text-[var(--nb-text-primary)]">Enable coupons on storefront</span>
+                        <span class="block text-xs text-[var(--nb-text-secondary)] mt-1">
+                            When enabled, customers can apply eligible automatic offers or enter coupon codes during checkout.
+                            When disabled, all storefront coupon functionality is hidden.
+                        </span>
+                    </span>
+                </label>
                 <div class="flex justify-end gap-2 border-t border-[var(--nb-border)] pt-4">
                     <x-admin.button type="button" variant="secondary" size="sm" x-on:click="$dispatch('close-modal', 'coupon-settings-modal')">
                         Cancel

@@ -9,6 +9,10 @@ use App\Support\Money;
 
 class CouponDiscountCalculator
 {
+    public const RATE_MODE_NORMAL = 'normal';
+
+    public const RATE_MODE_ALTERNATE = 'alternate';
+
     /**
      * @param  list<array{
      *     product_id: int,
@@ -20,12 +24,19 @@ class CouponDiscountCalculator
      *     eligible_subtotal_paise: int,
      *     alternative_subtotal_paise: int,
      *     non_eligible_subtotal_paise: int,
+     *     alternate_base_paise: int,
      *     main_discount_paise: int,
      *     alternative_discount_paise: int,
      *     total_discount_paise: int,
      *     main_allocations: array<int, int>,
      *     alternative_allocations: array<int, int>,
-     *     passes_coupon_mov: bool
+     *     passes_coupon_mov: bool,
+     *     is_mixed_cart: bool,
+     *     applied_rate_mode: ?string,
+     *     applied_rate_bps: ?int,
+     *     normal_rate_bps: ?int,
+     *     alternate_rate_bps: ?int,
+     *     discount_type: string
      * }
      */
     public function calculate(Coupon $coupon, array $lines): array
@@ -41,7 +52,7 @@ class CouponDiscountCalculator
         $mainPool = [];
         $altPool = [];
         $eligibleSubtotal = 0;
-        $alternativeSubtotal = 0;
+        $nonEligibleSubtotal = 0;
 
         foreach ($lines as $line) {
             if ($line['is_deal']) {
@@ -66,35 +77,101 @@ class CouponDiscountCalculator
                 $eligibleSubtotal += $subtotal;
             } else {
                 $altPool[] = $line;
-                $alternativeSubtotal += $subtotal;
+                $nonEligibleSubtotal += $subtotal;
             }
         }
 
-        $mainFace = $this->mainFacePaise($coupon, $eligibleSubtotal);
-        $realizedMain = min($mainFace, $eligibleSubtotal);
+        $type = $coupon->discount_type instanceof CouponDiscountType
+            ? $coupon->discount_type
+            : CouponDiscountType::from((string) $coupon->discount_type);
 
-        $altPoolDiscount = 0;
-        if ($coupon->alternative_discount_bps !== null && $realizedMain > 0) {
-            $altPoolDiscount = Money::percentageOfPaise($realizedMain, (int) $coupon->alternative_discount_bps);
-            $altPoolDiscount = min($altPoolDiscount, $realizedMain, $alternativeSubtotal);
-        }
+        $normalRateBps = $type === CouponDiscountType::Percentage
+            ? (int) ($coupon->discount_rate_bps ?? 0)
+            : null;
+        $alternateRateBps = $coupon->alternative_discount_bps !== null
+            ? (int) $coupon->alternative_discount_bps
+            : null;
 
-        $mainAllocations = $this->allocateLargestRemainder($mainPool, $realizedMain);
-        $altAllocations = $this->allocateLargestRemainder($altPool, $altPoolDiscount);
-
+        $isMixedCart = $eligibleSubtotal > 0 && $nonEligibleSubtotal > 0;
+        $alternateBase = $eligibleSubtotal + $nonEligibleSubtotal;
         $passesMov = $coupon->minimum_order_value_paise === null
             || $eligibleSubtotal >= (int) $coupon->minimum_order_value_paise;
 
+        $empty = [
+            'eligible_subtotal_paise' => $eligibleSubtotal,
+            'alternative_subtotal_paise' => $nonEligibleSubtotal,
+            'non_eligible_subtotal_paise' => $nonEligibleSubtotal,
+            'alternate_base_paise' => $alternateBase,
+            'main_discount_paise' => 0,
+            'alternative_discount_paise' => 0,
+            'total_discount_paise' => 0,
+            'main_allocations' => $this->zeroAllocations($mainPool),
+            'alternative_allocations' => $this->zeroAllocations($altPool),
+            'passes_coupon_mov' => $passesMov,
+            'is_mixed_cart' => $isMixedCart,
+            'applied_rate_mode' => null,
+            'applied_rate_bps' => null,
+            'normal_rate_bps' => $normalRateBps > 0 ? $normalRateBps : null,
+            'alternate_rate_bps' => $alternateRateBps,
+            'discount_type' => $type->value,
+        ];
+
+        if ($eligibleSubtotal <= 0 || ! $passesMov) {
+            return $empty;
+        }
+
+        // Mixed cart + configured alternate rate → apply alternate % to the full merchandise base.
+        if ($isMixedCart && $alternateRateBps !== null && $alternateRateBps > 0) {
+            $face = Money::percentageOfPaise($alternateBase, $alternateRateBps);
+            if ($coupon->max_discount_paise !== null) {
+                $face = min($face, (int) $coupon->max_discount_paise);
+            }
+            $realizedAlt = min($face, $alternateBase);
+            $combinedPool = array_merge($mainPool, $altPool);
+
+            return [
+                'eligible_subtotal_paise' => $eligibleSubtotal,
+                'alternative_subtotal_paise' => $nonEligibleSubtotal,
+                'non_eligible_subtotal_paise' => $nonEligibleSubtotal,
+                'alternate_base_paise' => $alternateBase,
+                'main_discount_paise' => 0,
+                'alternative_discount_paise' => $realizedAlt,
+                'total_discount_paise' => $realizedAlt,
+                'main_allocations' => $this->zeroAllocations($mainPool),
+                'alternative_allocations' => $this->allocateLargestRemainder($combinedPool, $realizedAlt),
+                'passes_coupon_mov' => true,
+                'is_mixed_cart' => true,
+                'applied_rate_mode' => self::RATE_MODE_ALTERNATE,
+                'applied_rate_bps' => $alternateRateBps,
+                'normal_rate_bps' => $normalRateBps > 0 ? $normalRateBps : null,
+                'alternate_rate_bps' => $alternateRateBps,
+                'discount_type' => $type->value,
+            ];
+        }
+
+        // Eligible-only, or mixed without an alternate rate → normal product-specific discount only.
+        $mainFace = $this->mainFacePaise($coupon, $eligibleSubtotal);
+        $realizedMain = min($mainFace, $eligibleSubtotal);
+
         return [
             'eligible_subtotal_paise' => $eligibleSubtotal,
-            'alternative_subtotal_paise' => $alternativeSubtotal,
-            'non_eligible_subtotal_paise' => $alternativeSubtotal,
+            'alternative_subtotal_paise' => $nonEligibleSubtotal,
+            'non_eligible_subtotal_paise' => $nonEligibleSubtotal,
+            'alternate_base_paise' => $alternateBase,
             'main_discount_paise' => $realizedMain,
-            'alternative_discount_paise' => $altPoolDiscount,
-            'total_discount_paise' => $realizedMain + $altPoolDiscount,
-            'main_allocations' => $mainAllocations,
-            'alternative_allocations' => $altAllocations,
-            'passes_coupon_mov' => $passesMov,
+            'alternative_discount_paise' => 0,
+            'total_discount_paise' => $realizedMain,
+            'main_allocations' => $this->allocateLargestRemainder($mainPool, $realizedMain),
+            'alternative_allocations' => $this->zeroAllocations($altPool),
+            'passes_coupon_mov' => true,
+            'is_mixed_cart' => $isMixedCart,
+            'applied_rate_mode' => $realizedMain > 0 ? self::RATE_MODE_NORMAL : null,
+            'applied_rate_bps' => $realizedMain > 0 && $normalRateBps !== null && $normalRateBps > 0
+                ? $normalRateBps
+                : null,
+            'normal_rate_bps' => $normalRateBps > 0 ? $normalRateBps : null,
+            'alternate_rate_bps' => $alternateRateBps,
+            'discount_type' => $type->value,
         ];
     }
 
@@ -138,6 +215,20 @@ class CouponDiscountCalculator
         }
 
         return $face;
+    }
+
+    /**
+     * @param  list<array{product_id: int, regular_line_subtotal_paise: int}>  $pool
+     * @return array<int, int>
+     */
+    private function zeroAllocations(array $pool): array
+    {
+        $allocations = [];
+        foreach ($pool as $line) {
+            $allocations[(int) $line['product_id']] = 0;
+        }
+
+        return $allocations;
     }
 
     /**

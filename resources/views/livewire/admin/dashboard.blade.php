@@ -2,11 +2,11 @@
     <!-- Top Action Bar & Greeter -->
     <x-admin.page-header
         :title="$greeting"
-        subtitle="{{ brand()->name() }} daily operations shell across regional fulfillment hubs, order dispatch, and stock telemetry."
+        subtitle="{{ brand()->name() }} daily operations across regional fulfillment hubs, order dispatch, and stock telemetry."
     >
         <x-slot:eyebrow>
             <x-admin.badge variant="new" :dot="true">
-                Phase 1 Operations Foundation
+                Live Operations Dashboard
             </x-admin.badge>
             <span class="font-data-mono text-body-sm text-on-surface-variant inline-flex items-center gap-1.5">
                 <span class="material-symbols-outlined text-[16px] text-outline">calendar_today</span>
@@ -60,18 +60,20 @@
     </x-admin.page-header>
 
     <!-- Livewire Loading Indicator -->
-    <div wire:loading.flex wire:target="refreshSnapshot,dateRange,financialYear,toggleDemoPreview" class="items-center">
+    <div wire:loading.flex wire:target="refreshSnapshot,dateRange,financialYear,chartView,toggleDemoPreview,orderSearch" class="items-center">
         <x-admin.loading-state label="Updating operations view..." />
     </div>
 
     <!-- Explicit Status Notice -->
     @if ($showDemoPreview)
         <x-admin.alert type="warning" title="Demonstration Preview Mode Active (Sample UI Data Only)">
-            The figures and rows below are illustrative layout samples matching the {{ brand()->name() }} UI specification—they are <strong>not</strong> live production metrics. Turn off Demo Layout Preview to return to Phase 1 empty states.
+            The figures and rows below are illustrative layout samples matching the {{ brand()->name() }} UI specification—they are <strong>not</strong> live production metrics. Turn off Demo Layout Preview to return to live database metrics.
         </x-admin.alert>
     @else
-        <x-admin.alert type="info" title="Phase 1 Foundation Active — No Fabricated Metrics">
-            Database tables for Orders, Customers, Inventory, and Deliveries will be introduced in subsequent phases. Use <strong>Demo Layout Preview</strong> above anytime to inspect the full populated layout.
+        <x-admin.alert type="info" title="Live Metrics — Asia/Kolkata Business Day">
+            Period: <strong>{{ $metrics['period_label'] }}</strong>.
+            Revenue is net of processed refunds from paid captures only.
+            Sales sources only attribute <strong>storefront</strong> and <strong>admin</strong> channels present in the schema.
         </x-admin.alert>
     @endif
 
@@ -79,43 +81,47 @@
     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 lg:gap-5">
         <!-- 1. Today's Revenue -->
         <x-admin.stat-card
-            label="Today's Revenue"
-            :value="$showDemoPreview ? '₹1,48,650' : '—'"
-            :caption="$showDemoPreview ? 'Sample comparison vs yesterday' : 'Awaiting Orders & Payments module'"
-            :badge="$showDemoPreview ? 'Demo Sample' : 'No Data Yet'"
-            :badge-variant="$showDemoPreview ? 'warning' : 'neutral'"
+            :label="$revenueCardLabel"
+            :value="$showDemoPreview ? '₹1,48,650' : $money->formatPaise($metrics['revenue_paise'])"
+            :caption="$showDemoPreview ? 'Sample comparison vs yesterday' : 'Net of paid captures after processed refunds'"
+            :badge="$showDemoPreview ? 'Demo Sample' : $metrics['period_label']"
+            :badge-variant="$showDemoPreview ? 'warning' : 'new'"
+            class="min-h-[11.5rem]"
         >
             <div class="flex justify-between items-center text-body-sm">
                 <span class="text-on-surface-variant">Monthly Revenue</span>
                 <span class="font-data-mono font-semibold text-primary">
-                    {{ $showDemoPreview ? '₹38,42,800' : '—' }}
+                    {{ $showDemoPreview ? '₹38,42,800' : $money->formatPaiseCompact($metrics['monthly_revenue_paise']) }}
                 </span>
             </div>
             <div class="flex justify-between items-center text-body-sm">
-                <span class="text-on-surface-variant">Filter Scope</span>
-                <span class="font-data-mono text-secondary font-semibold">{{ $financialYear }}</span>
+                <span class="text-on-surface-variant">{{ $metrics['fy_label'] }}</span>
+                <span class="font-data-mono text-secondary font-semibold">
+                    {{ $showDemoPreview ? '₹'.number_format(3842800) : $money->formatPaiseCompact($metrics['fy_revenue_paise']) }}
+                </span>
             </div>
         </x-admin.stat-card>
 
         <!-- 2. Today's Orders & Pending Orders -->
         <x-admin.stat-card
-            label="Today's Orders"
-            :value="$showDemoPreview ? '104' : '0'"
-            :unit="$showDemoPreview ? 'Orders' : 'Recorded'"
-            :caption="$showDemoPreview ? 'Sample daily order velocity' : 'Orders table not created yet'"
-            :badge="$showDemoPreview ? '18 Pending (Demo)' : 'Awaiting Phase 2'"
-            :badge-variant="$showDemoPreview ? 'preparing' : 'neutral'"
+            :label="$ordersCardLabel"
+            :value="$showDemoPreview ? '104' : (string) $metrics['orders_count']"
+            :unit="$showDemoPreview ? 'Orders' : 'Placed'"
+            :caption="$showDemoPreview ? 'Sample daily order velocity' : 'Orders placed in the selected period'"
+            :badge="$showDemoPreview ? '18 Pending (Demo)' : $metrics['pending_count'].' Pending'"
+            :badge-variant="$showDemoPreview ? 'preparing' : ($metrics['pending_count'] > 0 ? 'preparing' : 'neutral')"
+            class="min-h-[11.5rem]"
         >
             <div class="flex justify-between items-center text-body-sm">
                 <span class="text-on-surface-variant">Pending Orders</span>
-                <x-admin.badge :variant="$showDemoPreview ? 'preparing' : 'neutral'">
-                    {{ $showDemoPreview ? '18 In Queue' : '0' }}
+                <x-admin.badge :variant="$showDemoPreview || $metrics['pending_count'] > 0 ? 'preparing' : 'neutral'">
+                    {{ $showDemoPreview ? '18 In Queue' : $metrics['pending_count'].' In Queue' }}
                 </x-admin.badge>
             </div>
             <div class="flex justify-between items-center text-body-sm">
                 <span class="text-on-surface-variant">Ready for Dispatch</span>
                 <span class="font-data-mono font-semibold text-secondary">
-                    {{ $showDemoPreview ? '12 Batches' : '0' }}
+                    {{ $showDemoPreview ? '12 Batches' : $metrics['ready_for_dispatch_count'] }}
                 </span>
             </div>
         </x-admin.stat-card>
@@ -123,22 +129,23 @@
         <!-- 3. Ready for Dispatch & Delivered Orders -->
         <x-admin.stat-card
             label="Delivered Orders"
-            :value="$showDemoPreview ? '59' : '0'"
-            :unit="$showDemoPreview ? 'Delivered' : 'Completed'"
-            :caption="$showDemoPreview ? 'Sample regional dispatch completions' : 'Delivery tracking connects in Phase 6'"
-            :badge="$showDemoPreview ? 'Demo Sample' : 'No Data Yet'"
-            :badge-variant="$showDemoPreview ? 'delivered' : 'neutral'"
+            :value="$showDemoPreview ? '59' : (string) $metrics['delivered_count']"
+            :unit="$showDemoPreview ? 'Delivered' : 'In Period'"
+            :caption="$showDemoPreview ? 'Sample regional dispatch completions' : 'Delivered within the selected period'"
+            :badge="$showDemoPreview ? 'Demo Sample' : $metrics['in_transit_count'].' In Transit'"
+            :badge-variant="$showDemoPreview ? 'delivered' : ($metrics['in_transit_count'] > 0 ? 'ready' : 'neutral')"
+            class="min-h-[11.5rem]"
         >
             <div class="grid grid-cols-2 gap-2 text-center">
                 <div class="bg-surface-container-lowest border border-border-subtle p-2 rounded-lg">
                     <span class="block font-headline-md font-bold text-primary font-data-mono">
-                        {{ $showDemoPreview ? '12' : '0' }}
+                        {{ $showDemoPreview ? '12' : $metrics['ready_for_dispatch_count'] }}
                     </span>
                     <span class="text-[11px] text-outline uppercase font-semibold">Ready Dispatch</span>
                 </div>
                 <div class="bg-surface-container-lowest border border-border-subtle p-2 rounded-lg">
                     <span class="block font-headline-md font-bold text-primary font-data-mono">
-                        {{ $showDemoPreview ? '26' : '0' }}
+                        {{ $showDemoPreview ? '26' : $metrics['in_transit_count'] }}
                     </span>
                     <span class="text-[11px] text-outline uppercase font-semibold">In Transit</span>
                 </div>
@@ -148,29 +155,29 @@
         <!-- 4. Total Customers & Low Stock Products -->
         <x-admin.stat-card
             label="Total Customers"
-            :value="$showDemoPreview ? '14,890' : '0'"
-            :caption="$showDemoPreview ? 'Sample registered patron count' : 'Customers & Inventory modules pending'"
-            :badge="$showDemoPreview ? 'Demo Sample' : 'No Data Yet'"
-            :badge-variant="$showDemoPreview ? 'new' : 'neutral'"
+            :value="$showDemoPreview ? '14,890' : number_format($metrics['customers_count'])"
+            :caption="$showDemoPreview ? 'Sample registered patron count' : 'Active customer profiles on file'"
+            :badge="$showDemoPreview ? 'Demo Sample' : $metrics['low_stock_count'].' Low Stock'"
+            :badge-variant="$showDemoPreview ? 'new' : ($metrics['low_stock_count'] > 0 ? 'danger' : 'neutral')"
+            class="min-h-[11.5rem]"
         >
             <div class="flex justify-between items-center text-body-sm">
                 <span class="text-on-surface-variant">Low Stock Products</span>
-                <x-admin.badge :variant="$showDemoPreview ? 'danger' : 'neutral'">
-                    {{ $showDemoPreview ? '4 Alerts (Demo)' : '0 Alerts' }}
+                <x-admin.badge :variant="$showDemoPreview || $metrics['low_stock_count'] > 0 ? 'danger' : 'neutral'">
+                    {{ $showDemoPreview ? '4 Alerts (Demo)' : $metrics['low_stock_count'].' Alerts' }}
                 </x-admin.badge>
             </div>
             <div class="flex justify-between items-center text-body-sm">
                 <span class="text-on-surface-variant">Monthly Revenue</span>
                 <span class="font-data-mono font-semibold text-primary">
-                    {{ $showDemoPreview ? '₹38.42 L' : '—' }}
+                    {{ $showDemoPreview ? '₹38.42 L' : $money->formatPaiseCompact($metrics['monthly_revenue_paise']) }}
                 </span>
             </div>
         </x-admin.stat-card>
     </div>
 
-    <!-- Analytics Placeholders Row 1: Revenue Overview + Sales Source -->
+    <!-- Analytics Row 1: Revenue Overview + Sales Source -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <!-- Revenue Overview & Order Overview Chart Placeholder -->
         <div class="lg:col-span-8 bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card flex flex-col justify-between space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
@@ -181,7 +188,7 @@
                         </h2>
                     </div>
                     <p class="font-body-sm text-outline mt-0.5">
-                        Hourly dispatch waves and revenue baseline placeholder ({{ $dateRangeOptions[$dateRange] ?? 'Today' }}).
+                        {{ $metrics['period_label'] }} — revenue (net) and order volume.
                     </p>
                 </div>
 
@@ -199,10 +206,10 @@
             </div>
 
             @if ($showDemoPreview)
-                <div class="relative w-full h-64 pt-4">
+                <div class="relative w-full h-64 pt-4" wire:key="chart-demo-{{ $chartView }}">
                     <svg class="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 720 220" aria-label="Sample revenue and order overview visualization">
                         <defs>
-                            <linearGradient id="naatiRevenueAreaGrad" x1="0" x2="0" y1="0" y2="1">
+                            <linearGradient id="naatiRevenueAreaGradDemo" x1="0" x2="0" y1="0" y2="1">
                                 <stop offset="0%" stop-color="var(--nb-brand-secondary)" stop-opacity="0.22"></stop>
                                 <stop offset="100%" stop-color="var(--nb-brand-secondary)" stop-opacity="0.00"></stop>
                             </linearGradient>
@@ -211,11 +218,11 @@
                         <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="70" y2="70"></line>
                         <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="120" y2="120"></line>
                         <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="720" y1="170" y2="170"></line>
-                        <path d="M 30,150 C 90,140 150,110 210,120 C 270,130 330,80 390,95 C 450,110 510,60 570,75 C 630,90 690,110 710,105 L 710,190 L 30,190 Z" fill="url(#naatiRevenueAreaGrad)"></path>
+                        <path d="M 30,150 C 90,140 150,110 210,120 C 270,130 330,80 390,95 C 450,110 510,60 570,75 C 630,90 690,110 710,105 L 710,190 L 30,190 Z" fill="url(#naatiRevenueAreaGradDemo)"></path>
                         <path d="M 30,150 C 90,140 150,110 210,120 C 270,130 330,80 390,95 C 450,110 510,60 570,75 C 630,90 690,110 710,105" fill="none" stroke="var(--nb-brand-on-primary-container)" stroke-dasharray="3,3" stroke-width="2"></path>
                         @foreach ([48 => [100, 90, 70, 30], 138 => [70, 120, 32, 38], 228 => [55, 135, 24, 31], 318 => [110, 80, 90, 20], 408 => [130, 60, 115, 15], 498 => [90, 100, 65, 25], 588 => [60, 130, 28, 32], 678 => [135, 55, 120, 15]] as $x => [$y1, $h1, $y2, $h2])
-                            <rect class="fill-primary-container/20" height="{{ $h1 }}" rx="4" width="22" x="{{ $x }}" y="{{ $y1 }}"></rect>
-                            <rect class="fill-secondary" height="{{ $h2 }}" rx="4" width="22" x="{{ $x }}" y="{{ $y2 }}"></rect>
+                            <rect height="{{ $h1 }}" rx="4" width="22" x="{{ $x }}" y="{{ $y1 }}" style="fill: var(--nb-brand-primary-container); fill-opacity: 0.18;"></rect>
+                            <rect height="{{ $h2 }}" rx="4" width="22" x="{{ $x }}" y="{{ $y2 }}" style="fill: var(--nb-brand-secondary);"></rect>
                         @endforeach
                     </svg>
                     <div class="absolute top-2 left-6 sm:left-40 bg-primary text-on-primary px-2.5 py-1 rounded-md shadow-card text-label-sm font-data-mono flex items-center gap-1.5">
@@ -224,33 +231,95 @@
                     </div>
                 </div>
             @else
-                <div class="rounded-xl border border-dashed border-outline-variant bg-surface-container-low/40 py-6">
-                    <x-admin.empty-state
-                        icon="monitoring"
-                        title="Revenue & Order Overview Chart Placeholder"
-                        description="Time-series revenue and order volume telemetry for {{ strtoupper($chartView) }} view will render automatically once Orders and Payments tables are connected."
-                    />
+                <div class="relative w-full h-64 pt-4" wire:key="chart-live-{{ $chartView }}-{{ $dateRange }}-{{ $financialYear }}">
+                    <svg class="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 {{ $liveChart['width'] }} 220" role="img" aria-label="Revenue and order overview chart">
+                        <defs>
+                            <linearGradient id="naatiRevenueAreaGradLive" x1="0" x2="0" y1="0" y2="1">
+                                <stop offset="0%" stop-color="var(--nb-brand-secondary)" stop-opacity="0.24"></stop>
+                                <stop offset="100%" stop-color="var(--nb-brand-secondary)" stop-opacity="0.00"></stop>
+                            </linearGradient>
+                        </defs>
+                        <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="{{ $liveChart['width'] }}" y1="20" y2="20"></line>
+                        <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="{{ $liveChart['width'] }}" y1="70" y2="70"></line>
+                        <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="{{ $liveChart['width'] }}" y1="120" y2="120"></line>
+                        <line stroke="var(--nb-surface-container)" stroke-dasharray="4,4" stroke-width="1" x1="0" x2="{{ $liveChart['width'] }}" y1="170" y2="170"></line>
+
+                        @foreach ($liveChart['columns'] as $column)
+                            @if ($column['order_h'] > 0)
+                                <rect
+                                    x="{{ number_format($column['x'], 2, '.', '') }}"
+                                    y="{{ number_format($column['order_y'], 2, '.', '') }}"
+                                    width="{{ number_format($liveChart['column_width'], 2, '.', '') }}"
+                                    height="{{ number_format($column['order_h'], 2, '.', '') }}"
+                                    rx="4"
+                                    style="fill: var(--nb-brand-primary-container); fill-opacity: 0.16;"
+                                ></rect>
+                            @endif
+                        @endforeach
+
+                        @if ($liveChart['area_path'] !== '')
+                            <path d="{{ $liveChart['area_path'] }}" fill="url(#naatiRevenueAreaGradLive)"></path>
+                        @endif
+                        @if ($liveChart['line_path'] !== '')
+                            <path d="{{ $liveChart['line_path'] }}" fill="none" stroke="var(--nb-brand-on-primary-container)" stroke-dasharray="3,3" stroke-width="2"></path>
+                        @endif
+
+                        @foreach ($liveChart['columns'] as $column)
+                            @if ($column['rev_h'] > 0)
+                                <rect
+                                    x="{{ number_format($column['x'], 2, '.', '') }}"
+                                    y="{{ number_format($column['rev_y'], 2, '.', '') }}"
+                                    width="{{ number_format($liveChart['column_width'], 2, '.', '') }}"
+                                    height="{{ number_format($column['rev_h'], 2, '.', '') }}"
+                                    rx="4"
+                                    style="fill: var(--nb-brand-secondary); fill-opacity: 0.92;"
+                                ></rect>
+                            @endif
+                        @endforeach
+
+                        @foreach ($liveChart['axis_labels'] as $axisLabel)
+                            <text
+                                x="{{ number_format($axisLabel['x'], 2, '.', '') }}"
+                                y="214"
+                                text-anchor="middle"
+                                style="fill: var(--nb-outline, #6b7c72); font-size: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;"
+                            >{{ $axisLabel['text'] }}</text>
+                        @endforeach
+                    </svg>
+
+                    @unless ($liveChart['has_activity'])
+                        <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+                            <div class="rounded-lg bg-surface-container-lowest/90 border border-border-subtle px-3 py-2 text-center shadow-card">
+                                <p class="font-title-sm text-primary font-semibold">
+                                    No {{ $chartView === 'hourly' ? 'hourly' : 'period' }} activity to plot
+                                </p>
+                                <p class="font-body-sm text-outline mt-0.5">
+                                    All {{ count($liveChart['columns']) }} {{ $chartView === 'hourly' ? 'hours' : 'buckets' }} remain at zero for this chart view.
+                                </p>
+                            </div>
+                        </div>
+                    @endunless
                 </div>
             @endif
 
             <div class="pt-1 flex flex-col sm:flex-row sm:items-center justify-between text-body-sm text-outline gap-2 border-t border-border-subtle/60">
                 <div class="flex items-center flex-wrap gap-4">
                     <span class="inline-flex items-center gap-1.5">
-                        <span class="w-3 h-3 rounded bg-secondary"></span>
+                        <span class="w-3 h-3 rounded" style="background: var(--nb-brand-secondary);"></span>
                         <span class="text-on-surface font-medium">Revenue Trend</span>
                     </span>
                     <span class="inline-flex items-center gap-1.5">
-                        <span class="w-3 h-3 rounded bg-primary-container/20"></span>
+                        <span class="w-3 h-3 rounded" style="background: var(--nb-brand-primary-container); opacity: 0.28;"></span>
                         <span class="text-on-surface font-medium">Order Volume</span>
                     </span>
                 </div>
                 <span class="font-data-mono text-label-sm text-secondary font-semibold">
-                    Scope: {{ $financialYear }}
+                    Scope: {{ $metrics['fy_label'] }}
                 </span>
             </div>
         </div>
 
-        <!-- Sales Source Distribution Placeholder -->
+        <!-- Sales Source Distribution -->
         <div class="lg:col-span-4 bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card flex flex-col justify-between space-y-4">
             <div>
                 <div class="flex items-center justify-between">
@@ -259,11 +328,11 @@
                         <h2 class="font-headline-md text-primary font-bold">Sales Sources</h2>
                     </div>
                     <x-admin.badge :variant="$showDemoPreview ? 'new' : 'neutral'">
-                        {{ $showDemoPreview ? '104 DEMO' : '0 TOTAL' }}
+                        {{ $showDemoPreview ? '104 DEMO' : $metrics['orders_count'].' TOTAL' }}
                     </x-admin.badge>
                 </div>
                 <p class="font-body-sm text-outline mt-0.5">
-                    Omni-channel split across retail &amp; assisted channels.
+                    {{ $showDemoPreview ? 'Omni-channel split across retail & assisted channels.' : 'Channel mix from attributed order sources.' }}
                 </p>
             </div>
 
@@ -275,12 +344,15 @@
                         ['label' => 'Customer Phone Desk', 'icon' => 'call', 'pct' => 12, 'amount' => '₹17,838', 'bar' => 'bg-amber-600'],
                         ['label' => 'Admin Manual POS', 'icon' => 'edit_note', 'pct' => 5, 'amount' => '₹7,433', 'bar' => 'bg-outline'],
                     ]
-                    : [
-                        ['label' => 'Direct Web Portal', 'icon' => 'language', 'pct' => 0, 'amount' => '—', 'bar' => 'bg-secondary'],
-                        ['label' => 'WhatsApp Direct Order', 'icon' => 'chat', 'pct' => 0, 'amount' => '—', 'bar' => 'bg-emerald-600'],
-                        ['label' => 'Customer Phone Desk', 'icon' => 'call', 'pct' => 0, 'amount' => '—', 'bar' => 'bg-amber-600'],
-                        ['label' => 'Admin Manual POS', 'icon' => 'edit_note', 'pct' => 0, 'amount' => '—', 'bar' => 'bg-outline'],
-                    ];
+                    : collect($metrics['sales_sources'])->map(fn ($channel) => [
+                        'label' => $channel['label'].($channel['supported'] ? '' : ' (unsupported)'),
+                        'icon' => $channel['icon'],
+                        'pct' => $channel['pct'],
+                        'amount' => $channel['supported']
+                            ? ($channel['orders'] > 0 ? $money->formatPaise($channel['revenue_paise']) : '—')
+                            : 'N/A',
+                        'bar' => $channel['bar'],
+                    ])->all();
             @endphp
 
             <div class="space-y-3">
@@ -297,7 +369,7 @@
                             </span>
                         </div>
                         <div class="w-full bg-surface-container-low rounded-full h-2">
-                            <div class="{{ $channel['bar'] }} h-2 rounded-full transition-all duration-300" style="width: {{ $channel['pct'] }}%"></div>
+                            <div class="{{ $channel['bar'] }} h-2 rounded-full transition-all duration-300" style="width: {{ min(100, $channel['pct']) }}%"></div>
                         </div>
                     </div>
                 @endforeach
@@ -306,25 +378,33 @@
             <div class="p-3 bg-surface-container-low rounded-lg flex items-center justify-between text-body-sm">
                 <span class="text-on-surface-variant">Channel Telemetry</span>
                 <span class="font-data-mono font-semibold text-secondary">
-                    {{ $showDemoPreview ? 'WhatsApp Lead (Demo)' : 'Awaiting Orders' }}
+                    @if ($showDemoPreview)
+                        WhatsApp Lead (Demo)
+                    @else
+                        @php
+                            $lead = collect($metrics['sales_sources'])->sortByDesc('orders')->first();
+                        @endphp
+                        {{ ($lead && $lead['orders'] > 0) ? $lead['label'] : 'No attributed orders' }}
+                    @endif
                 </span>
             </div>
         </div>
     </div>
 
-    <!-- Analytics Row 2: Top-Selling Products & Delivery Performance Placeholders -->
+    <!-- Analytics Row 2: Top-Selling Products & Delivery Performance -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <!-- Top-Selling Products Placeholder -->
         <div class="lg:col-span-8 bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div class="flex items-center gap-2">
                     <span class="material-symbols-outlined text-secondary text-[22px]">eco</span>
                     <div>
                         <h2 class="font-headline-md text-primary font-bold">Top-Selling Farm Fresh Produce</h2>
-                        <p class="font-body-sm text-outline">High-velocity SKU leaderboard placeholder across active hubs.</p>
+                        <p class="font-body-sm text-outline">Ranked by order-line net sales in {{ $metrics['period_label'] }}.</p>
                     </div>
                 </div>
-                <x-admin.badge variant="neutral">Catalogue Module Pending</x-admin.badge>
+                <x-admin.badge :variant="$showDemoPreview ? 'warning' : 'neutral'">
+                    {{ $showDemoPreview ? 'Demo Catalogue' : $metrics['period_label'] }}
+                </x-admin.badge>
             </div>
 
             @if ($showDemoPreview)
@@ -357,18 +437,45 @@
                         </div>
                     @endforeach
                 </div>
-            @else
+            @elseif (count($metrics['top_products']) === 0)
                 <div class="rounded-xl border border-dashed border-outline-variant bg-surface-container-low/40 py-4">
                     <x-admin.empty-state
                         icon="spa"
                         title="No Product Velocity Data Yet"
-                        description="Once Products, Categories, and Order Items are implemented, top-selling fresh produce rankings will appear here."
+                        description="Non-cancelled order lines with product identity in this period will rank here by net sales."
                     />
+                </div>
+            @else
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    @foreach ($metrics['top_products'] as $product)
+                        <div class="p-3.5 rounded-xl bg-surface-container-low border border-border-subtle/70 flex flex-col justify-between gap-3" wire:key="top-product-{{ $product['rank'] }}">
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-secondary/15 text-secondary uppercase font-data-mono">Rank #{{ $product['rank'] }}</span>
+                                    @if (! empty($product['image_url']))
+                                        <img src="{{ $product['image_url'] }}" alt="" class="h-8 w-8 rounded-md object-cover border border-border-subtle" />
+                                    @else
+                                        <span class="material-symbols-outlined text-secondary text-[18px]">{{ $product['icon'] }}</span>
+                                    @endif
+                                </div>
+                                <h3 class="font-title-sm text-body-md text-primary font-bold">{{ $product['name'] }}</h3>
+                                <p class="text-body-sm text-outline">{{ $product['origin'] }}</p>
+                            </div>
+                            <div class="space-y-1">
+                                <div class="flex items-baseline justify-between font-data-mono text-body-sm gap-2">
+                                    <span class="text-on-surface-variant">{{ $product['vol'] }}</span>
+                                    <span class="font-bold text-primary">{{ $product['val'] }}</span>
+                                </div>
+                                <div class="w-full bg-surface-container-highest rounded-full h-1.5">
+                                    <div class="bg-secondary h-1.5 rounded-full" style="width: {{ $product['pct'] }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
                 </div>
             @endif
         </div>
 
-        <!-- Delivery Performance Placeholder -->
         <div class="lg:col-span-4 bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card flex flex-col justify-between space-y-4">
             <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2">
@@ -376,43 +483,54 @@
                     <h2 class="font-headline-md text-primary font-bold">Delivery Performance</h2>
                 </div>
                 <x-admin.badge :variant="$showDemoPreview ? 'ready' : 'neutral'">
-                    {{ $showDemoPreview ? '98.4% SLA (Demo)' : 'Placeholder' }}
+                    {{ $showDemoPreview ? '98.4% SLA (Demo)' : 'Live Counts' }}
                 </x-admin.badge>
             </div>
 
             <div class="space-y-3">
-                <div class="p-3 rounded-xl bg-surface-container-low flex items-center justify-between">
+                <div class="p-3 rounded-xl bg-surface-container-low flex items-center justify-between gap-3">
                     <span class="font-body-sm text-on-surface-variant">On-Time Wave Completion</span>
-                    <span class="font-data-mono font-bold text-primary">{{ $showDemoPreview ? '98.4%' : '—' }}</span>
+                    @if ($showDemoPreview)
+                        <span class="font-data-mono font-bold text-primary">98.4%</span>
+                    @else
+                        <x-admin.badge variant="neutral">Unavailable</x-admin.badge>
+                    @endif
                 </div>
-                <div class="p-3 rounded-xl bg-surface-container-low flex items-center justify-between">
+                <div class="p-3 rounded-xl bg-surface-container-low flex items-center justify-between gap-3">
                     <span class="font-body-sm text-on-surface-variant">Active Delivery Partners</span>
-                    <span class="font-data-mono font-bold text-primary">{{ $showDemoPreview ? '14 Riders' : '0' }}</span>
+                    <span class="font-data-mono font-bold text-primary">
+                        {{ $showDemoPreview ? '14 Riders' : $metrics['active_partners_count'].' Available' }}
+                    </span>
                 </div>
-                <div class="p-3 rounded-xl bg-surface-container-low flex items-center justify-between">
+                <div class="p-3 rounded-xl bg-surface-container-low flex items-center justify-between gap-3">
                     <span class="font-body-sm text-on-surface-variant">Failed / Returned Runs</span>
-                    <span class="font-data-mono font-bold text-secondary">{{ $showDemoPreview ? '0' : '—' }}</span>
+                    <span class="font-data-mono font-bold text-secondary">
+                        {{ $showDemoPreview ? '0' : $metrics['failed_delivery_count'] }}
+                    </span>
                 </div>
             </div>
 
             <p class="font-body-sm text-outline">
-                Connects with Delivery Management, Local Stores, and Service Areas in the Delivery Operations phase.
+                {{ $showDemoPreview
+                    ? 'Sample SLA telemetry for layout preview only.'
+                    : 'On-time SLA needs a promised-vs-actual delivery pair. Partner and failure counts are live.' }}
             </p>
         </div>
     </div>
 
-    <!-- Operational Action Center: Recent Orders + Alerts & Upcoming Deliveries -->
+    <!-- Operational Action Center -->
     <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <!-- Recent Orders Table -->
         <div class="xl:col-span-8 bg-card rounded-card border border-card-border shadow-card overflow-hidden">
-            <div class="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border-subtle">
+            <div class="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border-subtle bg-surface-container-low/40">
                 <div>
                     <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-secondary text-[22px]">receipt_long</span>
                         <h2 class="font-headline-md text-primary font-bold">Recent Orders</h2>
                     </div>
                     <p class="font-body-sm text-outline mt-0.5">
-                        Real-time checkout stream awaiting hub packing &amp; dispatch verification.
+                        {{ $showDemoPreview
+                            ? 'Demonstration order table layout with sample fulfillment states.'
+                            : 'Latest placed orders across storefront and admin channels.' }}
                     </p>
                 </div>
 
@@ -426,7 +544,11 @@
                 </div>
             </div>
 
-            @if ($showDemoPreview && count($demoOrders) > 0)
+            @php
+                $liveOrders = $showDemoPreview ? $demoOrders : $metrics['recent_orders'];
+            @endphp
+
+            @if (count($liveOrders) > 0)
                 <x-admin.table :headers="[
                     'Order ID',
                     'Customer',
@@ -436,8 +558,8 @@
                     'Fulfillment',
                     ['label' => 'Action', 'class' => 'text-center'],
                 ]">
-                    @foreach ($demoOrders as $order)
-                        <tr wire:key="demo-order-{{ $order['id'] }}" class="hover:bg-surface transition-colors h-11">
+                    @foreach ($liveOrders as $order)
+                        <tr wire:key="order-row-{{ $order['id'] }}" class="hover:bg-surface transition-colors h-11">
                             <td class="py-2.5 px-3 font-data-mono font-bold text-primary whitespace-nowrap">
                                 {{ $order['id'] }}
                             </td>
@@ -466,27 +588,39 @@
                                 </x-admin.badge>
                             </td>
                             <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                                <x-admin.button
-                                    variant="secondary"
-                                    size="xs"
-                                    @click="$dispatch('naati-toast', { type: 'info', title: 'Demo Action', message: 'Order dispatch workflow connects in the Orders module.' })"
-                                >
-                                    {{ $order['action'] }}
-                                </x-admin.button>
+                                @if (! empty($order['url']))
+                                    <x-admin.button
+                                        variant="secondary"
+                                        size="xs"
+                                        :href="$order['url']"
+                                    >
+                                        {{ $order['action'] }}
+                                    </x-admin.button>
+                                @else
+                                    <x-admin.button
+                                        variant="secondary"
+                                        size="xs"
+                                        @click="$dispatch('naati-toast', { type: 'info', title: 'Demo Action', message: 'Order dispatch workflow opens from the Orders module.' })"
+                                    >
+                                        {{ $order['action'] }}
+                                    </x-admin.button>
+                                @endif
                             </td>
                         </tr>
                     @endforeach
                 </x-admin.table>
 
-                <x-admin.pagination :summary="'Showing '.count($demoOrders).' demonstration rows (sample preview)'">
-                    <x-admin.badge variant="warning">Demo Only</x-admin.badge>
+                <x-admin.pagination :summary="'Showing '.count($liveOrders).($showDemoPreview ? ' demonstration rows (sample preview)' : ' recent orders')">
+                    @if ($showDemoPreview)
+                        <x-admin.badge variant="warning">Demo Only</x-admin.badge>
+                    @endif
                 </x-admin.pagination>
             @else
                 <div class="py-6">
                     <x-admin.empty-state
                         icon="receipt_long"
-                        title="No Orders in Phase 1"
-                        description="Live customer orders from Web Store, WhatsApp, Phone Desk, and Manual Entry will stream here once the Orders module is built."
+                        title="No Recent Orders"
+                        description="Placed orders will stream here. Use Demo Layout Preview to inspect the table layout."
                     >
                         <x-admin.button variant="outline" size="sm" icon="preview" wire:click="toggleDemoPreview">
                             Preview Table Layout
@@ -497,17 +631,15 @@
             @endif
         </div>
 
-        <!-- Right Column: Important Alerts & Upcoming Deliveries -->
         <div class="xl:col-span-4 space-y-5">
-            <!-- Important Alerts -->
             <div class="bg-card rounded-card border border-card-border p-5 shadow-card space-y-4">
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-warning-text text-[22px]">notification_important</span>
                         <h2 class="font-headline-md text-primary font-bold">Important Alerts</h2>
                     </div>
-                    <x-admin.badge :variant="$showDemoPreview ? 'warning' : 'neutral'">
-                        {{ $showDemoPreview ? '2 Sample Alerts' : '0 Active' }}
+                    <x-admin.badge :variant="$showDemoPreview || count($metrics['alerts']) > 0 ? 'warning' : 'neutral'">
+                        {{ $showDemoPreview ? '2 Sample Alerts' : count($metrics['alerts']).' Active' }}
                     </x-admin.badge>
                 </div>
 
@@ -515,31 +647,28 @@
                     <div class="space-y-3">
                         <x-admin.alert type="warning" title="Demo: Orders Awaiting Partner Assignment">
                             <p>Sample morning delivery window alert for regional fleet routing.</p>
-                            <div class="mt-2">
-                                <button
-                                    type="button"
-                                    @click="$dispatch('open-modal', 'confirm-demo-dispatch')"
-                                    class="text-label-sm font-semibold underline uppercase tracking-wider cursor-pointer"
-                                >
-                                    Preview Confirm Dialog →
-                                </button>
-                            </div>
                         </x-admin.alert>
-
                         <x-admin.alert type="error" title="Demo: Low Stock Threshold Alert">
                             Sample perishable inventory alert triggered when stock falls below cool-room threshold.
                         </x-admin.alert>
                     </div>
-                @else
+                @elseif (count($metrics['alerts']) === 0)
                     <x-admin.empty-state
                         icon="verified"
                         title="No Active Operational Alerts"
-                        description="Dispatch delays, unassigned runs, and low-stock threshold warnings will surface here."
+                        description="Unassigned ready orders and low-stock threshold warnings will surface here."
                     />
+                @else
+                    <div class="space-y-3">
+                        @foreach ($metrics['alerts'] as $alert)
+                            <x-admin.alert :type="$alert['type']" :title="$alert['title']">
+                                <p>{{ $alert['body'] }}</p>
+                            </x-admin.alert>
+                        @endforeach
+                    </div>
                 @endif
             </div>
 
-            <!-- Upcoming Deliveries -->
             <div class="bg-card rounded-card border border-card-border p-5 shadow-card space-y-4">
                 <div class="flex items-center justify-between">
                     <h3 class="font-headline-md text-primary font-bold flex items-center gap-2">
@@ -559,32 +688,35 @@
                             </div>
                             <p class="font-body-sm text-outline">Morning fulfillment route wave placeholder.</p>
                         </div>
-
-                        <div class="relative space-y-1">
-                            <span class="absolute -left-[22px] top-1.5 w-3 h-3 rounded-full bg-outline ring-4 ring-surface-container-low"></span>
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="font-title-sm text-body-md font-bold text-on-surface-variant">04:00 PM – 07:00 PM</span>
-                                <x-admin.badge variant="neutral">48 Demo</x-admin.badge>
-                            </div>
-                            <p class="font-body-sm text-outline">Evening route pre-sorting queue placeholder.</p>
-                        </div>
                     </div>
-                @else
+                @elseif (count($metrics['upcoming_waves']) === 0)
                     <x-admin.empty-state
                         icon="local_shipping"
                         title="No Scheduled Waves Yet"
-                        description="Delivery slots and fleet waves will appear once Delivery Management is connected."
+                        description="Orders with scheduled delivery dates for today and tomorrow will appear here by slot."
                     />
+                @else
+                    <div class="relative pl-6 space-y-4 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-surface-container-highest">
+                        @foreach ($metrics['upcoming_waves'] as $wave)
+                            <div class="relative space-y-1" wire:key="wave-{{ $wave['label'] }}">
+                                <span class="absolute -left-[22px] top-1.5 w-3 h-3 rounded-full bg-secondary ring-4 ring-surface-container-low"></span>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-title-sm text-body-md font-bold text-primary">{{ $wave['label'] }}</span>
+                                    <x-admin.badge variant="ready">{{ $wave['count'] }}</x-admin.badge>
+                                </div>
+                                <p class="font-body-sm text-outline">Scheduled delivery slot grouping.</p>
+                            </div>
+                        @endforeach
+                    </div>
                 @endif
             </div>
         </div>
     </div>
 
-    <!-- Reusable Confirmation Dialog (Demonstrates confirm-dialog component) -->
     <x-admin.confirm-dialog
         name="confirm-demo-dispatch"
         title="Fleet Assignment Preview"
-        message="This confirmation dialog demonstrates reusable destructive/operational confirmation flows for Phase 2+ dispatch actions."
+        message="This confirmation dialog demonstrates reusable destructive/operational confirmation flows for dispatch actions."
         confirm-label="Acknowledge"
         variant="primary"
     />
