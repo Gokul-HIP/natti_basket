@@ -497,6 +497,33 @@ class InventoryService
     }
 
     /**
+     * Route reservation to storefront milli-demand or legacy product-UOM based on order source and line types.
+     *
+     * @return array{success: bool, shortages: array<int, array<string, mixed>>}
+     */
+    public function reserveOrderInventory(User $actor, Order $order, LocalStore $store, string $reason = 'Order confirmed'): array
+    {
+        if ($this->orderRequiresStorefrontReservation($order)) {
+            return $this->reserveStorefrontOrder($actor, $order, $store, $reason);
+        }
+
+        return $this->reserveForOrder($actor, $order, $store, $reason);
+    }
+
+    public function orderRequiresStorefrontReservation(Order $order): bool
+    {
+        $order->loadMissing('items');
+
+        if ($order->source_channel === 'storefront') {
+            return true;
+        }
+
+        return $order->items->contains(
+            static fn (OrderItem $item): bool => $item->line_type?->isStorefront() === true
+        );
+    }
+
+    /**
      * Atomically reserve all order items at the assigned store.
      * On shortage, rolls back all reservations and logs reservation_failed events.
      *

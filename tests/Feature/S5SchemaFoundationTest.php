@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Contracts\PaymentGatewayInterface;
 use App\Enums\AccountStatus;
 use App\Enums\AdminRole;
 use App\Enums\CustomerRole;
@@ -35,6 +36,12 @@ class S5SchemaFoundationTest extends TestCase
     {
         parent::setUp();
         $this->seed(RoleSeeder::class);
+    }
+
+    public function test_phpunit_forces_sandbox_payment_gateway_independently_of_dotenv(): void
+    {
+        $this->assertSame('sandbox', config('payment.gateway'));
+        $this->assertTrue(app(PaymentGatewayInterface::class)->isSandbox());
     }
 
     public function test_s5_schema_columns_and_generated_uniques_exist(): void

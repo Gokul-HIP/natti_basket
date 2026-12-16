@@ -453,6 +453,204 @@ class S5StorefrontFulfillmentTest extends TestCase
         $this->assertSame(0, Order::query()->count());
     }
 
+    public function test_admin_confirm_uses_storefront_milli_demand_for_paid_unassigned_orders(): void
+    {
+        [$user] = $this->makeCustomer('S5-FUL-ADMIN-1');
+        $admin = $this->makeSuperAdmin();
+        [$product, $package] = $this->makeProduct('Admin Confirm Beans', 's5-admin-confirm-beans', 50000, '0.500');
+        $this->stockProduct($product, '10.000');
+        $address = $this->makeAddress($user->customerProfile, $this->makeServiceArea(0));
+        app(CartService::class)->add($user, $product->id, $package->id, 2);
+        $order = $this->place($user, $address, 'place-admin-confirm-1', 'Gate code 12');
+
+        OrderItem::query()->create([
+            'order_id' => $order->id,
+            'line_type' => OrderItemLineType::WeeklyBasket,
+            'product_id' => null,
+            'weekly_basket_id' => null,
+            'product_name_snapshot' => 'Family Basket',
+            'package_label_snapshot' => 'Family',
+            'unit_quantity_snapshot' => 1,
+            'unit_of_measure_snapshot' => UnitOfMeasure::Kilogram->value,
+            'unit_price_paise' => 0,
+            'quantity' => '1.000',
+            'line_subtotal_paise' => 0,
+            'components_snapshot' => [[
+                'product_id' => $product->id,
+                'product_package_id' => $package->id,
+                'quantity' => 1,
+                'package_quantity_milli' => 500,
+            ]],
+        ]);
+        OrderItem::query()->create([
+            'order_id' => $order->id,
+            'line_type' => OrderItemLineType::FreeGift,
+            'product_id' => $product->id,
+            'product_package_id' => $package->id,
+            'product_name_snapshot' => 'Gift Beans',
+            'package_label_snapshot' => '0.5 kg',
+            'package_quantity_milli_snapshot' => 500,
+            'unit_quantity_snapshot' => 1,
+            'unit_of_measure_snapshot' => UnitOfMeasure::Kilogram->value,
+            'unit_price_paise' => 0,
+            'quantity' => '1.000',
+            'line_subtotal_paise' => 0,
+        ]);
+
+        app(OrderPaymentService::class)->processOwnedCheckoutPayment(
+            $user,
+            $order->fresh(),
+            OrderPaymentMethod::Upi,
+            'pay-admin-confirm-1',
+        );
+
+        $order->refresh();
+        $this->assertSame(OrderPaymentStatus::Paid, $order->payment_status);
+        $this->assertSame(OrderStatus::Placed, $order->order_status);
+        $this->assertNull($order->assigned_store_id);
+        $this->assertSame(1, CartItem::query()->where('committed_order_id', $order->id)->count());
+
+        $store = $this->assignHub($order);
+        $confirmed = app(OrderFulfillmentService::class)->confirmOrder($admin, $order->fresh());
+
+        $this->assertSame(OrderStatus::Confirmed, $confirmed->order_status);
+        $this->assertSame(2000, $this->reservedMilli($store, $product));
+        $this->assertSame(0, CartItem::query()->where('committed_order_id', $order->id)->count());
+
+        try {
+            app(OrderFulfillmentService::class)->confirmOrder($admin, $confirmed->fresh());
+            $this->fail('Expected ValidationException on repeated confirmation.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('order', $exception->errors());
+        }
+
+        $this->assertSame(2000, $this->reservedMilli($store, $product));
+        $this->assertCount(1, $this->activeReservations($order));
+    }
+
+    public function test_admin_confirm_rejects_partial_stock_without_confirming(): void
+    {
+        [$user] = $this->makeCustomer('S5-FUL-ADMIN-2');
+        $admin = $this->makeSuperAdmin();
+        [$product, $package] = $this->makeProduct('Short Stock', 's5-admin-short', 100000, '1.000');
+        $this->stockProduct($product, '10.000');
+        $address = $this->makeAddress($user->customerProfile, $this->makeServiceArea(0));
+        app(CartService::class)->add($user, $product->id, $package->id, 1);
+        $order = $this->place($user, $address, 'place-admin-short-1');
+
+        app(OrderPaymentService::class)->processOwnedCheckoutPayment(
+            $user,
+            $order->fresh(),
+            OrderPaymentMethod::Upi,
+            'pay-admin-short-1',
+        );
+        $store = $this->assignHub($order);
+        StoreInventory::query()
+            ->where('local_store_id', $store->id)
+            ->where('product_id', $product->id)
+            ->update(['quantity_on_hand' => '0.500']);
+
+        try {
+            app(OrderFulfillmentService::class)->confirmOrder($admin, $order->fresh());
+            $this->fail('Expected ValidationException for insufficient stock.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('order', $exception->errors());
+        }
+
+        $this->assertSame(OrderStatus::Placed, $order->fresh()->order_status);
+        $this->assertSame(0, $this->activeReservations($order)->count());
+        $this->assertSame(0, $this->reservedMilli($store, $product));
+        $this->assertSame(1, CartItem::query()->where('committed_order_id', $order->id)->count());
+    }
+
+    public function test_store_reassignment_uses_storefront_reservation_without_duplicating_stock(): void
+    {
+        [$user] = $this->makeCustomer('S5-FUL-ADMIN-3');
+        $admin = $this->makeSuperAdmin();
+        [$product, $package] = $this->makeProduct('Reassign Capsicum', 's5-admin-reassign', 100000, '0.500');
+        $this->stockProduct($product, '10.000');
+        $serviceArea = $this->makeServiceArea(0);
+        $address = $this->makeAddress($user->customerProfile, $serviceArea);
+        app(CartService::class)->add($user, $product->id, $package->id, 2);
+        $order = $this->place($user, $address, 'place-admin-reassign-1');
+
+        app(OrderPaymentService::class)->processOwnedCheckoutPayment(
+            $user,
+            $order->fresh(),
+            OrderPaymentMethod::Upi,
+            'pay-admin-reassign-1',
+        );
+
+        $storeA = $this->assignHub($order);
+        $storeA->serviceAreas()->syncWithoutDetaching([$serviceArea->id]);
+        app(OrderFulfillmentService::class)->confirmOrder($admin, $order->fresh());
+        $this->assertSame(1000, $this->reservedMilli($storeA, $product));
+
+        $storeB = $this->makeSecondHub($product, '10.000');
+        $storeB->serviceAreas()->syncWithoutDetaching([$serviceArea->id]);
+
+        app(OrderFulfillmentService::class)->assignStore($admin, $order->fresh(), $storeB, 'Load balance');
+
+        $this->assertSame(0, $this->reservedMilli($storeA, $product));
+        $this->assertSame(1000, $this->reservedMilli($storeB, $product));
+        $this->assertSame(1, $this->activeReservations($order)->count());
+        $this->assertSame($storeB->id, $order->fresh()->assigned_store_id);
+    }
+
+    public function test_admin_legacy_confirm_still_reserves_product_uom_quantity(): void
+    {
+        [$customer, $profile] = $this->makeCustomer('S5-FUL-ADMIN-4');
+        $admin = $this->makeSuperAdmin();
+        [$product] = $this->makeProduct('Legacy Confirm', 's5-admin-legacy', 50000, '1.000');
+        $this->stockProduct($product, '10.000');
+        $address = $this->makeAddress($profile, $this->makeServiceArea(0));
+        $order = Order::query()->create([
+            'order_code' => 'NB-LEG-'.substr(uniqid(), -6),
+            'customer_profile_id' => $profile->id,
+            'customer_address_id' => $address->id,
+            'service_area_id' => $address->service_area_id,
+            'delivery_address_snapshot' => ['recipient_name' => 'Legacy Customer'],
+            'order_status' => OrderStatus::Placed,
+            'payment_status' => OrderPaymentStatus::Paid,
+            'reservation_status' => OrderReservationStatus::Unreserved,
+            'delivery_status' => OrderDeliveryStatus::Unassigned,
+            'subtotal_paise' => 100000,
+            'discount_paise' => 0,
+            'deal_discount_paise' => 0,
+            'main_coupon_discount_paise' => 0,
+            'alternative_coupon_discount_paise' => 0,
+            'coupon_discount_paise' => 0,
+            'admin_adjustment_paise' => 0,
+            'delivery_charge_paise' => 0,
+            'payable_amount_paise' => 100000,
+            'currency' => 'INR',
+            'scheduled_delivery_date' => '2026-12-16',
+            'source_channel' => 'admin',
+            'placed_at' => now(),
+            'created_by' => $admin->id,
+            'updated_by' => $admin->id,
+        ]);
+        OrderItem::query()->create([
+            'order_id' => $order->id,
+            'line_type' => OrderItemLineType::LegacyProduct,
+            'product_id' => $product->id,
+            'product_name_snapshot' => $product->name,
+            'sku_code_snapshot' => $product->sku,
+            'unit_quantity_snapshot' => 1,
+            'unit_of_measure_snapshot' => UnitOfMeasure::Kilogram->value,
+            'unit_price_paise' => 50000,
+            'quantity' => '2.000',
+            'line_subtotal_paise' => 100000,
+        ]);
+        $store = $this->assignHub($order);
+
+        app(OrderFulfillmentService::class)->confirmOrder($admin, $order->fresh());
+
+        $this->assertSame(OrderStatus::Confirmed, $order->fresh()->order_status);
+        $this->assertSame(2000, $this->reservedMilli($store, $product));
+        $this->assertSame($customer->id, $profile->user_id);
+    }
+
     public function test_confirmation_is_limited_to_the_owning_customer_and_admin_shows_the_slot(): void
     {
         $guest = $this->get(route('storefront.checkout'));
@@ -622,6 +820,38 @@ class S5StorefrontFulfillmentTest extends TestCase
             ['local_store_id' => $store->id, 'product_id' => $product->id],
             ['quantity_on_hand' => $onHand, 'reserved_quantity' => '0.000', 'is_active' => true],
         );
+    }
+
+    private function makeSecondHub(Product $product, string $onHand): LocalStore
+    {
+        $city = City::query()->firstOrCreate(
+            ['name' => 'Bengaluru'],
+            ['state' => 'Karnataka', 'country_code' => 'IN', 'is_active' => true],
+        );
+        $area = Area::query()->firstOrCreate(
+            ['city_id' => $city->id, 'name' => 'S5 Place Area'],
+            ['is_active' => true],
+        );
+        $store = LocalStore::query()->firstOrCreate(
+            ['name' => 'S5 Place Hub B'],
+            [
+                'store_code' => 'S5P02',
+                'contact_person' => 'Lead B',
+                'mobile_number' => '9876500445',
+                'email' => 's5placeb@naatibasket.test',
+                'address' => 'Test Rd B',
+                'city_id' => $city->id,
+                'area_id' => $area->id,
+                'is_active' => true,
+            ],
+        );
+
+        StoreInventory::query()->updateOrCreate(
+            ['local_store_id' => $store->id, 'product_id' => $product->id],
+            ['quantity_on_hand' => $onHand, 'reserved_quantity' => '0.000', 'is_active' => true],
+        );
+
+        return $store;
     }
 
     private function makeServiceArea(int $deliveryChargePaise): ServiceArea

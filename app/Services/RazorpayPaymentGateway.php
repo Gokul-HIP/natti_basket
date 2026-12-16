@@ -155,7 +155,7 @@ class RazorpayPaymentGateway implements PaymentGatewayInterface
         ];
     }
 
-    public function refundCapturedPayment(string $razorpayPaymentId, int $amountPaise): void
+    public function refundCapturedPayment(string $razorpayPaymentId, int $amountPaise): ?string
     {
         $response = $this->http()->post($this->endpoint('/payments/'.$razorpayPaymentId.'/refund'), [
             'amount' => $amountPaise,
@@ -164,6 +164,10 @@ class RazorpayPaymentGateway implements PaymentGatewayInterface
         if (! $response->successful()) {
             throw new RuntimeException('Razorpay refund request was not accepted.');
         }
+
+        $body = $response->json();
+
+        return is_array($body) && isset($body['id']) ? (string) $body['id'] : null;
     }
 
     public function chargeOrder(

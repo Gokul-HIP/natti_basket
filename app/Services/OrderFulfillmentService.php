@@ -79,7 +79,12 @@ class OrderFulfillmentService
 
             if ($lockedOrder->order_status === OrderStatus::Confirmed) {
                 $this->inventoryService->releaseOrderReservations($actor, $lockedOrder, 'Store reassigned');
-                $res = $this->inventoryService->reserveForOrder($actor, $lockedOrder, $targetStore, 'Reserved at reassigned store');
+                $res = $this->inventoryService->reserveOrderInventory(
+                    $actor,
+                    $lockedOrder,
+                    $targetStore,
+                    'Reserved at reassigned store',
+                );
                 if (! $res['success']) {
                     throw ValidationException::withMessages([
                         'assigned_store_id' => 'Target store has insufficient available stock for one or more order items.',
@@ -158,7 +163,12 @@ class OrderFulfillmentService
                 ]);
             }
 
-            $res = $this->inventoryService->reserveForOrder($actor, $lockedOrder, $lockedOrder->assignedStore, "Order {$lockedOrder->order_code} confirmed");
+            $res = $this->inventoryService->reserveOrderInventory(
+                $actor,
+                $lockedOrder,
+                $lockedOrder->assignedStore,
+                "Order {$lockedOrder->order_code} confirmed",
+            );
             if (! $res['success']) {
                 throw ValidationException::withMessages([
                     'order' => 'Insufficient available stock at the assigned store.',
@@ -173,6 +183,7 @@ class OrderFulfillmentService
 
             $this->lifecycle->recordTransition($lockedOrder, 'order', OrderStatus::Placed->value, OrderStatus::Confirmed->value, $actor, 'Order confirmed');
             $this->lifecycle->syncReservationStatus($lockedOrder, $actor, 'Order confirmed');
+            $this->cartCommitments->clearCommittedSources($lockedOrder);
 
             return $lockedOrder->fresh();
         }, 5);

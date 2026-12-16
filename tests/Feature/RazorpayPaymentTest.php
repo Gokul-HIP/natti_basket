@@ -277,6 +277,124 @@ class RazorpayPaymentTest extends TestCase
         $this->assertSame(0, InventoryReservation::query()->where('reference_id', $order->id)->where('status', InventoryReservationStatus::Active)->count());
     }
 
+    public function test_second_payment_id_on_winning_attempt_is_refunded_once_without_changing_winner(): void
+    {
+        [$user] = $this->makeCustomer('S5-RZP-6');
+        $admin = $this->makeSuperAdmin();
+        [$product] = $this->stockedProduct('s5-rzp-orphan', 100000);
+        $order = $this->placePricedOrder($user, 100000, $product);
+        $store = LocalStore::query()->where('name', 'S5 Place Hub')->firstOrFail();
+        $order->update([
+            'assigned_store_id' => $store->id,
+            'delivery_status' => OrderDeliveryStatus::StoreAssigned,
+            'store_assignment_mode' => 'manual',
+        ]);
+        $this->fakeRazorpay();
+
+        $started = app(StorefrontPaymentService::class)->initiate($user, $order, OrderPaymentMethod::Upi, 'pay-orphan-1');
+        $payable = (int) $order->payable_amount_paise;
+        $razorpayOrderId = (string) $started['attempt']->razorpay_order_id;
+
+        $winner = $this->postWebhook('evt_orphan_win', 'payment.captured', $razorpayOrderId, 'pay_first', $payable, 'captured');
+        $winner->assertOk();
+        $winner->assertJson(['status' => 'won']);
+
+        $attempt = $started['attempt']->fresh();
+        $this->assertTrue((bool) $attempt->is_winning_capture);
+        $this->assertSame('pay_first', $attempt->razorpay_payment_id);
+        $this->assertSame(OrderStatus::Confirmed, $order->fresh()->order_status);
+        $this->assertSame(1, InventoryReservation::query()->where('reference_id', $order->id)->where('status', InventoryReservationStatus::Active)->count());
+
+        $orphan = $this->postWebhook('evt_orphan_second', 'payment.captured', $razorpayOrderId, 'pay_second', $payable, 'captured');
+        $orphan->assertOk();
+        $orphan->assertJson(['status' => 'superseded']);
+
+        $attempt = $attempt->fresh();
+        $this->assertTrue((bool) $attempt->is_winning_capture);
+        $this->assertSame('pay_first', $attempt->razorpay_payment_id);
+        $orphans = $attempt->gateway_response_snapshot['orphan_captures'] ?? [];
+        $this->assertArrayHasKey('pay_second', $orphans);
+        $this->assertSame('refund_requested', $orphans['pay_second']['refund_status']);
+        $this->assertSame('rfnd_test', $orphans['pay_second']['gateway_refund_id']);
+        $this->assertSame(1, OrderPayment::query()->where('order_id', $order->id)->where('status', OrderPaymentRecordStatus::Paid)->count());
+        $this->assertSame(1, InventoryReservation::query()->where('reference_id', $order->id)->where('status', InventoryReservationStatus::Active)->count());
+
+        $duplicateOrphan = $this->postWebhook('evt_orphan_second_dup', 'payment.captured', $razorpayOrderId, 'pay_second', $payable, 'captured');
+        $duplicateOrphan->assertOk();
+        $duplicateOrphan->assertJson(['status' => 'superseded']);
+
+        $attempt = $attempt->fresh();
+        $this->assertSame('pay_first', $attempt->razorpay_payment_id);
+        $this->assertSame('refund_requested', $attempt->gateway_response_snapshot['orphan_captures']['pay_second']['refund_status']);
+        $refundRequests = Http::recorded()->filter(
+            static fn (array $pair): bool => str_contains($pair[0]->url(), '/refund'),
+        );
+        $this->assertCount(1, $refundRequests);
+        $this->assertSame($admin->id > 0, true);
+    }
+
+    public function test_orphan_refund_failure_leaves_pending_reconciliation_and_can_retry(): void
+    {
+        [$user] = $this->makeCustomer('S5-RZP-7');
+        [$product] = $this->stockedProduct('s5-rzp-orphan-fail', 100000);
+        $order = $this->placePricedOrder($user, 100000, $product);
+        $store = LocalStore::query()->where('name', 'S5 Place Hub')->firstOrFail();
+        $order->update([
+            'assigned_store_id' => $store->id,
+            'delivery_status' => OrderDeliveryStatus::StoreAssigned,
+            'store_assignment_mode' => 'manual',
+        ]);
+
+        $refundCalls = 0;
+        Http::fake(function (Request $request) use (&$refundCalls): PromiseInterface {
+            if ($request->method() === 'POST' && str_ends_with($request->url(), '/orders')) {
+                $this->remoteOrders++;
+
+                return Http::response([
+                    'id' => 'order_test_'.$this->remoteOrders,
+                    'amount' => (int) $request['amount'],
+                    'currency' => 'INR',
+                ]);
+            }
+
+            if ($request->method() === 'POST' && str_contains($request->url(), '/refund')) {
+                $refundCalls++;
+                if ($refundCalls === 1) {
+                    return Http::response(['error' => 'unavailable'], 500);
+                }
+
+                return Http::response(['id' => 'rfnd_retry', 'status' => 'processed']);
+            }
+
+            return Http::response(['id' => 'unexpected'], 404);
+        });
+        Http::preventStrayRequests();
+
+        $started = app(StorefrontPaymentService::class)->initiate($user, $order, OrderPaymentMethod::Card, 'pay-orphan-fail-1');
+        $payable = (int) $order->payable_amount_paise;
+        $razorpayOrderId = (string) $started['attempt']->razorpay_order_id;
+
+        $this->postWebhook('evt_orphan_fail_win', 'payment.captured', $razorpayOrderId, 'pay_keep', $payable, 'captured')
+            ->assertJson(['status' => 'won']);
+
+        $this->postWebhook('evt_orphan_fail_1', 'payment.captured', $razorpayOrderId, 'pay_retry', $payable, 'captured')
+            ->assertJson(['status' => 'superseded']);
+
+        $attempt = $started['attempt']->fresh();
+        $this->assertSame('pay_keep', $attempt->razorpay_payment_id);
+        $this->assertSame('pending_reconciliation', $attempt->gateway_response_snapshot['orphan_captures']['pay_retry']['refund_status']);
+
+        $this->postWebhook('evt_orphan_fail_2', 'payment.captured', $razorpayOrderId, 'pay_retry', $payable, 'captured')
+            ->assertJson(['status' => 'superseded']);
+
+        $attempt = $attempt->fresh();
+        $this->assertSame('pay_keep', $attempt->razorpay_payment_id);
+        $this->assertSame('refund_requested', $attempt->gateway_response_snapshot['orphan_captures']['pay_retry']['refund_status']);
+        $this->assertSame('rfnd_retry', $attempt->gateway_response_snapshot['orphan_captures']['pay_retry']['gateway_refund_id']);
+        $this->assertSame(2, $refundCalls);
+        $this->assertSame(OrderPaymentStatus::Paid, $order->fresh()->payment_status);
+    }
+
     public function test_only_one_winning_capture_row_can_be_stored(): void
     {
         [$user] = $this->makeCustomer('S5-RZP-5');

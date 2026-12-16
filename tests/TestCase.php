@@ -2,12 +2,24 @@
 
 namespace Tests;
 
+use App\Contracts\PaymentGatewayInterface;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Keep ordinary checkout tests on sandbox even when the developer .env or
+        // shell exports PAYMENT_GATEWAY=razorpay. Dedicated Razorpay tests override
+        // config after parent::setUp().
+        config(['payment.gateway' => 'sandbox']);
+        $this->app->forgetInstance(PaymentGatewayInterface::class);
+    }
+
     /**
      * Enforce the real MySQL test database guard before any database traits run.
      *

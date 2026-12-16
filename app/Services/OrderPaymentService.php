@@ -14,7 +14,6 @@ use App\Enums\StorePartnerAssignmentMode;
 use App\Models\CouponRedemption;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
-use App\Models\OrderItem;
 use App\Models\OrderPayment;
 use App\Models\OrderPaymentEvent;
 use App\Models\RazorpayPayment;
@@ -645,17 +644,12 @@ class OrderPaymentService
             return ['success' => false, 'shortages' => []];
         }
 
-        $order->load('items');
-        $storefront = $order->source_channel === 'storefront'
-            || $order->items->contains(static fn (OrderItem $item): bool => $item->line_type?->isStorefront() === true);
-
-        $reason = "Order {$order->order_code} confirmed";
-
-        if ($storefront) {
-            return $this->inventoryService->reserveStorefrontOrder($actor, $order, $store, $reason);
-        }
-
-        return $this->inventoryService->reserveForOrder($actor, $order, $store, $reason);
+        return $this->inventoryService->reserveOrderInventory(
+            $actor,
+            $order,
+            $store,
+            "Order {$order->order_code} confirmed",
+        );
     }
 
     /**
@@ -670,7 +664,31 @@ class OrderPaymentService
     ): void {
         DB::transaction(function () use ($attempt, $razorpayPaymentId, $capturedPaise, $snapshot, $verifiedVia): void {
             $locked = RazorpayPayment::query()->whereKey($attempt->id)->lockForUpdate()->first();
-            if ($locked === null || $locked->is_winning_capture) {
+            if ($locked === null) {
+                return;
+            }
+
+            if ($locked->is_winning_capture) {
+                if ($razorpayPaymentId === '' || $razorpayPaymentId === (string) $locked->razorpay_payment_id) {
+                    return;
+                }
+
+                $this->refundOrphanCaptureOnWinningAttempt(
+                    $locked,
+                    $razorpayPaymentId,
+                    $capturedPaise,
+                    $snapshot,
+                    $verifiedVia,
+                );
+
+                return;
+            }
+
+            if (
+                $razorpayPaymentId !== ''
+                && $locked->razorpay_payment_id === $razorpayPaymentId
+                && in_array($locked->refund_status, ['refund_requested', 'refunded'], true)
+            ) {
                 return;
             }
 
@@ -687,21 +705,103 @@ class OrderPaymentService
                 'gateway_response_snapshot' => $snapshot,
             ]);
 
-            if ($this->gateway instanceof RazorpayPaymentGateway && $razorpayPaymentId !== '') {
-                try {
-                    $this->gateway->refundCapturedPayment($razorpayPaymentId, $capturedPaise);
-                    $locked->update([
-                        'status' => RazorpayPaymentStatus::OrphanRefunded,
-                        'refund_status' => 'refund_requested',
-                        'refunded_at' => now(),
-                    ]);
-                } catch (\Throwable) {
-                    $locked->update([
-                        'refund_status' => 'pending_reconciliation',
-                    ]);
-                }
-            }
+            $this->requestOrphanRefund($locked->fresh() ?? $locked, $razorpayPaymentId, $capturedPaise);
         }, 5);
+    }
+
+    /**
+     * Persist and refund an extra capture that arrived on an already-winning attempt row
+     * without overwriting the winning razorpay_payment_id.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    private function refundOrphanCaptureOnWinningAttempt(
+        RazorpayPayment $winningAttempt,
+        string $razorpayPaymentId,
+        int $capturedPaise,
+        array $snapshot,
+        string $verifiedVia,
+    ): void {
+        $existingSnapshot = is_array($winningAttempt->gateway_response_snapshot)
+            ? $winningAttempt->gateway_response_snapshot
+            : [];
+        /** @var array<string, array<string, mixed>> $orphans */
+        $orphans = is_array($existingSnapshot['orphan_captures'] ?? null)
+            ? $existingSnapshot['orphan_captures']
+            : [];
+
+        $prior = $orphans[$razorpayPaymentId] ?? null;
+        if (is_array($prior) && in_array($prior['refund_status'] ?? null, ['refund_requested', 'refunded'], true)) {
+            return;
+        }
+
+        $orphans[$razorpayPaymentId] = [
+            'amount_paise' => $capturedPaise,
+            'refund_status' => 'pending_reconciliation',
+            'verified_via' => $verifiedVia,
+            'captured_at' => now()->toIso8601String(),
+            'gateway_snapshot' => $snapshot,
+            'gateway_refund_id' => is_array($prior) ? ($prior['gateway_refund_id'] ?? null) : null,
+        ];
+
+        $existingSnapshot['orphan_captures'] = $orphans;
+
+        $winningAttempt->update([
+            'gateway_response_snapshot' => $existingSnapshot,
+            'signature_verified_at' => $verifiedVia === 'signature'
+                ? ($winningAttempt->signature_verified_at ?? now())
+                : $winningAttempt->signature_verified_at,
+            'webhook_verified_at' => $verifiedVia === 'webhook'
+                ? ($winningAttempt->webhook_verified_at ?? now())
+                : $winningAttempt->webhook_verified_at,
+        ]);
+
+        if (! ($this->gateway instanceof RazorpayPaymentGateway) || $razorpayPaymentId === '') {
+            return;
+        }
+
+        try {
+            $refundId = $this->gateway->refundCapturedPayment($razorpayPaymentId, $capturedPaise);
+            $orphans[$razorpayPaymentId]['refund_status'] = 'refund_requested';
+            $orphans[$razorpayPaymentId]['gateway_refund_id'] = $refundId;
+            $orphans[$razorpayPaymentId]['refunded_at'] = now()->toIso8601String();
+            $existingSnapshot['orphan_captures'] = $orphans;
+            $winningAttempt->update([
+                'gateway_response_snapshot' => $existingSnapshot,
+            ]);
+        } catch (\Throwable $exception) {
+            $orphans[$razorpayPaymentId]['refund_status'] = 'pending_reconciliation';
+            $orphans[$razorpayPaymentId]['failure_message'] = 'Orphan capture refund could not be initiated.';
+            $existingSnapshot['orphan_captures'] = $orphans;
+            $winningAttempt->update([
+                'gateway_response_snapshot' => $existingSnapshot,
+            ]);
+            report($exception);
+        }
+    }
+
+    private function requestOrphanRefund(RazorpayPayment $attempt, string $razorpayPaymentId, int $capturedPaise): void
+    {
+        if (! ($this->gateway instanceof RazorpayPaymentGateway) || $razorpayPaymentId === '') {
+            return;
+        }
+
+        try {
+            $refundId = $this->gateway->refundCapturedPayment($razorpayPaymentId, $capturedPaise);
+            $attempt->update([
+                'status' => RazorpayPaymentStatus::OrphanRefunded,
+                'refund_status' => 'refund_requested',
+                'refunded_at' => now(),
+                'gateway_response_snapshot' => array_merge(
+                    is_array($attempt->gateway_response_snapshot) ? $attempt->gateway_response_snapshot : [],
+                    ['gateway_refund_id' => $refundId],
+                ),
+            ]);
+        } catch (\Throwable) {
+            $attempt->update([
+                'refund_status' => 'pending_reconciliation',
+            ]);
+        }
     }
 
     /**
