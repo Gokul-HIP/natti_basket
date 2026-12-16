@@ -276,7 +276,8 @@ class Checkout extends Component
                 'pay-'.$this->idempotencyKey,
             );
 
-            $this->redirect(route('storefront.order-confirmation', ['order' => $order->order_code]), navigate: false);
+            session()->put('storefront.confirmed_order_code', $order->order_code);
+            $this->redirect(route('storefront.order-confirmation'), navigate: false);
 
             return;
         }
@@ -326,7 +327,8 @@ class Checkout extends Component
             return;
         }
 
-        $this->redirect(route('storefront.order-confirmation', ['order' => $order->order_code]), navigate: false);
+        session()->put('storefront.confirmed_order_code', $order->order_code);
+        $this->redirect(route('storefront.order-confirmation'), navigate: false);
     }
 
     public function paymentDismissed(): void

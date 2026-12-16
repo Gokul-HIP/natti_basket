@@ -223,9 +223,15 @@
                                             </p>
                                         </div>
                                         <div class="order-actions">
-                                            <a class="btn btn-secondary" href="{{ route('storefront.orders.show', $order->order_code) }}" data-testid="order-details-{{ $order->order_code }}">
+                                            <button
+                                                type="button"
+                                                class="btn btn-secondary"
+                                                wire:click="openOrder('{{ $order->order_code }}')"
+                                                data-order-trigger="{{ $order->order_code }}"
+                                                data-testid="order-details-{{ $order->order_code }}"
+                                            >
                                                 <x-storefront.icon name="file-text" class="icon-4" /> Order Details
-                                            </a>
+                                            </button>
                                         </div>
                                     </div>
                                 </div>
@@ -245,112 +251,155 @@
                 $detailSnapshot = is_array($detail->delivery_address_snapshot) ? $detail->delivery_address_snapshot : null;
                 $detailPlaced = $detail->placed_at ?? $detail->created_at;
                 $detailPaymentMethod = OrdersPage::paymentMethodLabel($detail);
+                $detailSteps = OrdersPage::popupProgressSteps($detail);
+                $detailCancelled = OrdersPage::isCancelledOrder($detail);
+                $detailActive = OrdersPage::isActiveOrder($detail);
             @endphp
-            <div class="dialog" data-testid="order-detail-dialog">
+            <div class="dialog order-dialog" data-testid="order-detail-dialog">
                 <button type="button" class="dialog__overlay" wire:click="closeOrder" aria-label="Close"></button>
-                <div class="dialog__panel dialog__panel--wide" role="dialog" aria-modal="true" aria-labelledby="order-dialog-title">
-                    <button type="button" class="dialog__close" wire:click="closeOrder" aria-label="Close">
-                        <x-storefront.icon name="x" class="icon-4" />
-                    </button>
-                    <h2 class="dialog__title" id="order-dialog-title">Order details • #{{ $detail->order_code }}</h2>
+                <div class="dialog__panel order-dialog__panel" role="dialog" aria-modal="true" aria-labelledby="order-dialog-title" tabindex="-1">
+                    <div class="order-dialog__handle" aria-hidden="true"><span></span></div>
 
-                    <dl class="info-list" data-testid="order-detail-meta">
-                        <div>
-                            <dt>Placed</dt>
-                            <dd>{{ $detailPlaced?->timezone(config('app.timezone'))->format('d M Y • h:i A') }}</dd>
-                        </div>
-                        <div>
-                            <dt>Order status</dt>
-                            <dd>{{ $detail->order_status?->label() }}</dd>
-                        </div>
-                        <div>
-                            <dt>Payment status</dt>
-                            <dd>{{ $detail->payment_status?->label() }}@if ($detailPaymentMethod) • {{ $detailPaymentMethod }}@endif</dd>
-                        </div>
-                    </dl>
-
-                    <section aria-label="Ordered items" data-testid="order-detail-items">
-                        <h3>Items</h3>
-                        <ul class="breakdown-list">
-                            @foreach ($detail->items as $item)
-                                @php $imageUrl = OrdersPage::itemImageUrl($item, $catalogue); @endphp
-                                <li class="breakdown-line">
-                                    @if ($imageUrl)
-                                        <img class="breakdown-line__thumb" src="{{ $imageUrl }}" alt="">
-                                    @else
-                                        <span class="breakdown-line__icon"><x-storefront.icon name="shopping-basket" class="icon-5" /></span>
-                                    @endif
-                                    <div class="min-0">
-                                        <b>{{ $item->product_name_snapshot }}</b>
-                                        <p class="muted">{{ OrdersPage::packageLabel($item) }}</p>
-                                    </div>
-                                    <div class="breakdown-line__price">
-                                        <b>{{ OrdersPage::formatPaise((int) $item->merchandiseNetPaise()) }}</b>
-                                        <span class="muted">{{ OrdersPage::formatPaise((int) $item->unit_price_paise) }} each</span>
-                                    </div>
-                                </li>
-                            @endforeach
-                        </ul>
-                    </section>
-
-                    <section class="payment-summary" aria-label="Payment summary" data-testid="order-detail-totals">
-                        <h3>Payment Summary</h3>
-                        <dl>
-                            <div><dt>Items Subtotal</dt><dd>{{ OrdersPage::formatPaise((int) $detail->subtotal_paise) }}</dd></div>
-                            @if ((int) $detail->deal_discount_paise > 0)
-                                <div class="is-accent"><dt>Deal Discount</dt><dd>-{{ OrdersPage::formatPaise((int) $detail->deal_discount_paise) }}</dd></div>
-                            @endif
-                            @if ((int) $detail->coupon_discount_paise > 0)
-                                <div class="is-accent" data-testid="order-detail-coupon-discount">
-                                    <dt>
-                                        <span class="payment-summary__coupon-label">
-                                            <x-storefront.icon name="ticket-percent" class="icon-4" data-testid="order-detail-coupon-icon" />
-                                            Coupon Discount
-                                        </span>
-                                    </dt>
-                                    <dd>-{{ OrdersPage::formatPaise((int) $detail->coupon_discount_paise) }}</dd>
-                                </div>
-                            @elseif ((int) $detail->discount_paise > 0)
-                                <div class="is-accent"><dt>Discount</dt><dd>-{{ OrdersPage::formatPaise((int) $detail->discount_paise) }}</dd></div>
-                            @endif
-                            @if ((int) $detail->admin_adjustment_paise !== 0)
-                                <div><dt>Adjustment</dt><dd>{{ ((int) $detail->admin_adjustment_paise) < 0 ? '-' : '' }}{{ OrdersPage::formatPaise(abs((int) $detail->admin_adjustment_paise)) }}</dd></div>
-                            @endif
-                            <div><dt>Delivery Charge</dt><dd>{{ (int) $detail->delivery_charge_paise === 0 ? 'FREE' : OrdersPage::formatPaise((int) $detail->delivery_charge_paise) }}</dd></div>
-                        </dl>
-                        <div class="payment-summary__total">
-                            <span>Grand Total</span>
-                            <b>{{ OrdersPage::formatPaise((int) $detail->payable_amount_paise) }}</b>
-                        </div>
-                    </section>
-
-                    <section aria-label="Delivery address" data-testid="order-detail-address">
-                        <h3>Delivery Address</h3>
-                        @if ($detailSnapshot)
-                            <p>
-                                <b>{{ $detailSnapshot['recipient_name'] ?? '' }}</b>
-                                @if (! empty($detailSnapshot['phone']))
-                                    • {{ $detailSnapshot['phone'] }}
-                                @endif
+                    <header class="order-dialog__head">
+                        <div class="order-dialog__head-copy">
+                            <div class="order-dialog__title-row">
+                                <h2 class="dialog__title" id="order-dialog-title">Order #{{ $detail->order_code }}</h2>
+                                <span class="status-pill {{ OrdersPage::statusPillClass($detail) }}">
+                                    {{ $detail->order_status?->label() }}
+                                </span>
+                            </div>
+                            <p class="order-dialog__placed" data-testid="order-detail-meta">
+                                Placed {{ $detailPlaced?->timezone(config('app.timezone'))->format('d M Y • h:i A') }}
                             </p>
-                            <p class="muted">{{ OrdersPage::formatAddressSnapshot($detailSnapshot) }}</p>
-                            @if (! empty($detailSnapshot['landmark']))
-                                <p class="muted">Landmark: {{ $detailSnapshot['landmark'] }}</p>
-                            @endif
-                        @else
-                            <p class="muted">Delivery address snapshot is not available for this order.</p>
-                        @endif
-                        @if (filled($detail->delivery_instructions))
-                            <p class="muted">Instructions: {{ $detail->delivery_instructions }}</p>
-                        @endif
-                        @if ($detail->invoice)
-                            <p><a href="{{ route('storefront.orders.invoice', $detail->order_code) }}">Download invoice {{ $detail->invoice->invoice_number }}</a></p>
-                        @endif
-                    </section>
+                        </div>
+                        <button type="button" class="dialog__close" wire:click="closeOrder" aria-label="Close" data-testid="order-detail-x">
+                            <x-storefront.icon name="x" class="icon-4" />
+                        </button>
+                    </header>
 
-                    <div class="dialog__footer">
-                        <button type="button" class="btn btn-secondary" wire:click="closeOrder" data-testid="order-detail-close">Back to orders</button>
+                    <div class="order-dialog__body" data-testid="order-detail-scroll">
+                        <section class="order-stepper{{ $detailCancelled ? ' is-cancelled' : '' }}" aria-label="Order progress">
+                            <ol class="order-stepper__list">
+                                @foreach ($detailSteps as $step)
+                                    <li class="order-stepper__step is-{{ $step['state'] }}">
+                                        <span class="order-stepper__dot" aria-hidden="true">
+                                            @if ($step['state'] === 'done')
+                                                <x-storefront.icon name="check" class="icon-3" />
+                                            @elseif ($step['state'] === 'cancelled')
+                                                <x-storefront.icon name="x" class="icon-3" />
+                                            @endif
+                                        </span>
+                                        <div class="order-stepper__copy">
+                                            <b>{{ $step['label'] }}</b>
+                                            @if ($step['at'])
+                                                <span>{{ $step['at'] }}</span>
+                                            @endif
+                                        </div>
+                                    </li>
+                                @endforeach
+                            </ol>
+                        </section>
+
+                        <section aria-label="Ordered items" data-testid="order-detail-items">
+                            <h3 class="order-dialog__section-title">Items ({{ $detail->items->count() }})</h3>
+                            <ul class="breakdown-list">
+                                @foreach ($detail->items as $item)
+                                    @php $imageUrl = OrdersPage::itemImageUrl($item, $catalogue); @endphp
+                                    <li class="breakdown-line">
+                                        <span class="order-item-thumb{{ $imageUrl ? '' : ' is-placeholder' }}">
+                                            @if ($imageUrl)
+                                                <img src="{{ $imageUrl }}" alt="{{ $item->product_name_snapshot }}" width="56" height="56">
+                                            @else
+                                                <x-storefront.icon name="shopping-basket" class="icon-5" />
+                                            @endif
+                                        </span>
+                                        <div class="breakdown-line__copy">
+                                            <b>{{ $item->product_name_snapshot }}</b>
+                                            <p class="muted">{{ OrdersPage::packageLabel($item) }}</p>
+                                        </div>
+                                        <div class="breakdown-line__price">
+                                            <b>{{ OrdersPage::formatPaise((int) $item->merchandiseNetPaise()) }}</b>
+                                            <span class="muted">{{ OrdersPage::formatPaise((int) $item->unit_price_paise) }} each</span>
+                                        </div>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </section>
+
+                        <section class="payment-summary" aria-label="Payment summary" data-testid="order-detail-totals">
+                            <div class="payment-summary__head">
+                                <h3 class="order-dialog__section-title">Payment Summary</h3>
+                                <span class="payment-chip">
+                                    {{ $detail->payment_status?->label() }}@if ($detailPaymentMethod) • {{ $detailPaymentMethod }}@endif
+                                </span>
+                            </div>
+                            <dl>
+                                <div><dt>Items Subtotal</dt><dd>{{ OrdersPage::formatPaise((int) $detail->subtotal_paise) }}</dd></div>
+                                @if ((int) $detail->deal_discount_paise > 0)
+                                    <div class="is-accent"><dt>Deal Discount</dt><dd>−{{ OrdersPage::formatPaise((int) $detail->deal_discount_paise) }}</dd></div>
+                                @endif
+                                @if ((int) $detail->coupon_discount_paise > 0)
+                                    <div class="is-accent" data-testid="order-detail-coupon-discount">
+                                        <dt>
+                                            <span class="payment-summary__coupon-label">
+                                                <x-storefront.icon name="ticket-percent" class="icon-4" data-testid="order-detail-coupon-icon" />
+                                                Coupon Discount
+                                            </span>
+                                        </dt>
+                                        <dd>−{{ OrdersPage::formatPaise((int) $detail->coupon_discount_paise) }}</dd>
+                                    </div>
+                                @elseif ((int) $detail->discount_paise > 0)
+                                    <div class="is-accent"><dt>Discount</dt><dd>−{{ OrdersPage::formatPaise((int) $detail->discount_paise) }}</dd></div>
+                                @endif
+                                @if ((int) $detail->admin_adjustment_paise !== 0)
+                                    <div><dt>Adjustment</dt><dd>{{ ((int) $detail->admin_adjustment_paise) < 0 ? '−' : '' }}{{ OrdersPage::formatPaise(abs((int) $detail->admin_adjustment_paise)) }}</dd></div>
+                                @endif
+                                <div><dt>Delivery Charge</dt><dd>{{ (int) $detail->delivery_charge_paise === 0 ? 'FREE' : OrdersPage::formatPaise((int) $detail->delivery_charge_paise) }}</dd></div>
+                            </dl>
+                            <div class="payment-summary__total">
+                                <span>Grand Total</span>
+                                <b>{{ OrdersPage::formatPaise((int) $detail->payable_amount_paise) }}</b>
+                            </div>
+                        </section>
+
+                        <section class="order-dialog__delivery" aria-label="Delivery address" data-testid="order-detail-address">
+                            <h3 class="order-dialog__section-title">Delivery</h3>
+                            @if ($detailSnapshot)
+                                <p class="order-dialog__addr">
+                                    <x-storefront.icon name="map-pin" class="icon-4" />
+                                    <span>
+                                        <b>{{ $detailSnapshot['recipient_name'] ?? '' }}</b>@if (! empty($detailSnapshot['phone'])) • {{ $detailSnapshot['phone'] }}@endif
+                                        <br>{{ OrdersPage::formatAddressSnapshot($detailSnapshot) }}
+                                        @if (! empty($detailSnapshot['landmark']))
+                                            <br>Landmark: {{ $detailSnapshot['landmark'] }}
+                                        @endif
+                                    </span>
+                                </p>
+                            @else
+                                <p class="muted">Delivery address snapshot is not available for this order.</p>
+                            @endif
+                            @if ($detail->scheduled_delivery_date || filled($detail->delivery_slot))
+                                <p class="order-dialog__slot">
+                                    <x-storefront.icon name="calendar" class="icon-4" />
+                                    <span>
+                                        {{ $detail->scheduled_delivery_date?->format('d M Y') }}
+                                        @if ($detail->scheduled_delivery_date && filled($detail->delivery_slot)) • @endif
+                                        {{ $detail->delivery_slot }}
+                                    </span>
+                                </p>
+                            @endif
+                            @if (filled($detail->delivery_instructions))
+                                <p class="muted">Instructions: {{ $detail->delivery_instructions }}</p>
+                            @endif
+                            @if ($detail->invoice)
+                                <p class="order-dialog__invoice"><a href="{{ route('storefront.orders.invoice', $detail->order_code) }}">Download invoice {{ $detail->invoice->invoice_number }}</a></p>
+                            @endif
+                        </section>
                     </div>
+
+                    <footer class="order-dialog__foot">
+                        <button type="button" class="btn btn-secondary" wire:click="closeOrder" data-testid="order-detail-close">Back to orders</button>
+                    </footer>
                 </div>
             </div>
         @endif

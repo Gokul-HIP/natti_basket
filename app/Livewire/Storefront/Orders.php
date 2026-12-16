@@ -40,6 +40,13 @@ class Orders extends Component
 
         if (is_string($orderCode) && $orderCode !== '') {
             $this->openOrder($orderCode);
+
+            return;
+        }
+
+        $sessionCode = trim((string) session()->pull('storefront.open_order_code', ''));
+        if ($sessionCode !== '') {
+            $this->openOrder($sessionCode);
         }
     }
 
@@ -146,7 +153,61 @@ class Orders extends Component
 
     public static function formatPaise(int $paise): string
     {
-        return '₹'.number_format($paise / 100, 2);
+        $rupees = $paise / 100;
+
+        return '₹'.number_format($rupees, fmod($rupees, 1.0) === 0.0 ? 0 : 2);
+    }
+
+    /**
+     * @return list<array{label: string, state: string, at: ?string}>
+     */
+    public static function popupProgressSteps(Order $order): array
+    {
+        if (self::isCancelledOrder($order)) {
+            return [[
+                'label' => 'Cancelled',
+                'state' => 'cancelled',
+                'at' => $order->cancelled_at?->timezone(config('app.timezone'))->format('d M • h:i A'),
+            ]];
+        }
+
+        $status = $order->order_status?->value ?? 'placed';
+        $delivery = $order->delivery_status?->value ?? 'pending';
+
+        $stageIndex = match (true) {
+            $status === 'completed' || $delivery === 'delivered' => 4,
+            $delivery === 'out_for_delivery' => 3,
+            $status === 'packing' || $status === 'ready_for_dispatch' => 2,
+            $status === 'confirmed' => 1,
+            default => 0,
+        };
+
+        $tz = config('app.timezone');
+        $placedAt = ($order->placed_at ?? $order->created_at)?->timezone($tz)->format('d M • h:i A');
+        $confirmedAt = $order->confirmed_at?->timezone($tz)->format('d M • h:i A');
+        $packedAt = $order->packed_at?->timezone($tz)->format('d M • h:i A');
+        $dispatchedAt = $order->dispatched_at?->timezone($tz)->format('d M • h:i A');
+        $deliveredAt = $order->delivered_at?->timezone($tz)->format('d M • h:i A');
+
+        $defs = [
+            ['label' => 'Placed', 'at' => $placedAt],
+            ['label' => 'Confirmed', 'at' => $confirmedAt],
+            ['label' => 'Packed', 'at' => $packedAt],
+            ['label' => 'Out for delivery', 'at' => $dispatchedAt],
+            ['label' => 'Delivered', 'at' => $deliveredAt],
+        ];
+
+        $steps = [];
+        foreach ($defs as $i => $def) {
+            $state = $i < $stageIndex ? 'done' : ($i === $stageIndex ? ($stageIndex === 4 ? 'done' : 'current') : 'upcoming');
+            $steps[] = [
+                'label' => $def['label'],
+                'state' => $state,
+                'at' => $i <= $stageIndex ? $def['at'] : null,
+            ];
+        }
+
+        return $steps;
     }
 
     public static function packageLabel(OrderItem $item): string

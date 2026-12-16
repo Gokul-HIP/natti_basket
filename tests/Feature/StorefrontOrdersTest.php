@@ -148,7 +148,7 @@ class StorefrontOrdersTest extends TestCase
             ->assertSee('2 × 1 kg')
             ->assertSee($order->order_status->label())
             ->assertSee($order->payment_status->label())
-            ->assertSee('₹'.number_format($order->payable_amount_paise / 100, 2));
+            ->assertSee(StorefrontOrders::formatPaise((int) $order->payable_amount_paise));
     }
 
     public function test_customer_can_open_order_detail_and_see_totals_and_address(): void
@@ -157,7 +157,7 @@ class StorefrontOrdersTest extends TestCase
 
         Livewire::actingAs($this->customerUser)
             ->test(StorefrontOrders::class, ['orderCode' => $order->order_code])
-            ->assertSee('Order details')
+            ->assertSee('Order #'.$order->order_code)
             ->assertSee($order->order_code)
             ->assertSee('Farm Fresh Palak')
             ->assertSee('Items Subtotal')
@@ -279,9 +279,9 @@ class StorefrontOrdersTest extends TestCase
 
         Livewire::actingAs($this->customerUser)
             ->test(StorefrontOrders::class, ['orderCode' => $order->order_code])
-            ->assertSee('₹'.number_format($storedTotal / 100, 2))
-            ->assertSee('₹'.number_format($storedUnit / 100, 2).' each')
-            ->assertDontSee('₹990.00');
+            ->assertSee(StorefrontOrders::formatPaise($storedTotal))
+            ->assertSee(StorefrontOrders::formatPaise($storedUnit).' each')
+            ->assertDontSee('₹990');
     }
 
     private function createCustomerOrder(string $quantity = '2'): Order

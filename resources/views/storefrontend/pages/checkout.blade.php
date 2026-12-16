@@ -51,30 +51,45 @@
                                     <a class="btn btn-primary" href="{{ route('storefront.address') }}">Add Address</a>
                                 </div>
                             @else
-                                <div data-testid="checkout-address">
+                                <div class="address-grid" data-testid="checkout-address">
                                     @foreach ($addresses as $address)
-                                        <label class="address-choice" wire:key="checkout-address-{{ $address->id }}">
+                                        @php $isSelectedAddress = (int) $customerAddressId === (int) $address->id; @endphp
+                                        <label class="address-choice{{ $isSelectedAddress ? ' is-selected' : '' }}" wire:key="checkout-address-{{ $address->id }}">
                                             <input
                                                 type="radio"
                                                 name="customerAddressId"
                                                 value="{{ $address->id }}"
                                                 wire:model.live="customerAddressId"
+                                                class="sr-only"
                                             >
-                                            <span>
-                                                <b>{{ $address->recipient_name }}</b>
-                                                • {{ $address->recipient_mobile }}
-                                                <br>
-                                                {{ $address->address_line_1 }}
-                                                @if ($address->address_line_2)
-                                                    , {{ $address->address_line_2 }}
-                                                @endif
-                                                <br>
-                                                {{ $address->area }}, {{ $address->city }} – {{ $address->pincode }}
-                                            </span>
+                                            <div class="address-choice__body">
+                                                <div class="address-choice__top">
+                                                    <b>{{ $address->recipient_name }}</b>
+                                                    <div class="chips">
+                                                        @if ($address->is_default)
+                                                            <span class="chip chip--solid">Default</span>
+                                                        @endif
+                                                        @if (filled($address->label ?? null))
+                                                            <span class="chip">{{ $address->label }}</span>
+                                                        @endif
+                                                    </div>
+                                                </div>
+                                                <p class="address-choice__phone">{{ $address->recipient_mobile }}</p>
+                                                <p class="address-choice__lines">
+                                                    {{ $address->address_line_1 }}@if ($address->address_line_2), {{ $address->address_line_2 }}@endif
+                                                    <br>{{ $address->area }}, {{ $address->city }} – {{ $address->pincode }}
+                                                </p>
+                                            </div>
+                                            <span class="radio-dot" aria-hidden="true"></span>
                                         </label>
                                     @endforeach
-                                    @error('customerAddressId') <p class="field-error" role="alert">{{ $message }}</p> @enderror
+                                    <a class="address-add-card" href="{{ route('storefront.address') }}" data-testid="checkout-add-address">
+                                        <x-storefront.icon name="plus" class="icon-5" />
+                                        <b>Add new address</b>
+                                        <span>Save another delivery location</span>
+                                    </a>
                                 </div>
+                                @error('customerAddressId') <p class="field-error" role="alert">{{ $message }}</p> @enderror
                             @endif
                         </section>
 
@@ -98,7 +113,12 @@
                                         aria-pressed="{{ $scheduledDeliveryDate === $date['iso'] ? 'true' : 'false' }}"
                                         data-testid="checkout-date-{{ $date['iso'] }}"
                                     >
-                                        <b>{{ $date['label'] }}</b>
+                                        <span class="date-btn__row">
+                                            <b>{{ $date['label'] }}</b>
+                                            @if ($scheduledDeliveryDate === $date['iso'])
+                                                <x-storefront.icon name="check" class="icon-3" />
+                                            @endif
+                                        </span>
                                     </button>
                                 @endforeach
                             </div>
@@ -125,10 +145,19 @@
                                                 <b>{{ $slotOption['label'] }}</b>
                                                 <small>{{ $slotOption['window'] }}</small>
                                             </span>
-                                            <span class="radio-dot" aria-hidden="true"></span>
+                                            <span class="slot-check" aria-hidden="true">
+                                                @if ($deliverySlot === $slotOption['value'])
+                                                    <x-storefront.icon name="check" class="icon-3" />
+                                                @endif
+                                            </span>
                                         </button>
                                     @endforeach
                                 </div>
+                                @if ($deliveryConfigured)
+                                    <p class="review-hint" data-testid="checkout-delivery-fee-note">
+                                        Delivery fee: <b>{{ $deliveryPaise > 0 ? $formatPaise($deliveryPaise) : 'Free' }}</b>
+                                    </p>
+                                @endif
                             @endif
                             @error('deliverySlot') <p class="field-error" role="alert">{{ $message }}</p> @enderror
 
@@ -159,37 +188,46 @@
                                                     wire:key="checkout-offer-{{ $offer['code'] }}"
                                                     data-testid="checkout-coupon-offer-{{ $offer['code'] }}"
                                                 >
-                                                    <div>
-                                                        <b>{{ $offer['title'] }}</b>
-                                                        <span>Save {{ $formatPaise((int) $offer['benefit_paise']) }}</span>
+                                                    <div class="coupon-offer__body">
+                                                        <div class="coupon-offer__head">
+                                                            <b>{{ $offer['title'] }}</b>
+                                                            <code class="coupon-code-chip">{{ $offer['code'] }}</code>
+                                                        </div>
+                                                        <p class="coupon-offer__save">Save {{ $formatPaise((int) $offer['benefit_paise']) }}</p>
                                                         @if (filled($offer['description'] ?? null))
-                                                            <span>{{ $offer['description'] }}</span>
+                                                            <p class="coupon-offer__meta">{{ $offer['description'] }}</p>
                                                         @endif
                                                     </div>
-                                                    @if ($offerApplied)
-                                                        <button
-                                                            type="button"
-                                                            class="btn btn-outline"
-                                                            wire:click="removeCoupon"
-                                                            data-testid="checkout-coupon-offer-remove-{{ $offer['code'] }}"
-                                                            @disabled($awaitingGateway)
-                                                        >
-                                                            Remove
-                                                        </button>
-                                                    @else
-                                                        <button
-                                                            type="button"
-                                                            class="btn btn-outline"
-                                                            wire:click="useAutomaticOffer('{{ $offer['code'] }}')"
-                                                            wire:loading.attr="disabled"
-                                                            wire:target="useAutomaticOffer"
-                                                            data-testid="checkout-coupon-offer-use-{{ $offer['code'] }}"
-                                                            @disabled($awaitingGateway)
-                                                        >
-                                                            <span wire:loading.remove wire:target="useAutomaticOffer">Use</span>
-                                                            <span wire:loading wire:target="useAutomaticOffer">Applying…</span>
-                                                        </button>
-                                                    @endif
+                                                    <div class="coupon-offer__actions">
+                                                        @if ($offerApplied)
+                                                            <span class="coupon-applied-pill">Applied ✓</span>
+                                                            <button
+                                                                type="button"
+                                                                class="coupon-remove-link"
+                                                                wire:click="removeCoupon"
+                                                                data-testid="checkout-coupon-offer-remove-{{ $offer['code'] }}"
+                                                                @disabled($awaitingGateway)
+                                                            >
+                                                                Remove
+                                                            </button>
+                                                        @else
+                                                            <button
+                                                                type="button"
+                                                                class="btn btn-outline coupon-action-btn"
+                                                                wire:click="useAutomaticOffer('{{ $offer['code'] }}')"
+                                                                wire:loading.attr="disabled"
+                                                                wire:target="useAutomaticOffer"
+                                                                data-testid="checkout-coupon-offer-use-{{ $offer['code'] }}"
+                                                                @disabled($awaitingGateway)
+                                                            >
+                                                                <span class="btn-label" wire:loading.remove wire:target="useAutomaticOffer">Apply</span>
+                                                                <span class="btn-loading" wire:loading.inline-flex wire:target="useAutomaticOffer">
+                                                                    <span class="btn-spinner" aria-hidden="true"></span>
+                                                                    Applying…
+                                                                </span>
+                                                            </button>
+                                                        @endif
+                                                    </div>
                                                 </div>
                                             @endforeach
                                         </div>
@@ -209,15 +247,18 @@
                                         />
                                         <button
                                             type="button"
-                                            class="btn btn-outline"
+                                            class="btn btn-outline coupon-action-btn"
                                             wire:click="applyCoupon"
                                             wire:loading.attr="disabled"
                                             wire:target="applyCoupon"
                                             data-testid="checkout-coupon-apply"
                                             @disabled($awaitingGateway)
                                         >
-                                            <span wire:loading.remove wire:target="applyCoupon">Apply</span>
-                                            <span wire:loading wire:target="applyCoupon">Checking…</span>
+                                            <span class="btn-label" wire:loading.remove wire:target="applyCoupon">Apply</span>
+                                            <span class="btn-loading" wire:loading.inline-flex wire:target="applyCoupon">
+                                                <span class="btn-spinner" aria-hidden="true"></span>
+                                                Applying…
+                                            </span>
                                         </button>
                                     </div>
 
@@ -255,12 +296,27 @@
                             @endif
 
                             <p class="group-label">Payment</p>
-                            <div class="slot-grid" role="radiogroup" aria-label="Payment method">
+                            <div class="slot-grid slot-grid--3" role="radiogroup" aria-label="Payment method">
                                 @foreach ($paymentMethods as $value => $label)
                                     <label class="slot-btn{{ $paymentMethod === $value ? ' is-active' : '' }}" wire:key="checkout-pay-{{ $value }}">
                                         <input class="sr-only" type="radio" name="paymentMethod" value="{{ $value }}" wire:model.live="paymentMethod" data-testid="checkout-pay-{{ $value }}">
-                                        <span class="slot-btn__text"><b>{{ $label }}</b></span>
-                                        <span class="radio-dot" aria-hidden="true"></span>
+                                        <span class="slot-btn__lead">
+                                            <span class="slot-btn__icon" aria-hidden="true">
+                                                @if ($value === 'upi')
+                                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                                                @elseif ($value === 'card')
+                                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                                                @else
+                                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>
+                                                @endif
+                                            </span>
+                                            <span class="slot-btn__text"><b>{{ $label }}</b></span>
+                                        </span>
+                                        <span class="slot-check" aria-hidden="true">
+                                            @if ($paymentMethod === $value)
+                                                <x-storefront.icon name="check" class="icon-3" />
+                                            @endif
+                                        </span>
                                     </label>
                                 @endforeach
                             </div>
@@ -281,7 +337,10 @@
                         <ul class="review-lines">
                             @foreach ($lines as $line)
                                 <li wire:key="checkout-line-{{ $line['id'] }}">
-                                    <div>
+                                    <span class="review-line__thumb">
+                                        <img src="{{ $line['image_url'] ?? asset('storefront/assets/images/hero-basket.jpg') }}" alt="{{ $line['name'] }}" width="44" height="44">
+                                    </span>
+                                    <div class="review-line__copy">
                                         <b>{{ $line['name'] }}</b>
                                         <span>{{ $line['quantity'] }} × {{ $line['package_label'] }}</span>
                                     </div>
@@ -290,7 +349,10 @@
                             @endforeach
                             @foreach ($basketLines as $basketLine)
                                 <li wire:key="checkout-basket-{{ $basketLine['id'] }}">
-                                    <div>
+                                    <span class="review-line__thumb">
+                                        <img src="{{ $basketLine['image_url'] ?? asset('storefront/assets/images/hero-basket.jpg') }}" alt="{{ $basketLine['name'] }}" width="44" height="44">
+                                    </span>
+                                    <div class="review-line__copy">
                                         <b>{{ $basketLine['name'] }}</b>
                                         <span>{{ $basketLine['quantity'] }} × basket</span>
                                     </div>
@@ -299,7 +361,10 @@
                             @endforeach
                             @foreach ($giftClaims as $gift)
                                 <li wire:key="checkout-gift-{{ $gift['id'] }}">
-                                    <div>
+                                    <span class="review-line__thumb is-gift">
+                                        <x-storefront.icon name="gift" class="icon-4" />
+                                    </span>
+                                    <div class="review-line__copy">
                                         <b>{{ $gift['display_name'] }}</b>
                                         <span>Free gift</span>
                                     </div>
@@ -350,14 +415,41 @@
                             data-testid="{{ $awaitingGateway ? 'checkout-razorpay-open' : 'checkout-place' }}"
                             @disabled($belowMinimum || $addresses->isEmpty() || ! $deliveryConfigured || $availableDeliverySlots === [])
                         >
-                            <span wire:loading.remove wire:target="placeOrder">
+                            <span class="btn-label" wire:loading.remove wire:target="placeOrder">
+                                <x-storefront.icon name="lock" class="icon-4" />
                                 {{ $awaitingGateway ? 'Pay with Razorpay' : 'Place Order & Pay' }}
                             </span>
-                            <span wire:loading wire:target="placeOrder">Starting payment…</span>
+                            <span class="btn-loading" wire:loading.inline-flex wire:target="placeOrder">
+                                <span class="btn-spinner" aria-hidden="true"></span>
+                                Starting payment…
+                            </span>
                         </button>
                         <p class="terms-note">Pay with UPI, card, or netbanking via Razorpay’s secure Checkout.</p>
                         <a class="continue-link" href="{{ route('storefront.cart') }}">Back to Basket</a>
                     </aside>
+                </div>
+
+                <div class="checkout-mobile-bar" data-testid="checkout-mobile-bar">
+                    <div>
+                        <span>Total</span>
+                        <b>{{ $formatPaise($payablePaise) }}</b>
+                    </div>
+                    <button
+                        type="button"
+                        class="place-btn"
+                        wire:click="placeOrder"
+                        wire:loading.attr="disabled"
+                        @disabled($belowMinimum || $addresses->isEmpty() || ! $deliveryConfigured || $availableDeliverySlots === [])
+                    >
+                        <span class="btn-label" wire:loading.remove wire:target="placeOrder">
+                            <x-storefront.icon name="lock" class="icon-4" />
+                            {{ $awaitingGateway ? 'Pay with Razorpay' : 'Place Order & Pay' }}
+                        </span>
+                        <span class="btn-loading" wire:loading.inline-flex wire:target="placeOrder">
+                            <span class="btn-spinner" aria-hidden="true"></span>
+                            Starting…
+                        </span>
+                    </button>
                 </div>
             @endif
         </div>

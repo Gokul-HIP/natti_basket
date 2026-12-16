@@ -4,6 +4,7 @@ namespace App\Livewire\Storefront;
 
 use App\Enums\DeliverySlot;
 use App\Models\Order;
+use App\Services\StorefrontCatalogueService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
@@ -14,18 +15,49 @@ class OrderConfirmation extends Component
 
     public function mount(): void
     {
-        $this->orderCode = trim((string) request()->query('order', ''));
         $user = Auth::user();
 
         if ($user === null || $user->customerProfile === null) {
-            $target = $this->orderCode !== ''
-                ? route('storefront.order-confirmation', ['order' => $this->orderCode])
-                : route('storefront.order-confirmation');
-            $this->redirect(route('login', ['redirect' => $target]), navigate: false);
+            $this->redirect(route('login', ['redirect' => route('storefront.order-confirmation')]), navigate: false);
+
+            return;
+        }
+
+        $profileId = $user->customerProfile->id;
+        $sessionCode = trim((string) session()->get('storefront.confirmed_order_code', ''));
+        $queryCode = trim((string) request()->query('order', ''));
+
+        if ($sessionCode !== '') {
+            $this->orderCode = $sessionCode;
+        } elseif ($queryCode !== '') {
+            // Preserve direct legacy ?order= links when visited explicitly.
+            $this->orderCode = $queryCode;
+        } else {
+            $latest = Order::query()
+                ->where('customer_profile_id', $profileId)
+                ->latest('id')
+                ->value('order_code');
+
+            if ($latest === null) {
+                $this->redirect(route('storefront.orders'), navigate: false);
+
+                return;
+            }
+
+            $this->orderCode = (string) $latest;
         }
     }
 
-    public function render(): View
+    public function viewOrder(): void
+    {
+        if ($this->orderCode !== '') {
+            session()->put('storefront.open_order_code', $this->orderCode);
+        }
+
+        $this->redirect(route('storefront.orders'), navigate: false);
+    }
+
+    public function render(StorefrontCatalogueService $catalogue): View
     {
         $user = Auth::user();
         $profileId = $user?->customerProfile?->id;
@@ -33,7 +65,7 @@ class OrderConfirmation extends Component
 
         if ($profileId !== null && $this->orderCode !== '') {
             $order = Order::query()
-                ->with(['items', 'invoice'])
+                ->with(['items.product.images', 'invoice', 'payments'])
                 ->where('order_code', $this->orderCode)
                 ->where('customer_profile_id', $profileId)
                 ->first();
@@ -51,6 +83,7 @@ class OrderConfirmation extends Component
         return view('storefrontend.pages.order-confirmation', [
             'order' => $order,
             'slotLabel' => $slotLabel,
+            'catalogue' => $catalogue,
         ])->layout('storefrontend.layouts.app', [
             'title' => 'Order Confirmation — '.brand()->name(),
             'description' => 'Your '.brand()->name().' order confirmation.',

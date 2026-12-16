@@ -289,8 +289,9 @@
                                         </h2>
                                         <p class="gift-head__lede">Add fresh native veggies to your basket and unlock authentic farm rewards!</p>
                                     </div>
-                                    <p class="gift-msg" data-testid="free-gifts-message">
-                                        <span></span>{{ $giftPanel['message'] ?? '' }}
+                                    <p class="gift-msg{{ ($giftPanel['next_threshold_paise'] ?? null) === null && ($giftPanel['gifts'] ?? []) !== [] ? ' is-complete' : '' }}" data-testid="free-gifts-message">
+                                        <x-storefront.icon name="check" class="icon-3" />
+                                        <span>{{ $giftPanel['message'] ?? '' }}</span>
                                     </p>
                                 </div>
 
@@ -300,25 +301,39 @@
                                     @php
                                         $gifts = $giftPanel['gifts'];
                                         $giftCount = count($gifts);
+                                        $maxThresholdPaise = max(1, (int) collect($gifts)->max('threshold_paise'));
                                     @endphp
                                     <div class="gift-track" style="--progress: {{ number_format((float) ($giftPanel['progress_percent'] ?? 0), 2, '.', '') }}%" data-testid="free-gifts-track">
+                                        <div class="gift-track__rail" aria-hidden="true">
+                                            <div class="gift-track__fill"></div>
+                                        </div>
                                         <ol>
                                             @foreach ($gifts as $index => $gift)
                                                 @php
                                                     $done = in_array($gift['state'], ['unlocked', 'claimed', 'ineligible', 'unavailable'], true) && $gift['unlocked'];
                                                     $current = ! $done && ($giftPanel['next_threshold_paise'] ?? null) === $gift['threshold_paise'];
                                                     $align = $index === 0 ? 'start' : ($index === $giftCount - 1 ? 'end' : 'center');
+                                                    $posPct = min(100, max(0, ((int) $gift['threshold_paise'] / $maxThresholdPaise) * 100));
+                                                    $remainingRupees = max(0, (int) ceil(((int) ($gift['remaining_paise'] ?? 0)) / 100));
                                                 @endphp
-                                                <li class="align-{{ $align }}">
+                                                <li class="align-{{ $align }}" style="--pos: {{ number_format($posPct, 2, '.', '') }}%">
                                                     <span class="gift-node {{ $done ? 'is-done' : ($current ? 'is-current' : '') }}">
                                                         @if ($done)
-                                                            <x-storefront.icon name="check" class="icon-4" />
+                                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
                                                         @else
-                                                            <x-storefront.icon name="lock" class="icon-4" />
+                                                            <x-storefront.icon name="lock" class="icon-3" />
                                                         @endif
                                                     </span>
                                                     <b>₹{{ number_format($gift['threshold_rupees'], 0) }}</b>
-                                                    <span>{{ $done ? 'Unlocked' : 'Locked' }}</span>
+                                                    <span class="gift-node__status {{ $done ? 'is-done' : ($current ? 'is-current' : '') }}">
+                                                        @if ($done)
+                                                            Unlocked
+                                                        @elseif ($current)
+                                                            Add ₹{{ number_format($remainingRupees, 0) }} more
+                                                        @else
+                                                            Locked
+                                                        @endif
+                                                    </span>
                                                 </li>
                                             @endforeach
                                         </ol>
@@ -338,7 +353,13 @@
                                                         alt="{{ $gift['name'] }}"
                                                         class="{{ $gift['unlocked'] ? '' : 'is-muted' }}"
                                                     >
-                                                    <span>
+                                                    @if (! $gift['unlocked'] && $gift['state'] !== 'unavailable')
+                                                        <div class="gift-card__lock-overlay" aria-hidden="true">
+                                                            <x-storefront.icon name="lock" class="icon-4" />
+                                                            <span>Spend ₹{{ number_format(max(0, (int) ceil(((int) ($gift['remaining_paise'] ?? 0)) / 100)), 0) }} more</span>
+                                                        </div>
+                                                    @endif
+                                                    <span class="gift-card__badge">
                                                         @if ($gift['state'] === 'claimed')
                                                             Claimed
                                                         @elseif ($gift['state'] === 'ineligible')
@@ -348,8 +369,7 @@
                                                         @elseif ($gift['state'] === 'unavailable')
                                                             Gift Unavailable
                                                         @else
-                                                            <x-storefront.icon name="lock" class="icon-3" />
-                                                            Locked • Add ₹{{ number_format($gift['remaining_paise'] / 100, 0) }} more
+                                                            Locked
                                                         @endif
                                                     </span>
                                                 </div>
