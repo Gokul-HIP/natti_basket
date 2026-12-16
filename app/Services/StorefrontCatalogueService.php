@@ -30,7 +30,7 @@ class StorefrontCatalogueService
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public function categoryCards(int $limit = 6): Collection
+    public function categoryCards(?int $limit = null): Collection
     {
         return Category::query()
             ->active()
@@ -58,7 +58,9 @@ class StorefrontCatalogueService
             ->orderByDesc('is_featured')
             ->orderBy('display_order')
             ->orderBy('id')
-            ->limit($limit)
+            ->when($limit !== null, static function (Builder $query) use ($limit): void {
+                $query->limit($limit);
+            })
             ->get()
             ->map(function (Category $category): array {
                 $childCount = (int) $category->active_children_count;

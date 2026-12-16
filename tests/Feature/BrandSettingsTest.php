@@ -133,4 +133,41 @@ class BrandSettingsTest extends TestCase
             $this->assertSame(403, $e->getStatusCode());
         }
     }
+
+    public function test_uploaded_square_logo_creates_trimmed_copy_and_preserves_original(): void
+    {
+        $img = imagecreatetruecolor(1000, 1000);
+        imagealphablending($img, false);
+        imagesavealpha($img, true);
+        $transparent = imagecolorallocatealpha($img, 0, 0, 0, 127);
+        imagefilledrectangle($img, 0, 0, 1000, 1000, $transparent);
+        $green = imagecolorallocate($img, 20, 83, 45);
+        // 300x150 coloured block (2:1 aspect ratio) in the middle
+        imagefilledrectangle($img, 350, 425, 649, 574, $green);
+
+        $tmp = tempnam(sys_get_temp_dir(), 'brand_trim_').'.png';
+        imagepng($img, $tmp);
+        imagedestroy($img);
+
+        $upload = new UploadedFile($tmp, 'square-logo.png', 'image/png', null, true);
+        $service = app(BrandSettings::class);
+        $service->update($this->admin, 'Naati Fresh', $upload, false, true);
+        @unlink($tmp);
+
+        $logoPath = (string) $service->logoPath();
+        $trimPath = $service->trimmedPath($logoPath);
+
+        Storage::disk('public')->assertExists($logoPath);
+        Storage::disk('public')->assertExists($trimPath);
+
+        [$origW, $origH] = getimagesizefromstring((string) Storage::disk('public')->get($logoPath));
+        [$trimW, $trimH] = getimagesizefromstring((string) Storage::disk('public')->get($trimPath));
+
+        $this->assertSame(1000, $origW);
+        $this->assertSame(1000, $origH);
+        $this->assertLessThan(400, $trimW);
+        $this->assertLessThan(250, $trimH);
+        $this->assertEqualsWithDelta(2.0, $trimW / $trimH, 0.15);
+        $this->assertStringContainsString($trimPath, (string) $service->logoUrl());
+    }
 }

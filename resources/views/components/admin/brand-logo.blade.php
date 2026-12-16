@@ -5,7 +5,7 @@
 @php
     $sizes = [
         'sm' => 'h-8',
-        'md' => 'h-10',
+        'md' => 'h-11',
         'lg' => 'h-14',
     ];
     $heightClass = $sizes[$size] ?? $sizes['md'];

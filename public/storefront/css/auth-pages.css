@@ -69,10 +69,16 @@
 
 :is(.page-login, .page-register) .auth-brand img {
   display: block;
-  height: 56px;
+  height: 68px;
   width: auto;
   max-width: 100%;
   object-fit: contain;
+}
+
+@media (min-width: 640px) {
+  :is(.page-login, .page-register) .auth-brand img {
+    height: 80px;
+  }
 }
 
 :is(.page-login, .page-register) .auth-brand > span {

@@ -7,11 +7,11 @@
     $logoUrl = brand()->logoUrl();
 
     $sizeClasses = match ($variant) {
-        'admin' => 'h-10 w-auto object-contain shrink-0',
-        'auth' => 'h-14 w-auto object-contain mx-auto shrink-0',
-        'footer' => 'h-12 w-auto object-contain shrink-0',
-        'email' => 'h-12 w-auto object-contain shrink-0',
-        default => 'h-11 sm:h-[52px] lg:h-[60px] w-auto object-contain shrink-0',
+        'admin' => 'h-11 w-auto object-contain shrink-0',
+        'auth' => 'h-[68px] sm:h-20 w-auto object-contain mx-auto shrink-0',
+        'footer' => 'h-14 w-auto object-contain shrink-0',
+        'email' => 'h-14 w-auto object-contain shrink-0',
+        default => 'h-[46px] sm:h-[54px] lg:h-[60px] w-auto object-contain shrink-0',
     };
 @endphp
 

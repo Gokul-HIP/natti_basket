@@ -82,6 +82,7 @@ function bindLivewireRepaint() {
   const repaint = () => {
     paint();
     bindCategoryAccordion();
+    updateCategoryCarouselButtons();
     bindSortDropdown();
   };
 
@@ -97,21 +98,184 @@ function bindLivewireRepaint() {
   });
 }
 
+function updateCategoryCarouselButtons() {
+  const row = document.querySelector("[data-cat-row]");
+  const prev = document.querySelector("[data-cat-prev]");
+  const next = document.querySelector("[data-cat-next]");
+  if (!row || !prev || !next) return;
+
+  const maxScroll = Math.max(0, row.scrollWidth - row.clientWidth);
+  if (maxScroll <= 2) {
+    prev.hidden = true;
+    next.hidden = true;
+    return;
+  }
+
+  prev.hidden = false;
+  next.hidden = false;
+  prev.disabled = row.scrollLeft <= 2;
+  next.disabled = row.scrollLeft >= maxScroll - 2;
+}
+
+function bindCategoryCarousel() {
+  const row = document.querySelector("[data-cat-row]");
+  const prev = document.querySelector("[data-cat-prev]");
+  const next = document.querySelector("[data-cat-next]");
+  if (!row || !prev || !next) return;
+
+  if (row.dataset.carouselBound !== "1") {
+    row.dataset.carouselBound = "1";
+    row.addEventListener("scroll", updateCategoryCarouselButtons, { passive: true });
+    row.addEventListener("keydown", (event) => {
+      if (document.activeElement !== row) return;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        row.scrollBy({ left: -Math.round(row.clientWidth * 0.8), behavior: "smooth" });
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        row.scrollBy({ left: Math.round(row.clientWidth * 0.8), behavior: "smooth" });
+      }
+    });
+  }
+
+  if (prev.dataset.carouselBound !== "1") {
+    prev.dataset.carouselBound = "1";
+    prev.addEventListener("click", () => {
+      row.scrollBy({ left: -Math.round(row.clientWidth * 0.8), behavior: "smooth" });
+    });
+  }
+
+  if (next.dataset.carouselBound !== "1") {
+    next.dataset.carouselBound = "1";
+    next.addEventListener("click", () => {
+      row.scrollBy({ left: Math.round(row.clientWidth * 0.8), behavior: "smooth" });
+    });
+  }
+
+  if (document.documentElement.dataset.catCarouselResizeBound !== "1") {
+    document.documentElement.dataset.catCarouselResizeBound = "1";
+    window.addEventListener("resize", updateCategoryCarouselButtons, { passive: true });
+  }
+
+  updateCategoryCarouselButtons();
+}
+
+const openGroupIds = new Set();
+let openGroupIdsSeeded = false;
+
 function syncCategoryAccordionFromDom() {
   const row = document.querySelector("[data-cat-row]");
   if (!row) return;
   const openId = row.dataset.openId || "";
+  if (!openGroupIdsSeeded) {
+    openGroupIdsSeeded = true;
+    if (openId !== "") {
+      openGroupIds.add(String(openId));
+    }
+  }
+
+  const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let openedGroup = null;
+
   row.querySelectorAll("[data-cat-group]").forEach((group) => {
-    const open = openId !== "" && String(group.dataset.catId) === String(openId);
+    const catId = String(group.dataset.catId || "");
+    const shouldOpen = openId !== "" && catId === String(openId);
+    const wasOpen = openGroupIds.has(catId);
     const toggle = group.querySelector("[data-cat-toggle]");
+    const subsWrap = group.querySelector("[data-cat-subs-wrap]");
     const subs = group.querySelector("[data-cat-subs]");
-    group.classList.toggle("is-open", open);
-    if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    if (subs) {
-      if (open) subs.removeAttribute("inert");
-      else subs.setAttribute("inert", "");
+
+    if (group._closeTimer) {
+      window.clearTimeout(group._closeTimer);
+      group._closeTimer = 0;
+    }
+
+    if (toggle) toggle.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+
+    if (reducedMotion) {
+      if (shouldOpen) openGroupIds.add(catId);
+      else openGroupIds.delete(catId);
+      group.classList.remove("is-closing");
+      group.classList.toggle("is-open", shouldOpen);
+      if (subs) {
+        if (shouldOpen) {
+          subs.removeAttribute("inert");
+          subs.removeAttribute("aria-hidden");
+        } else {
+          subs.setAttribute("inert", "");
+          subs.setAttribute("aria-hidden", "true");
+        }
+      }
+      if (shouldOpen) openedGroup = group;
+      return;
+    }
+
+    if (shouldOpen && !wasOpen) {
+      openGroupIds.add(catId);
+      group.classList.remove("is-closing");
+      if (subs) {
+        subs.removeAttribute("inert");
+        subs.removeAttribute("aria-hidden");
+      }
+      // Reset to 0fr synchronously if Livewire morph already added .is-open, then animate 0fr -> 1fr
+      if (subsWrap) subsWrap.style.transition = "none";
+      group.classList.remove("is-open");
+      void group.offsetWidth;
+      if (subsWrap) subsWrap.style.transition = "";
+      group.classList.add("is-open");
+      openedGroup = group;
+    } else if (shouldOpen && wasOpen) {
+      group.classList.remove("is-closing");
+      group.classList.add("is-open");
+      if (subs) {
+        subs.removeAttribute("inert");
+        subs.removeAttribute("aria-hidden");
+      }
+    } else if (!shouldOpen && wasOpen) {
+      openGroupIds.delete(catId);
+      if (subs) {
+        subs.removeAttribute("inert");
+        subs.removeAttribute("aria-hidden");
+      }
+      // Hold 1fr synchronously if Livewire morph already removed .is-open, then trigger .is-closing
+      if (subsWrap) subsWrap.style.transition = "none";
+      group.classList.add("is-open");
+      void group.offsetWidth;
+      if (subsWrap) subsWrap.style.transition = "";
+      group.classList.remove("is-open");
+      group.classList.add("is-closing");
+      group._closeTimer = window.setTimeout(() => {
+        group._closeTimer = 0;
+        group.classList.remove("is-closing");
+        if (subs) {
+          subs.setAttribute("inert", "");
+          subs.setAttribute("aria-hidden", "true");
+        }
+        updateCategoryCarouselButtons();
+      }, 560);
+    } else if (!group.classList.contains("is-closing")) {
+      group.classList.remove("is-open");
+      if (subs) {
+        subs.setAttribute("inert", "");
+        subs.setAttribute("aria-hidden", "true");
+      }
     }
   });
+
+  if (openedGroup) {
+    window.setTimeout(() => {
+      openedGroup.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      updateCategoryCarouselButtons();
+    }, 60);
+    window.setTimeout(() => {
+      updateCategoryCarouselButtons();
+    }, 260);
+    window.setTimeout(() => {
+      openedGroup.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      updateCategoryCarouselButtons();
+    }, 470);
+  }
+  updateCategoryCarouselButtons();
 }
 
 function clearCategoryViaLivewire() {
@@ -305,6 +469,7 @@ function initHome() {
   // Weekly baskets are Livewire-managed for authenticated customers; guest demo basket keys are retired.
 
   bindCategoryAccordion();
+  bindCategoryCarousel();
   bindSortDropdown();
   watchCataloguePayload();
   bindLivewireRepaint();

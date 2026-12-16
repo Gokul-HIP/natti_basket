@@ -64,6 +64,24 @@ function collectTargets() {
   return targets;
 }
 
+function collectParallaxCards() {
+  const cards = [];
+  const selectors = [
+    "#product-grid .product-card",
+    "[data-cat-row] .category-card",
+    "#baskets .basket-card",
+  ];
+  document.querySelectorAll(selectors.join(", ")).forEach((card) => {
+    const img = card.querySelector(".product-card__media img, .cat-card__media img, .basket-card__media img");
+    if (!img) return;
+    if (img.style.scale !== "1.15") {
+      img.style.scale = "1.15";
+    }
+    cards.push({ card, img });
+  });
+  return cards;
+}
+
 function cardTiltDeg(col, cols) {
   if (cols <= 1) return 0;
   const mid = (cols - 1) / 2;
@@ -85,6 +103,7 @@ function initScrollRise() {
   }
 
   let targets = collectTargets();
+  let parallaxCards = collectParallaxCards();
   let rafId = 0;
   let settleTimer = 0;
 
@@ -101,7 +120,12 @@ function initScrollRise() {
       return { item, top: rect.top, bottom: rect.bottom };
     });
 
-    // 2. Compute & Write phase
+    const parallaxReads = parallaxCards.map(({ card, img }) => {
+      const rect = card.getBoundingClientRect();
+      return { img, top: rect.top, bottom: rect.bottom, height: rect.height };
+    });
+
+    // 2. Compute & Write phase (card rise)
     for (let i = 0; i < reads.length; i += 1) {
       const { item, top, bottom } = reads[i];
       const { el, col, cols, maxY, tilt } = item;
@@ -151,6 +175,16 @@ function initScrollRise() {
       el.style.opacity = op.toFixed(3);
       el._srState = "animating";
     }
+
+    // 3. Compute & Write phase (live image parallax within viewport + 100px)
+    for (let i = 0; i < parallaxReads.length; i += 1) {
+      const { img, top, bottom, height } = parallaxReads[i];
+      if (bottom < -100 || top > vh + 100) {
+        continue;
+      }
+      const p = CLAMP((top + height / 2) / vh, 0, 1);
+      img.style.translate = `0 ${((p - 0.5) * -28).toFixed(2)}px`;
+    }
   };
 
   const scheduleUpdate = () => {
@@ -160,6 +194,7 @@ function initScrollRise() {
 
   const refreshTargets = () => {
     targets = collectTargets();
+    parallaxCards = collectParallaxCards();
     scheduleUpdate();
   };
 

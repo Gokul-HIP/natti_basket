@@ -373,20 +373,29 @@
 
 .product-card__media {
   position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.product-card__media > a {
+  display: block;
 }
 
 .product-card__media img {
+  display: block;
   aspect-ratio: 4 / 3;
   width: 100%;
-  border-radius: var(--radius-lg);
+  border-radius: 0;
   background: #fff;
-  object-fit: contain;
+  object-fit: cover;
+  object-position: center 60%;
 }
 
 .product-card__tag {
   position: absolute;
   top: 0.5rem;
   left: 0.5rem;
+  z-index: 2;
   border-radius: 0.25rem;
   background: var(--accent);
   padding: 0.125rem 0.5rem;
@@ -400,6 +409,7 @@
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
+  z-index: 2;
   display: grid;
   width: 1.75rem;
   height: 1.75rem;
