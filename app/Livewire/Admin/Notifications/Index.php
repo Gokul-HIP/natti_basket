@@ -15,13 +15,25 @@ class Index extends Component
 {
     use WithPagination;
 
-    public string $statusFilter = 'unread';
+    public string $statusFilter = 'all';
 
     public string $logStatusFilter = '';
 
     public function mount(): void
     {
         Gate::authorize('notifications.view');
+    }
+
+    public function setStatusFilter(string $filter): void
+    {
+        $this->statusFilter = in_array($filter, ['all', 'unread', 'read'], true) ? $filter : 'all';
+        $this->resetPage('notificationsPage');
+    }
+
+    public function setLogStatusFilter(string $status): void
+    {
+        $this->logStatusFilter = $status;
+        $this->resetPage('logsPage');
     }
 
     public function updatedStatusFilter(): void
@@ -97,6 +109,7 @@ class Index extends Component
             'notifications' => $notifications,
             'logs' => $logs,
             'unreadCount' => $user->unreadNotifications()->count(),
+            'userId' => $user->id,
             'logStatusOptions' => [
                 NotificationDeliveryStatus::Queued->value => NotificationDeliveryStatus::Queued->label(),
                 NotificationDeliveryStatus::Sent->value => NotificationDeliveryStatus::Sent->label(),

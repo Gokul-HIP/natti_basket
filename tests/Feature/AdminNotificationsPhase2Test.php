@@ -168,12 +168,14 @@ class AdminNotificationsPhase2Test extends TestCase
 
         Livewire::actingAs($manager->fresh())
             ->test(Bell::class)
+            ->call('setFilter', 'unread')
             ->assertSee($keepTitle)
             ->assertDontSee($readTitle)
             ->assertSeeHtml('data-testid="admin-notifications-unread-count"')
             ->call('markAsRead', (string) $remaining->id)
-            ->assertSee('No unread notifications')
-            ->assertDontSee($keepTitle);
+            ->assertSee('You are all caught up')
+            ->assertDontSee($keepTitle)
+            ->assertDontSeeHtml('data-testid="admin-notifications-unread-count"');
 
         event(new AdminOperationalAlertOccurred(
             type: AdminNotificationType::OrderPlaced,
@@ -184,9 +186,10 @@ class AdminNotificationsPhase2Test extends TestCase
 
         Livewire::actingAs($manager->fresh())
             ->test(Bell::class)
+            ->call('setFilter', 'unread')
             ->assertSee('After clear')
             ->call('markAllAsRead')
-            ->assertSee('No unread notifications')
+            ->assertSee('You are all caught up')
             ->assertDontSee('After clear');
 
         $this->assertSame(0, $manager->fresh()->unreadNotifications()->count());
@@ -343,6 +346,41 @@ class AdminNotificationsPhase2Test extends TestCase
                 ->where('payload->reason', 'no_matching_recipients')
                 ->exists(),
         );
+    }
+
+    public function test_bell_dropdown_renders_at_most_six_rows_and_hides_badge_at_zero(): void
+    {
+        $manager = $this->makeStaff(AdminRole::OrderManager);
+
+        for ($i = 1; $i <= 9; $i++) {
+            event(new AdminOperationalAlertOccurred(
+                type: AdminNotificationType::OrderPlaced,
+                title: "Order Alert #{$i}",
+                message: "Order NB-ORD-0000{$i} placed",
+                dedupeKey: "order.placed:bell-six-{$i}",
+            ));
+        }
+
+        $component = Livewire::actingAs($manager->fresh())->test(Bell::class);
+        $html = $component->html();
+        $this->assertSame(6, substr_count($html, 'data-testid="admin-bell-row"'));
+        $component->assertSeeHtml('data-testid="admin-notifications-unread-count"');
+
+        $component->call('markAllAsRead')
+            ->assertDontSeeHtml('data-testid="admin-notifications-unread-count"');
+    }
+
+    public function test_notification_centre_renders_bell_toast_switch_and_helper_text(): void
+    {
+        $manager = $this->makeStaff(AdminRole::OrderManager);
+
+        $response = $this->actingAs($manager)->get(route('admin.notifications.index'));
+        $response->assertOk()
+            ->assertSee('Notification Centre')
+            ->assertSee('Message under the bell')
+            ->assertSee('Shows the newest notification for 5 seconds under the bell when it arrives.')
+            ->assertSeeHtml('role="switch"')
+            ->assertSeeHtml('data-testid="admin-bell-toast-switch"');
     }
 
     private function makeStaff(AdminRole $role): User

@@ -90,6 +90,7 @@
 
         {{-- Echo must initialize before Livewire/Alpine boots the notification bell. --}}
         <script src="{{ asset('admin/js/notifications-realtime.js') }}"></script>
+        <script src="{{ asset('admin/js/notification-bell.js') }}"></script>
         @if ($echoEnabled)
             <script src="https://cdn.jsdelivr.net/npm/pusher-js@8.4.0-rc2/dist/web/pusher.min.js"></script>
             <script src="https://cdn.jsdelivr.net/npm/laravel-echo@1.19.0/dist/echo.iife.js"></script>

@@ -1,175 +1,291 @@
+@php
+    $classifyType = static function (?string $type): string {
+        $value = strtolower((string) $type);
+        if (str_contains($value, 'payment')) {
+            return 'payment';
+        }
+        if (str_contains($value, 'refund') || str_contains($value, 'low_stock') || str_contains($value, 'stock')) {
+            return 'amber';
+        }
+        if (str_contains($value, 'delivery')) {
+            return 'delivery';
+        }
+        if (str_contains($value, 'order')) {
+            return 'order';
+        }
+
+        return 'neutral';
+    };
+
+    $formatMessageHtml = static function (string $text): string {
+        $escaped = e($text);
+
+        return preg_replace(
+            '/\b(NB-[A-Z]+-\d+|#[A-Z0-9-]+)\b/',
+            '<strong class="font-semibold text-[var(--nb-text-primary)]">$1</strong>',
+            $escaped
+        ) ?? $escaped;
+    };
+@endphp
+
 <div
+    class="relative inline-flex items-center"
     @if ($canView && $userId)
-        wire:key="admin-notif-bell-{{ $userId }}-{{ $unreadCount }}-{{ $recent->pluck('id')->join('-') }}"
-        x-data="naatiNotificationRealtime({
-            userId: {{ (int) $userId }},
-            soundEnabled: @js($soundEnabled),
-            knownIds: @js($recent->pluck('id')->values()->all()),
-            initialUnread: {{ (int) $unreadCount }},
-        })"
-        x-init="boot()"
+        wire:poll.5s="refreshBell"
+        x-data="{
+            ...naatiNotificationRealtime({
+                userId: {{ (int) $userId }},
+                soundEnabled: @js($soundEnabled),
+                knownIds: @js($knownIds),
+                initialUnread: {{ (int) $unreadCount }},
+            }),
+            ...naatiNotificationBellUI({
+                userId: {{ (int) $userId }},
+            }),
+            bootAll() {
+                this.boot();
+                this.initBellUI();
+            }
+        }"
+        x-init="bootAll()"
         @admin-notifications-sound-updated.window="soundEnabled = $event.detail.enabled"
+        @click.outside="closeDropdown(false)"
+        @keydown.escape.window="onEscape()"
     @endif
 >
     @if ($canView)
-        <x-admin.dropdown width="w-96" align="right">
-            <x-slot:trigger>
-                <button
-                    type="button"
-                    class="relative p-2 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
-                    aria-label="Notifications"
-                    data-testid="admin-notifications-bell"
+        <button
+            type="button"
+            x-ref="bellButton"
+            @click="toggleDropdown()"
+            :aria-expanded="open ? 'true' : 'false'"
+            aria-haspopup="true"
+            aria-label="Notifications, {{ (int) $unreadCount }} unread"
+            data-testid="admin-notifications-bell"
+            class="nb-bell-trigger relative p-2 rounded-lg text-[var(--nb-text-secondary)] hover:text-[var(--nb-text-primary)] hover:bg-[var(--nb-surface-muted)] transition-colors cursor-pointer"
+        >
+            <span
+                class="material-symbols-outlined text-[22px] block"
+                :class="{ 'nb-bell-ring': ringing }"
+                aria-hidden="true"
+            >notifications</span>
+            @if ($unreadCount > 0)
+                <span
+                    wire:key="admin-notif-count-{{ (int) $unreadCount }}"
+                    :class="{ 'nb-badge-pop': badgePopping }"
+                    class="nb-bell-badge"
+                    data-testid="admin-notifications-unread-count"
                 >
-                    <span class="material-symbols-outlined text-[22px]">notifications</span>
-                    <span
-                        wire:key="admin-notif-count-{{ (int) $unreadCount }}"
-                        class="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-data-mono text-[10px] font-bold border border-border-subtle {{ $unreadCount > 0 ? 'bg-danger text-white' : 'bg-surface-container-high text-primary' }}"
-                        data-testid="admin-notifications-unread-count"
-                    >
-                        {{ $unreadCount > 99 ? '99+' : $unreadCount }}
-                    </span>
-                </button>
-            </x-slot:trigger>
+                    {{ $unreadCount > 99 ? '99+' : $unreadCount }}
+                </span>
+            @endif
+        </button>
 
-            <div class="px-4 py-2.5 border-b border-border-subtle flex items-center justify-between gap-2">
-                <span class="font-title-sm text-body-md text-primary">Notifications</span>
-                <div class="flex items-center gap-2">
+        {{-- (B) Message under the bell (live incoming toast, isolated from Livewire poll morphs) --}}
+        <div
+            wire:ignore
+            x-data="naatiNotificationBellToast({ userId: {{ (int) $userId }} })"
+            x-init="initToast()"
+        >
+            <div
+                x-show="toast && !dropdownOpen"
+                x-cloak
+                x-transition:enter="nb-toast-enter"
+                x-transition:enter-start="nb-toast-enter-start"
+                x-transition:enter-end="nb-toast-enter-end"
+                x-transition:leave="nb-toast-leave"
+                x-transition:leave-start="nb-toast-leave-start"
+                x-transition:leave-end="nb-toast-leave-end"
+                @mouseenter="pauseToast()"
+                @mouseleave="resumeToast()"
+                @click="clickToast()"
+                role="status"
+                aria-live="polite"
+                data-testid="admin-bell-toast"
+                class="nb-bell-toast"
+            >
+                <span class="nb-bell-toast__caret" aria-hidden="true"></span>
+                <div class="nb-bell-toast__body">
+                    <span class="nb-notif-tile" :class="'is-' + (toast?.tone || 'neutral')" aria-hidden="true">
+                        <span class="material-symbols-outlined text-[18px]" x-text="toast?.tone === 'payment' ? 'payments' : (toast?.tone === 'amber' ? 'warning' : (toast?.tone === 'delivery' ? 'local_shipping' : 'shopping_bag'))"></span>
+                    </span>
+                    <div class="min-w-0 flex-1">
+                        <p class="nb-bell-toast__title" x-text="toast?.title"></p>
+                        <p class="nb-bell-toast__msg" x-text="toast?.message"></p>
+                        <a
+                            :href="toast?.actionUrl || '/admin/notifications'"
+                            @click.stop
+                            class="nb-bell-toast__open"
+                        >
+                            Open
+                        </a>
+                    </div>
                     <button
                         type="button"
-                        wire:click="toggleSound"
-                        class="p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-low transition-colors"
-                        title="{{ $soundEnabled ? 'Mute notification sound' : 'Enable notification sound' }}"
-                        aria-label="{{ $soundEnabled ? 'Mute notification sound' : 'Enable notification sound' }}"
-                        data-testid="admin-notifications-sound-toggle"
+                        @click.stop="dismissToast()"
+                        aria-label="Dismiss notification"
+                        data-testid="admin-bell-toast-close"
+                        class="nb-bell-toast__close"
                     >
-                        <span class="material-symbols-outlined text-[18px]">
-                            {{ $soundEnabled ? 'volume_up' : 'volume_off' }}
-                        </span>
+                        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
                     </button>
-                    @if ($unreadCount > 0 && auth()->user()?->can('notifications.manage'))
-                        <button
-                            type="button"
-                            wire:click="markAllAsRead"
-                            class="font-body-sm text-outline hover:text-primary"
-                            data-testid="admin-notifications-mark-all-read"
-                        >
-                            Mark all read
-                        </button>
-                    @endif
-                    <a href="{{ route('admin.notifications.index') }}" class="font-body-sm text-secondary hover:underline">
-                        View all
-                    </a>
+                </div>
+                <div class="nb-bell-toast__progress-track" aria-hidden="true">
+                    <div
+                        class="nb-bell-toast__progress-bar"
+                        :style="{
+                            width: toastProgressPct + '%',
+                            transition: toastHovered ? 'none' : ('width ' + toastRemainingMs + 'ms linear')
+                        }"
+                    ></div>
                 </div>
             </div>
+        </div>
 
-            @if ($canView && $userId)
-                <div
-                    class="px-4 py-3 border-b border-border-subtle space-y-2"
-                    data-testid="admin-notifications-browser-permission"
-                >
-                    <div class="flex items-start justify-between gap-3">
-                        <div class="min-w-0">
-                            <p class="font-title-sm text-primary flex items-center gap-1.5">
-                                <span class="material-symbols-outlined text-[18px]">notifications_active</span>
-                                <span>Browser notifications</span>
-                            </p>
-                            <p class="font-body-sm text-outline mt-1" data-testid="admin-notifications-browser-permission-status">
-                                <template x-if="browserPermission === 'granted'">
-                                    <span>Enabled — desktop alerts when this tab is in the background.</span>
-                                </template>
-                                <template x-if="browserPermission === 'denied'">
-                                    <span>
-                                        Blocked for this site. In Chrome: click the lock/tune icon beside the URL → Site settings → Notifications → Allow
-                                        (or chrome://settings/content/notifications).
-                                    </span>
-                                </template>
-                                <template x-if="browserPermission === 'default'">
-                                    <span>Not enabled yet. Click Enable to show Chrome’s permission prompt.</span>
-                                </template>
-                                <template x-if="browserPermission === 'unsupported'">
-                                    <span>This browser does not support desktop notifications.</span>
-                                </template>
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            class="shrink-0 font-body-sm px-2.5 py-1.5 rounded-lg border border-border-subtle hover:bg-surface-container-low transition-colors disabled:opacity-50"
-                            data-testid="admin-notifications-browser-permission-enable"
-                            aria-label="Enable Browser Notifications"
-                            title="Enable Browser Notifications"
-                            x-show="browserPermission === 'default'"
-                            x-cloak
-                            :disabled="browserBusy"
-                            @click.stop.prevent="enableBrowserNotifications()"
-                        >
-                            Enable
-                        </button>
-                        <span
-                            class="shrink-0 font-label-sm uppercase tracking-wide text-secondary"
-                            x-show="browserPermission === 'granted'"
-                            x-cloak
-                            data-testid="admin-notifications-browser-permission-enabled"
-                        >
-                            On
+        {{-- (A) Bell dropdown panel (max 6 rows, no scrollbar) --}}
+        <div
+            x-show="open"
+            x-cloak
+            x-transition:enter="nb-dropdown-enter"
+            x-transition:enter-start="nb-dropdown-enter-start"
+            x-transition:enter-end="nb-dropdown-enter-end"
+            x-transition:leave="nb-dropdown-leave"
+            x-transition:leave-start="nb-dropdown-leave-start"
+            x-transition:leave-end="nb-dropdown-leave-end"
+            class="nb-bell-dropdown"
+            role="region"
+            aria-label="Notifications panel"
+            data-testid="admin-notifications-dropdown"
+        >
+            <div class="nb-bell-dropdown__head">
+                <div class="flex items-center gap-2 min-w-0">
+                    <h3 class="nb-bell-dropdown__title">Notifications</h3>
+                    @if ($unreadCount > 0)
+                        <span class="nb-bell-new-pill" data-testid="admin-notifications-new-pill">
+                            {{ $unreadCount > 99 ? '99+' : $unreadCount }} new
                         </span>
-                        <span
-                            class="shrink-0 font-label-sm uppercase tracking-wide text-danger"
-                            x-show="browserPermission === 'denied'"
-                            x-cloak
-                            data-testid="admin-notifications-browser-permission-blocked"
-                        >
-                            Blocked
-                        </span>
-                    </div>
+                    @endif
                 </div>
-            @endif
+                <button
+                    type="button"
+                    wire:click="toggleSound"
+                    aria-pressed="{{ $soundEnabled ? 'true' : 'false' }}"
+                    title="{{ $soundEnabled ? 'Mute notification sound' : 'Enable notification sound' }}"
+                    aria-label="{{ $soundEnabled ? 'Mute notification sound' : 'Enable notification sound' }}"
+                    data-testid="admin-notifications-sound-toggle"
+                    class="nb-bell-sound-btn"
+                >
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {{ $soundEnabled ? 'volume_up' : 'volume_off' }}
+                    </span>
+                </button>
+            </div>
+
+            <div class="nb-bell-filters" role="tablist" aria-label="Filter notifications">
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected="{{ $filter === 'all' ? 'true' : 'false' }}"
+                    wire:click="setFilter('all')"
+                    data-testid="admin-notifications-filter-all"
+                    class="nb-bell-chip {{ $filter === 'all' ? 'is-active' : '' }}"
+                >
+                    All
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected="{{ $filter === 'unread' ? 'true' : 'false' }}"
+                    wire:click="setFilter('unread')"
+                    data-testid="admin-notifications-filter-unread"
+                    class="nb-bell-chip {{ $filter === 'unread' ? 'is-active' : '' }}"
+                >
+                    Unread
+                </button>
+            </div>
 
             @if ($recent->isEmpty())
-                <div class="px-4 py-5 text-center space-y-1.5" data-testid="admin-notifications-empty">
-                    <span class="material-symbols-outlined text-[26px] text-secondary">notifications_paused</span>
-                    <p class="font-body-sm text-on-surface font-medium">No unread notifications</p>
-                    <p class="font-body-sm text-outline">
-                        New operational alerts will appear here until marked read.
-                    </p>
+                <div class="nb-bell-empty" data-testid="admin-notifications-empty">
+                    <span class="nb-bell-empty__icon" aria-hidden="true">
+                        <span class="material-symbols-outlined text-[24px]">notifications_paused</span>
+                    </span>
+                    <p class="nb-bell-empty__title">You are all caught up</p>
+                    <p class="nb-bell-empty__desc">New orders and payments will show here.</p>
                 </div>
             @else
-                <ul class="max-h-80 overflow-y-auto divide-y divide-border-subtle" data-testid="admin-notifications-recent-list">
+                <ul class="nb-bell-list" data-testid="admin-notifications-recent-list">
                     @foreach ($recent as $notification)
                         @php
                             $data = is_array($notification->data) ? $notification->data : [];
                             $title = (string) ($data['title'] ?? 'Operational Alert');
                             $message = (string) ($data['message'] ?? '');
-                            $actionUrl = $data['action_url'] ?? null;
+                            $actionUrl = is_string($data['action_url'] ?? null) && $data['action_url'] !== '' ? $data['action_url'] : route('admin.notifications.index');
+                            $type = (string) ($data['type'] ?? '');
+                            $tone = $classifyType($type);
+                            $isUnread = $notification->read_at === null;
+                            $iconName = match ($tone) {
+                                'payment' => 'payments',
+                                'amber' => 'warning',
+                                'delivery' => 'local_shipping',
+                                'order' => 'shopping_bag',
+                                default => 'notifications',
+                            };
                         @endphp
-                        <li wire:key="bell-notification-{{ $notification->id }}" class="px-4 py-3 bg-primary-container/10" data-notification-id="{{ $notification->id }}">
-                            <div class="space-y-1">
-                                <p class="font-title-sm text-primary truncate">{{ $title }}</p>
-                                <p class="font-body-sm text-on-surface-variant line-clamp-2">{{ $message }}</p>
-                                <div class="flex items-center justify-between gap-2 pt-1">
-                                    <span class="font-data-mono text-[11px] text-outline">
-                                        {{ $notification->created_at?->diffForHumans() }}
+                        <li
+                            wire:key="bell-notification-{{ $notification->id }}"
+                            data-notification-id="{{ $notification->id }}"
+                            :class="{ 'is-highlighted': highlightedId === '{{ $notification->id }}' }"
+                            class="nb-bell-item"
+                        >
+                            <button
+                                type="button"
+                                wire:click="openNotification('{{ $notification->id }}', {{ Js::from($actionUrl) }})"
+                                @click="closeDropdown(false)"
+                                class="nb-bell-row {{ $isUnread ? 'is-unread' : '' }}"
+                                data-testid="admin-bell-row"
+                            >
+                                <span class="nb-notif-tile is-{{ $tone }}" aria-hidden="true">
+                                    <span class="material-symbols-outlined text-[19px]">{{ $iconName }}</span>
+                                </span>
+                                <span class="nb-bell-row__body">
+                                    <span class="nb-bell-row__top">
+                                        <span class="nb-bell-row__title">{{ $title }}</span>
+                                        <span
+                                            class="nb-bell-row__time"
+                                            title="{{ $notification->created_at?->timezone(config('app.timezone'))->format('d M Y, h:i:s A') }}"
+                                        >
+                                            {{ $notification->created_at?->diffForHumans() }}
+                                        </span>
                                     </span>
-                                    <div class="flex items-center gap-2">
-                                        @if (is_string($actionUrl) && $actionUrl !== '')
-                                            <a href="{{ $actionUrl }}" class="font-body-sm text-secondary hover:underline">Open</a>
-                                        @endif
-                                        @if (auth()->user()?->can('notifications.manage'))
-                                            <button
-                                                type="button"
-                                                class="font-body-sm text-outline hover:text-primary"
-                                                wire:click="markAsRead('{{ $notification->id }}')"
-                                                data-testid="admin-notifications-mark-read"
-                                            >
-                                                Read
-                                            </button>
-                                        @endif
-                                    </div>
-                                </div>
-                            </div>
+                                    <span class="nb-bell-row__msg">{!! $formatMessageHtml($message) !!}</span>
+                                </span>
+                                @if ($isUnread)
+                                    <span class="nb-unread-dot" aria-label="Unread"></span>
+                                @endif
+                            </button>
                         </li>
                     @endforeach
                 </ul>
             @endif
-        </x-admin.dropdown>
+
+            <div class="nb-bell-dropdown__foot">
+                @if (auth()->user()?->can('notifications.manage'))
+                    <button
+                        type="button"
+                        wire:click="markAllAsRead"
+                        @disabled($unreadCount === 0)
+                        data-testid="admin-notifications-mark-all-read"
+                        class="nb-bell-mark-all"
+                    >
+                        Mark all as read
+                    </button>
+                @else
+                    <span></span>
+                @endif
+                <a href="{{ route('admin.notifications.index') }}" class="nb-bell-view-all">
+                    View all notifications
+                </a>
+            </div>
+        </div>
     @endif
 </div>

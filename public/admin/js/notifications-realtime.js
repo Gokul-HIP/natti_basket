@@ -309,6 +309,7 @@
                 playNotificationSound();
             }
             showDesktopNotification(payload);
+            window.dispatchEvent(new CustomEvent('naati-admin-bell-toast', { detail: payload }));
         }
 
         if (window.Livewire) {
@@ -421,4 +422,5 @@
     window.__naatiUnlockNotificationAudio = unlockAudio;
     window.__naatiPlayNotificationSound = playNotificationSound;
     window.__naatiBrowserNotificationPermission = currentBrowserPermission;
+    window.__naatiAdminPushNotification = handlePushed;
 })();

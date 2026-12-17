@@ -24,6 +24,50 @@
     </x-admin.page-header>
 
     <div class="space-y-4">
+        <div
+            class="bg-card rounded-card border border-card-border p-4 shadow-card flex flex-wrap items-center justify-between gap-3"
+            data-testid="admin-settings-browser-notifications"
+            x-data="{
+                permission: (typeof window.Notification === 'function') ? (window.Notification.permission || 'default') : 'unsupported',
+                busy: false,
+                request() {
+                    if (this.busy || typeof window.Notification !== 'function') return;
+                    if (this.permission === 'granted' || this.permission === 'denied') return;
+                    this.busy = true;
+                    Promise.resolve(window.Notification.requestPermission())
+                        .then((perm) => { this.permission = perm || window.Notification.permission; })
+                        .finally(() => { this.busy = false; });
+                }
+            }"
+        >
+            <div class="min-w-0">
+                <p class="font-title-sm text-primary flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">notifications_active</span>
+                    <span>Browser notifications</span>
+                </p>
+                <p class="font-body-sm text-outline mt-1">Desktop alerts when this tab is in the background.</p>
+                <p class="text-xs text-outline mt-1" x-show="permission === 'denied'" x-cloak>
+                    Blocked in browser site settings. Allow notifications for this origin in your browser preferences.
+                </p>
+            </div>
+            <div class="shrink-0">
+                <button
+                    type="button"
+                    class="nb-nc-open-btn"
+                    x-show="permission === 'default'"
+                    x-cloak
+                    :disabled="busy"
+                    @click="request()"
+                    data-testid="admin-settings-browser-enable"
+                >
+                    Enable
+                </button>
+                <span x-show="permission === 'granted'" x-cloak class="nb-status-pill is-sent">Enabled</span>
+                <span x-show="permission === 'denied'" x-cloak class="nb-status-pill is-failed">Blocked</span>
+                <span x-show="permission === 'unsupported'" x-cloak class="nb-status-pill is-skipped">Unsupported</span>
+            </div>
+        </div>
+
         @foreach ($catalog as $item)
             @php
                 $typeKey = $item['type']->value;
