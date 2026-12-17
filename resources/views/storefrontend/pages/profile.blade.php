@@ -6,12 +6,25 @@
         <div class="wrap page-pad">
             <div wire:ignore id="profile-demo-root"></div>
 
+            @php
+                $sortedDevices = $deviceSessions
+                    ->sortByDesc(static fn (array $d): int => $d['is_current'] ? PHP_INT_MAX : (int) $d['last_active_at']->timestamp)
+                    ->values();
+                $sessionCount = $sortedDevices->count();
+                $otherCount = $sortedDevices->where('is_current', false)->count();
+            @endphp
+
             <section class="plain-card profile-section profile-session-panel" id="devices" aria-labelledby="devices-title">
-                <div class="card-head">
+                <div class="devices-head">
                     <div>
                         <h2 id="devices-title">Manage Devices</h2>
-                        <p class="muted">Active sessions signed in to your {{ brand()->name() }} account</p>
+                        <p class="devices-subtitle">Active sessions signed in to your {{ brand()->name() }} account</p>
                     </div>
+                    @if ($sessionCount > 0)
+                        <span class="devices-count-pill" data-testid="devices-count-pill">
+                            {{ $sessionCount }} {{ $sessionCount === 1 ? 'active session' : 'active sessions' }}
+                        </span>
+                    @endif
                 </div>
 
                 @if ($statusMessage !== '')
@@ -24,61 +37,103 @@
                     </div>
                 @endif
 
-                @if ($deviceSessions->isEmpty())
+                @if ($sortedDevices->isEmpty())
                     <p class="muted devices-empty">No active devices are listed for this account right now.</p>
                 @else
-                    <div class="devices-table" role="table" aria-label="Active devices">
-                        <div class="devices-table__head" role="row">
-                            <span role="columnheader">Device</span>
-                            <span role="columnheader">Last active</span>
-                            <span role="columnheader">Action</span>
-                        </div>
-                        @foreach ($deviceSessions as $device)
-                            <div class="devices-table__row" role="row">
-                                <div role="cell" class="devices-table__device">
-                                    <strong>{{ $device['platform'] }} · {{ $device['device'] }}</strong>
-                                    @if ($device['ip_address'])
-                                        <span class="muted devices-table__ip">{{ $device['ip_address'] }}</span>
-                                    @endif
-                                </div>
-                                <div role="cell" class="devices-table__active">
-                                    @if ($device['is_current'])
-                                        <span class="mini-tag mini-tag--solid">Current device</span>
+                    <ul class="devices-list" aria-label="Active devices" data-testid="devices-list">
+                        @foreach ($sortedDevices as $device)
+                            @php
+                                $browser = trim((string) ($device['device'] ?? ''));
+                                $platform = trim((string) ($device['platform'] ?? ''));
+                                $isKnownBrowser = $browser !== '' && strcasecmp($browser, 'Unknown') !== 0 && stripos($browser, 'Unknown') === false;
+                                $isKnownPlatform = $platform !== '' && strcasecmp($platform, 'Unknown') !== 0 && stripos($platform, 'Unknown') === false;
+                                $deviceTitle = ($isKnownBrowser && $isKnownPlatform)
+                                    ? "{$browser} on {$platform}"
+                                    : 'Unknown device';
+
+                                $platformLower = strtolower($platform);
+                                $deviceKind = str_contains($platformLower, 'ipad') || str_contains($platformLower, 'tablet')
+                                    ? 'tablet'
+                                    : ((str_contains($platformLower, 'ios') || str_contains($platformLower, 'iphone') || str_contains($platformLower, 'android') || str_contains($platformLower, 'mobile'))
+                                        ? 'phone'
+                                        : 'desktop');
+
+                                $ip = trim((string) ($device['ip_address'] ?? ''));
+                                $activity = $device['is_current'] ? 'Active now' : (string) $device['last_active_label'];
+                                $metaLine = $ip !== '' ? "{$ip} • {$activity}" : $activity;
+                            @endphp
+                            <li
+                                class="device-row{{ $device['is_current'] ? ' is-current' : '' }}"
+                                wire:key="device-{{ $device['token'] }}"
+                                data-testid="device-row-{{ $device['is_current'] ? 'current' : $device['token'] }}"
+                            >
+                                <span class="device-row__icon" aria-hidden="true">
+                                    @if ($deviceKind === 'phone')
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
+                                    @elseif ($deviceKind === 'tablet')
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2" ry="2"/><line x1="12" x2="12.01" y1="18" y2="18"/></svg>
                                     @else
-                                        <span class="muted">{{ $device['last_active_label'] }}</span>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg>
                                     @endif
+                                </span>
+
+                                <div class="device-row__info">
+                                    <p class="device-row__title">{{ $deviceTitle }}</p>
+                                    <p class="device-row__meta">{{ $metaLine }}</p>
                                 </div>
-                                <div role="cell" class="devices-table__action">
+
+                                <div class="device-row__action">
                                     @if ($device['is_current'])
-                                        <span class="muted">This device</span>
+                                        <span class="device-current-pill" data-testid="device-current-pill">
+                                            <span class="device-current-dot" aria-hidden="true"></span>
+                                            <span>This device</span>
+                                        </span>
                                     @else
                                         <button
                                             type="button"
-                                            class="btn btn-ghost btn-sm"
+                                            class="btn btn-outline device-signout-btn"
                                             wire:click="confirmRevoke('{{ $device['token'] }}')"
                                             wire:loading.attr="disabled"
+                                            aria-label="Sign out {{ $deviceTitle }}{{ $ip !== '' ? ', '.$ip : '' }}"
+                                            data-testid="device-signout-{{ $device['token'] }}"
                                         >
-                                            Sign Out
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+                                            <span>Sign out</span>
                                         </button>
                                     @endif
                                 </div>
-                            </div>
+                            </li>
                         @endforeach
-                    </div>
+                    </ul>
+
+                    @if ($otherCount === 0)
+                        <p class="devices-quiet" data-testid="devices-no-others">No other devices are signed in.</p>
+                    @endif
                 @endif
 
-                <div class="devices-actions">
-                    <form method="POST" action="{{ route('logout') }}">
-                        @csrf
-                        <button type="submit" class="btn btn-secondary btn-sm">
-                            <span data-icon="log-out" data-icon-class="icon-4"></span>
-                            Sign Out
-                        </button>
-                    </form>
-                    <button type="button" class="btn btn-ghost btn-sm account-nav__signout" wire:click="openLogoutAll" wire:loading.attr="disabled">
-                        <span data-icon="log-out" data-icon-class="icon-4"></span>
-                        Sign Out from All Devices
-                    </button>
+                <div class="devices-footer">
+                    <div class="devices-actions">
+                        <form method="POST" action="{{ route('logout') }}" class="devices-action-form">
+                            @csrf
+                            <button type="submit" class="btn btn-secondary devices-this-btn" data-testid="devices-signout-this">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+                                <span>Sign out of this device</span>
+                            </button>
+                        </form>
+                        @if ($otherCount > 0)
+                            <button
+                                type="button"
+                                class="btn btn-outline devices-all-btn"
+                                wire:click="openLogoutAll"
+                                wire:loading.attr="disabled"
+                                data-testid="devices-signout-all"
+                            >
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+                                <span>Sign out from all devices</span>
+                            </button>
+                        @endif
+                    </div>
+                    <p class="devices-help">If you see a device you don't recognise, sign out from it and change your password.</p>
                 </div>
             </section>
         </div>
