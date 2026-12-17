@@ -21,3 +21,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 });
+
+// Realtime Echo is bootstrapped from layouts/admin.blade.php (CDN) when Reverb is configured.
+// resources/js/echo.js is retained for an optional future Vite bundle of laravel-echo/pusher-js.

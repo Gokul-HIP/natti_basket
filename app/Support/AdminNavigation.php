@@ -363,11 +363,19 @@ class AdminNavigation
                     [
                         'label' => 'Notifications',
                         'icon' => 'notifications',
-                        'route' => null,
+                        'route' => 'admin.notifications.index',
                         'active_patterns' => ['admin.notifications.*'],
                         'permission' => 'notifications.view',
-                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
-                        'badge' => 'Soon',
+                        'roles' => [
+                            AdminRole::SuperAdmin->value,
+                            AdminRole::Admin->value,
+                            AdminRole::OrderManager->value,
+                            AdminRole::AccountsStaff->value,
+                            AdminRole::DeliveryManager->value,
+                            AdminRole::LocalStoreManager->value,
+                            AdminRole::SupportStaff->value,
+                        ],
+                        'badge' => null,
                     ],
                     [
                         'label' => 'Settings',

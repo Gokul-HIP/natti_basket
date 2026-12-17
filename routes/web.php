@@ -40,6 +40,8 @@ use App\Livewire\Admin\LocalStores\Orders as LocalStoreOrders;
 use App\Livewire\Admin\LocalStores\Partners as LocalStorePartners;
 use App\Livewire\Admin\LocalStores\Show as LocalStoreShow;
 use App\Livewire\Admin\LocalStores\Staff as LocalStoreStaff;
+use App\Livewire\Admin\Notifications\Index as NotificationsIndex;
+use App\Livewire\Admin\Notifications\Settings as NotificationsSettings;
 use App\Livewire\Admin\Orders\Create as OrdersCreate;
 use App\Livewire\Admin\Orders\Index as OrdersIndex;
 use App\Livewire\Admin\Orders\Show as OrdersShow;
@@ -187,6 +189,13 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
         Route::livewire('/audit-logs', AuditLogsIndex::class)
             ->middleware('permission:audit-logs.view')
             ->name('audit-logs.index');
+
+        Route::middleware('permission:notifications.view')->group(function (): void {
+            Route::livewire('/notifications', NotificationsIndex::class)->name('notifications.index');
+            Route::livewire('/notifications/settings', NotificationsSettings::class)
+                ->middleware('permission:notifications.settings.view')
+                ->name('notifications.settings');
+        });
 
         Route::prefix('service-areas')->name('service-areas.')->group(function (): void {
             Route::livewire('/', ServiceAreasIndex::class)

@@ -60,33 +60,7 @@
             Create Order
         </x-admin.button>
 
-        <!-- Notification Bell Placeholder -->
-        <x-admin.dropdown width="w-80" align="right">
-            <x-slot:trigger>
-                <button
-                    type="button"
-                    class="relative p-2 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
-                    aria-label="Notifications"
-                >
-                    <span class="material-symbols-outlined text-[22px]">notifications</span>
-                    <span class="absolute top-1 right-1 min-w-4 h-4 px-1 bg-surface-container-high text-primary rounded-full flex items-center justify-center font-data-mono text-[10px] font-bold border border-border-subtle">
-                        0
-                    </span>
-                </button>
-            </x-slot:trigger>
-
-            <div class="px-4 py-2.5 border-b border-border-subtle flex items-center justify-between">
-                <span class="font-title-sm text-body-md text-primary">Notifications</span>
-                <x-admin.badge variant="neutral">Phase 1 Placeholder</x-admin.badge>
-            </div>
-            <div class="px-4 py-5 text-center space-y-1.5">
-                <span class="material-symbols-outlined text-[26px] text-secondary">notifications_paused</span>
-                <p class="font-body-sm text-on-surface font-medium">No unread operational alerts</p>
-                <p class="font-body-sm text-outline">
-                    Live order, dispatch, and low-stock notifications will appear here once modules are connected.
-                </p>
-            </div>
-        </x-admin.dropdown>
+        <livewire:admin.notifications.bell />
 
         <!-- Admin Profile Dropdown -->
         <x-admin.dropdown width="w-64" align="right">

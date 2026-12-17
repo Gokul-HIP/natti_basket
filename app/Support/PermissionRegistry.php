@@ -741,6 +741,33 @@ class PermissionRegistry
                     ],
                 ],
             ],
+            [
+                'module' => 'Notifications',
+                'key' => 'notifications',
+                'permissions' => [
+                    [
+                        'name' => 'notifications.view',
+                        'label' => 'View Notifications',
+                        'description' => 'Open the Admin notification centre and topbar bell.',
+                    ],
+                    [
+                        'name' => 'notifications.manage',
+                        'label' => 'Manage Notifications',
+                        'description' => 'Mark notifications as read individually or in bulk.',
+                    ],
+                    [
+                        'name' => 'notifications.settings.view',
+                        'label' => 'View Notification Settings',
+                        'description' => 'Inspect per-type enablement, channels, and recipient roles.',
+                    ],
+                    [
+                        'name' => 'notifications.settings.update',
+                        'label' => 'Update Notification Settings',
+                        'description' => 'Change notification type enablement, channels, and recipient roles.',
+                        'critical' => true,
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -887,6 +914,10 @@ class PermissionRegistry
                 'reports.export',
                 'settings.view',
                 'settings.update',
+                'notifications.view',
+                'notifications.manage',
+                'notifications.settings.view',
+                'notifications.settings.update',
                 'coupons.view',
                 'coupons.manage',
                 'deals.view',
@@ -917,6 +948,8 @@ class PermissionRegistry
                 'service-areas.link-customer-address',
                 'coupons.view',
                 'orders.apply-coupon',
+                'notifications.view',
+                'notifications.manage',
             ],
             AdminRole::PackingStaff->value => [
                 'dashboard.view',
@@ -945,6 +978,8 @@ class PermissionRegistry
                 'delivery-partners.manage-assignment-settings',
                 'service-areas.view',
                 'service-areas.test-pincode',
+                'notifications.view',
+                'notifications.manage',
             ],
             AdminRole::LocalStoreManager->value => [
                 'dashboard.view',
@@ -964,6 +999,8 @@ class PermissionRegistry
                 'delivery-partners.view',
                 'service-areas.view',
                 'service-areas.test-pincode',
+                'notifications.view',
+                'notifications.manage',
             ],
             AdminRole::DeliveryPartner->value => [
                 'dashboard.view',
@@ -984,6 +1021,8 @@ class PermissionRegistry
                 'support.view',
                 'support.respond',
                 'support.resolve',
+                'notifications.view',
+                'notifications.manage',
             ],
             AdminRole::AccountsStaff->value => [
                 'dashboard.view',
@@ -997,6 +1036,8 @@ class PermissionRegistry
                 'reports.view',
                 'reports.export',
                 'coupons.view',
+                'notifications.view',
+                'notifications.manage',
             ],
         ];
     }

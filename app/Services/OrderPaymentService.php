@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\PaymentGatewayInterface;
+use App\Enums\AdminNotificationType;
 use App\Enums\CouponRedemptionStatus;
 use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentMethod;
@@ -11,6 +12,7 @@ use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Enums\RazorpayPaymentStatus;
 use App\Enums\StorePartnerAssignmentMode;
+use App\Events\AdminOperationalAlertOccurred;
 use App\Models\CouponRedemption;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
@@ -481,6 +483,38 @@ class OrderPaymentService
             $this->refundService->createSystemReservationFailureRefund($actor, $result['order'], $result['payment']);
         }
 
+        if ($result['order'] instanceof Order) {
+            if ($result['outcome'] === 'won') {
+                AdminOperationalAlertOccurred::dispatch(
+                    type: AdminNotificationType::PaymentCaptured,
+                    title: 'Payment captured',
+                    message: "Payment captured for order {$result['order']->order_code}.",
+                    actionUrl: route('admin.orders.show', $result['order']),
+                    relatedType: Order::class,
+                    relatedId: $result['order']->id,
+                    meta: ['razorpay_payment_id' => $razorpayPaymentId],
+                    dedupeKey: 'payment.captured:'.$result['order']->id.':'.$razorpayPaymentId,
+                );
+            }
+
+            if ($result['outcome'] === 'mismatch') {
+                AdminOperationalAlertOccurred::dispatch(
+                    type: AdminNotificationType::PaymentAmountMismatch,
+                    title: 'Payment amount mismatch',
+                    message: "Captured amount did not match payable for order {$result['order']->order_code}.",
+                    actionUrl: route('admin.orders.show', $result['order']),
+                    relatedType: Order::class,
+                    relatedId: $result['order']->id,
+                    meta: [
+                        'razorpay_payment_id' => $razorpayPaymentId,
+                        'captured_paise' => $capturedPaise,
+                        'expected_paise' => $result['order']->payable_amount_paise,
+                    ],
+                    dedupeKey: 'payment.amount_mismatch:'.$result['order']->id.':'.$razorpayPaymentId,
+                );
+            }
+        }
+
         $this->auditLogger->log(
             action: 'orders.razorpay_capture_processed',
             subject: $attempt->fresh() ?? $attempt,
@@ -499,7 +533,7 @@ class OrderPaymentService
      */
     public function recordFailedRazorpayAttempt(RazorpayPayment $attempt, string $razorpayPaymentId, array $snapshot): string
     {
-        return DB::transaction(function () use ($attempt, $razorpayPaymentId, $snapshot): string {
+        $outcome = DB::transaction(function () use ($attempt, $razorpayPaymentId, $snapshot): array {
             $lockedOrder = Order::query()->whereKey($attempt->order_id)->lockForUpdate()->firstOrFail();
             $lockedAttempt = RazorpayPayment::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
 
@@ -508,7 +542,7 @@ class OrderPaymentService
                 OrderPaymentStatus::PartiallyRefunded,
                 OrderPaymentStatus::Refunded,
             ], true)) {
-                return 'ignored';
+                return ['status' => 'ignored', 'order' => $lockedOrder];
             }
 
             $lockedAttempt->update([
@@ -532,8 +566,23 @@ class OrderPaymentService
                 ]);
             }
 
-            return 'failed';
+            return ['status' => 'failed', 'order' => $lockedOrder->fresh() ?? $lockedOrder];
         }, 5);
+
+        if ($outcome['status'] === 'failed' && $outcome['order'] instanceof Order) {
+            AdminOperationalAlertOccurred::dispatch(
+                type: AdminNotificationType::PaymentFailed,
+                title: 'Payment failed',
+                message: "Payment failed for order {$outcome['order']->order_code}.",
+                actionUrl: route('admin.orders.show', $outcome['order']),
+                relatedType: Order::class,
+                relatedId: $outcome['order']->id,
+                meta: ['razorpay_payment_id' => $razorpayPaymentId],
+                dedupeKey: 'payment.failed:'.$outcome['order']->id.':'.($razorpayPaymentId !== '' ? $razorpayPaymentId : $attempt->id),
+            );
+        }
+
+        return $outcome['status'];
     }
 
     private function runPostPaymentFulfillment(User $actor, Order $lockedOrder): bool
@@ -555,6 +604,7 @@ class OrderPaymentService
             $resolvedIndependentPartner = $this->eligibility->eligibleIndependentPartnersForAutoAssign($lockedOrder->serviceArea)->first();
         }
 
+        $autoAssignedStore = null;
         if ($lockedOrder->assigned_store_id === null && ($storeAutoEnabled || $independentPartnerAutoEnabled)) {
             $autoStore = $this->eligibility->eligibleStoresForAutoAssign($lockedOrder->serviceArea)->first();
             if ($autoStore !== null) {
@@ -576,6 +626,7 @@ class OrderPaymentService
                         : 'Auto-assigned store upon payment confirmation',
                     'actor_user_id' => $actor->id,
                 ]);
+                $autoAssignedStore = $autoStore;
             }
         }
 
@@ -628,6 +679,54 @@ class OrderPaymentService
                         : 'Auto-assigned store-linked partner upon payment confirmation',
                     'actor_user_id' => $actor->id,
                 ]);
+
+                $partnerUserId = (int) ($autoPartner->user_id ?? 0);
+                if ($partnerUserId > 0) {
+                    AdminOperationalAlertOccurred::dispatch(
+                        type: AdminNotificationType::DeliveryAssigned,
+                        title: 'Delivery assigned to you',
+                        message: "Order {$lockedOrder->order_code} was assigned for delivery.",
+                        actionUrl: route('admin.partner.deliveries.show', $lockedOrder),
+                        relatedType: Order::class,
+                        relatedId: $lockedOrder->id,
+                        meta: [
+                            'order_code' => $lockedOrder->order_code,
+                            'partner_id' => $autoPartner->id,
+                            'assignment_mode' => 'automatic',
+                            'assigned_at' => now()->toIso8601String(),
+                        ],
+                        dedupeKey: 'delivery.assigned:'.$lockedOrder->id.':'.$autoPartner->id,
+                        recipientUserIds: [$partnerUserId],
+                    );
+                }
+            }
+        }
+
+        if ($autoAssignedStore !== null) {
+            $recipientIds = app(AdminNotifier::class)
+                ->resolveStoreManagerUsers($autoAssignedStore)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+
+            if ($recipientIds !== []) {
+                AdminOperationalAlertOccurred::dispatch(
+                    type: AdminNotificationType::StoreOrderAssigned,
+                    title: 'Order assigned to your store',
+                    message: "Order {$lockedOrder->order_code} was assigned to {$autoAssignedStore->name}.",
+                    actionUrl: route('admin.orders.show', $lockedOrder),
+                    relatedType: Order::class,
+                    relatedId: $lockedOrder->id,
+                    meta: [
+                        'order_code' => $lockedOrder->order_code,
+                        'store_id' => $autoAssignedStore->id,
+                        'store_name' => $autoAssignedStore->name,
+                        'assignment_mode' => 'automatic',
+                        'assigned_at' => now()->toIso8601String(),
+                    ],
+                    dedupeKey: 'store.order_assigned:'.$lockedOrder->id.':'.$autoAssignedStore->id,
+                    recipientUserIds: $recipientIds,
+                );
             }
         }
 

@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Enums\AdminNotificationType;
 use App\Enums\ProductVerificationStatus;
+use App\Events\AdminOperationalAlertOccurred;
 use App\Models\Agronomist;
 use App\Models\Product;
 use App\Models\ProductVerification;
@@ -229,6 +231,21 @@ class ProductVerificationService
                 'is_resubmission' => $result['previous_status'] === ProductVerificationStatus::ReturnedByAdmin->value,
             ],
             reason: $cleanRemarks,
+        );
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::AgronomistDecisionSubmitted,
+            title: 'Agronomist decision submitted',
+            message: "{$agronomist->name} submitted {$decision} for {$updated->product->sku}.",
+            actionUrl: route('admin.product-verifications.index'),
+            relatedType: ProductVerification::class,
+            relatedId: $updated->id,
+            meta: [
+                'decision' => $decision,
+                'product_id' => $updated->product_id,
+                'agronomist_id' => $agronomist->id,
+            ],
+            dedupeKey: 'agronomist.decision_submitted:'.$updated->id.':'.$updated->status->value,
         );
 
         return $updated;

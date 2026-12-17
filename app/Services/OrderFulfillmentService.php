@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Enums\AdminNotificationType;
 use App\Enums\CouponRedemptionStatus;
 use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
+use App\Events\AdminOperationalAlertOccurred;
 use App\Models\CouponRedemption;
 use App\Models\LocalStore;
 use App\Models\Order;
@@ -133,6 +135,8 @@ class OrderFulfillmentService
                 newState: ['assigned_store_id' => $updated['order']->assigned_store_id, 'mode' => $mode],
                 reason: $reason,
             );
+
+            $this->notifyStoreAssignment($updated['order'], $targetStore, $mode);
         }
 
         return $updated['order'];
@@ -344,6 +348,48 @@ class OrderFulfillmentService
             reason: $cleanReason,
         );
 
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::OrderCancelled,
+            title: 'Order cancelled',
+            message: "Order {$result['order']->order_code} was cancelled: {$cleanReason}",
+            actionUrl: route('admin.orders.show', $result['order']),
+            relatedType: Order::class,
+            relatedId: $result['order']->id,
+            meta: ['reason' => $cleanReason],
+            dedupeKey: 'order.cancelled:'.$result['order']->id,
+        );
+
         return $result['order'];
+    }
+
+    private function notifyStoreAssignment(Order $order, LocalStore $store, string $mode): void
+    {
+        $recipientIds = app(AdminNotifier::class)
+            ->resolveStoreManagerUsers($store)
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        if ($recipientIds === []) {
+            return;
+        }
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::StoreOrderAssigned,
+            title: 'Order assigned to your store',
+            message: "Order {$order->order_code} was assigned to {$store->name}.",
+            actionUrl: route('admin.orders.show', $order),
+            relatedType: Order::class,
+            relatedId: $order->id,
+            meta: [
+                'order_code' => $order->order_code,
+                'store_id' => $store->id,
+                'store_name' => $store->name,
+                'assignment_mode' => $mode,
+                'assigned_at' => now()->toIso8601String(),
+            ],
+            dedupeKey: 'store.order_assigned:'.$order->id.':'.$store->id,
+            recipientUserIds: $recipientIds,
+        );
     }
 }
