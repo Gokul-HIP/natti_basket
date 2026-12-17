@@ -44,6 +44,6 @@
                 </p>
             </div>
         </div>
-        <script src="{{ asset('admin/js/ui-select.js') }}"></script>
+        <script src="{{ asset('admin/js/ui-select.js') }}?v={{ @filemtime(public_path('admin/js/ui-select.js')) ?: 1 }}"></script>
     </body>
 </html>

@@ -89,9 +89,9 @@
         <x-admin.toast />
 
         {{-- Echo must initialize before Livewire/Alpine boots the notification bell. --}}
-        <script src="{{ asset('admin/js/notifications-realtime.js') }}"></script>
-        <script src="{{ asset('admin/js/notification-bell.js') }}"></script>
-        <script src="{{ asset('admin/js/ui-select.js') }}"></script>
+        <script src="{{ asset('admin/js/notifications-realtime.js') }}?v={{ @filemtime(public_path('admin/js/notifications-realtime.js')) ?: 1 }}"></script>
+        <script src="{{ asset('admin/js/notification-bell.js') }}?v={{ @filemtime(public_path('admin/js/notification-bell.js')) ?: 1 }}"></script>
+        <script src="{{ asset('admin/js/ui-select.js') }}?v={{ @filemtime(public_path('admin/js/ui-select.js')) ?: 1 }}"></script>
         @if ($echoEnabled)
             <script src="https://cdn.jsdelivr.net/npm/pusher-js@8.4.0-rc2/dist/web/pusher.min.js"></script>
             <script src="https://cdn.jsdelivr.net/npm/laravel-echo@1.19.0/dist/echo.iife.js"></script>

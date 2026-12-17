@@ -347,6 +347,8 @@
             isMobile,
             activeIndex: -1,
             optionEls: [],
+            lastSignature: '',
+            lastQuery: '',
         };
 
         renderOptions(entries, '');
@@ -384,11 +386,22 @@
         }
     }
 
+    function entriesSignature(entries) {
+        return entries.map((e) => (
+            e.type === 'group'
+                ? `G:${e.label}`
+                : `O:${e.value}|${e.label}|${e.disabled ? 1 : 0}|${e.tone}|${e.selected ? 1 : 0}`
+        )).join('\n');
+    }
+
     function renderOptions(entries, query) {
         if (!activeState) return;
         const { list, emptyMsg, select } = activeState;
         const needle = (query || '').trim().toLowerCase();
         const currentValue = select.value;
+
+        activeState.lastSignature = entriesSignature(entries);
+        activeState.lastQuery = query || '';
 
         list.innerHTML = '';
         activeState.optionEls = [];
@@ -452,6 +465,12 @@
                 if (optEl.dataset.disabled === 'true') return;
                 const idx = activeState ? activeState.optionEls.indexOf(optEl) : -1;
                 if (idx >= 0) setActiveOption(idx);
+            });
+
+            optEl.addEventListener('mousedown', (e) => {
+                if (e.button === 0) {
+                    e.preventDefault();
+                }
             });
 
             optEl.addEventListener('click', (e) => {
@@ -661,7 +680,10 @@
             } else {
                 const { entries } = buildStructure(activeState.select);
                 const query = activeState.searchInput ? activeState.searchInput.value : '';
-                renderOptions(entries, query);
+                const nextSignature = entriesSignature(entries);
+                if (nextSignature !== activeState.lastSignature || query !== activeState.lastQuery) {
+                    renderOptions(entries, query);
+                }
                 if (!activeState.isMobile) {
                     positionDesktopPopover();
                 }
@@ -707,12 +729,35 @@
             }
         });
 
+        const isSelectNode = (node) => {
+            if (!(node instanceof Element)) return false;
+            if (node.tagName === 'SELECT' || node.tagName === 'OPTION' || node.tagName === 'OPTGROUP') return true;
+            return !!node.querySelector('select');
+        };
+
         const observer = new MutationObserver((mutations) => {
             for (const m of mutations) {
                 if (portal && portal.contains(m.target)) continue;
-                if (m.target && m.target.classList && m.target.classList.contains('nb-cselect')) continue;
-                queueSync();
-                break;
+                if (m.target instanceof Element && m.target.closest('.nb-cselect')) continue;
+
+                if (m.type === 'attributes') {
+                    if (m.target instanceof Element && (m.target.tagName === 'SELECT' || m.target.tagName === 'OPTION' || m.target.tagName === 'OPTGROUP')) {
+                        queueSync();
+                        break;
+                    }
+                    continue;
+                }
+
+                if (m.type === 'childList') {
+                    const targetIsSelect = m.target instanceof Element && (m.target.tagName === 'SELECT' || m.target.tagName === 'OPTGROUP');
+                    const touchesSelect = targetIsSelect
+                        || Array.from(m.addedNodes).some(isSelectNode)
+                        || Array.from(m.removedNodes).some(isSelectNode);
+                    if (touchesSelect) {
+                        queueSync();
+                        break;
+                    }
+                }
             }
         });
         observer.observe(document.body, {
