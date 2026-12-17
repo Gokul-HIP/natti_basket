@@ -44,5 +44,6 @@
                 </p>
             </div>
         </div>
+        <script src="{{ asset('admin/js/ui-select.js') }}"></script>
     </body>
 </html>

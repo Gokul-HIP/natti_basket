@@ -33,6 +33,7 @@ use App\Policies\StaffPolicy;
 use App\Policies\StoreInventoryPolicy;
 use App\Services\RazorpayPaymentGateway;
 use App\Services\SandboxPaymentGateway;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use RuntimeException;
@@ -69,6 +70,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Paginator::defaultView('vendor.pagination.default');
+        Paginator::defaultSimpleView('vendor.pagination.default-simple');
+
         if ($this->app->environment('production')) {
             $this->app->make(PaymentGatewayInterface::class);
         }

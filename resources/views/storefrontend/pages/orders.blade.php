@@ -23,49 +23,127 @@
 
             @if (($paymentRecoveryAttempts ?? collect())->isNotEmpty())
                 @php
-                    $recovery = $paymentRecoveryAttempts->first();
                     $recoveryLines = collect($paymentRecoverySummary['lines'] ?? []);
                     $recoveryBaskets = collect($paymentRecoverySummary['basket_lines'] ?? []);
-                    $recoveryNames = $recoveryLines->pluck('name')
-                        ->merge($recoveryBaskets->pluck('name'))
-                        ->filter()
-                        ->take(4)
-                        ->values();
+                    $allRecoveryItems = $recoveryLines->map(static fn (array $line): array => [
+                        'name' => (string) ($line['name'] ?? ''),
+                        'qty' => trim(($line['quantity'] ?? '').' × '.($line['package_label'] ?? '')),
+                    ])->merge($recoveryBaskets->map(static fn (array $line): array => [
+                        'name' => (string) ($line['name'] ?? ''),
+                        'qty' => trim(($line['quantity'] ?? '').' × basket'),
+                    ]))->filter(static fn (array $item): bool => $item['name'] !== '')->values();
+                    $firstRecoveryItem = $allRecoveryItems->first();
+                    $extraRecoveryCount = max(0, $allRecoveryItems->count() - 1);
                 @endphp
-                <section class="plain-card" data-testid="orders-payment-recovery" style="margin-bottom: 1.25rem;">
-                    <div class="page-head" style="margin-bottom: 0.75rem;">
-                        <div>
-                            <h2 class="display-title" style="font-size: 1.25rem;">Payment Not Completed</h2>
-                            <p class="lede">Your cart is still available. Retry payment without creating an order until the payment succeeds.</p>
-                        </div>
-                    </div>
-                    <article class="order-card order-card--active" aria-label="Payment attempt {{ $recovery->public_reference }}">
-                        <div class="order-card__head">
-                            <div>
-                                <p class="eyebrow">Checkout reference</p>
-                                <h3 data-testid="orders-payment-recovery-reference">{{ $recovery->public_reference }}</h3>
-                                <p class="lede">
-                                    Status:
-                                    <strong data-testid="orders-payment-recovery-status">{{ $recovery->status->value }}</strong>
-                                </p>
-                                @if ($recoveryNames->isNotEmpty())
-                                    <p class="lede">{{ $recoveryNames->implode(', ') }}{{ ($recoveryLines->count() + $recoveryBaskets->count()) > 4 ? '…' : '' }}</p>
-                                @endif
-                            </div>
-                            <div class="order-card__meta">
-                                <p class="lede">Payable now</p>
-                                <strong data-testid="orders-payment-recovery-amount">{{ \App\Livewire\Storefront\Orders::formatPaise((int) $paymentRecoveryPayablePaise) }}</strong>
-                                <a
-                                    class="btn btn-primary"
-                                    href="{{ route('storefront.checkout') }}"
-                                    data-testid="orders-payment-recovery-retry"
+                <div class="recovery-stack" data-testid="orders-payment-recovery">
+                    @foreach ($paymentRecoveryAttempts as $attempt)
+                        @php
+                            $rawStatus = strtolower((string) ($attempt->status->value ?? ''));
+                            $statusLabel = match ($rawStatus) {
+                                'abandoned' => 'Not completed',
+                                'failed' => 'Failed',
+                                'pending', 'initiated', 'created' => 'Pending',
+                                default => ucfirst(str_replace('_', ' ', $rawStatus)),
+                            };
+                            $statusTone = $rawStatus === 'failed' ? 'is-danger' : 'is-warn';
+                            $titleId = 'recovery-title-'.$attempt->id;
+                        @endphp
+                        <section
+                            class="recovery-card"
+                            aria-labelledby="{{ $titleId }}"
+                            wire:key="recovery-attempt-{{ $attempt->id }}"
+                            data-testid="orders-payment-recovery-card-{{ $attempt->public_reference }}"
+                        >
+                            <header class="recovery-card__head">
+                                <div class="recovery-card__head-left">
+                                    <span class="recovery-card__icon" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                    </span>
+                                    <div class="min-w-0">
+                                        <h2 id="{{ $titleId }}" class="recovery-card__title">Payment Not Completed</h2>
+                                        <p class="recovery-card__desc">Your cart is still available. Retry payment without creating an order until the payment succeeds.</p>
+                                    </div>
+                                </div>
+                                <span
+                                    class="recovery-status-pill {{ $statusTone }}"
+                                    title="{{ $rawStatus }}"
+                                    data-testid="orders-payment-recovery-status"
                                 >
-                                    Retry Payment
-                                </a>
+                                    {{ $statusLabel }}
+                                </span>
+                            </header>
+
+                            <div class="recovery-card__body">
+                                <div class="recovery-col">
+                                    <span class="recovery-col__label">Checkout reference</span>
+                                    <div
+                                        class="recovery-ref-row"
+                                        x-data="{
+                                            copied: false,
+                                            copyRef(text) {
+                                                if (navigator.clipboard && navigator.clipboard.writeText) {
+                                                    navigator.clipboard.writeText(text).catch(() => {});
+                                                }
+                                                this.copied = true;
+                                                window.setTimeout(() => { this.copied = false; }, 1500);
+                                            }
+                                        }"
+                                    >
+                                        <strong class="recovery-ref-code" data-testid="orders-payment-recovery-reference">{{ $attempt->public_reference }}</strong>
+                                        <button
+                                            type="button"
+                                            class="recovery-copy-btn"
+                                            @click="copyRef(@js($attempt->public_reference))"
+                                            aria-label="Copy checkout reference {{ $attempt->public_reference }}"
+                                            data-testid="orders-payment-recovery-copy"
+                                        >
+                                            <svg x-show="!copied" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                                            <span x-show="copied" x-cloak class="recovery-copied-tag">Copied</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="recovery-col">
+                                    <span class="recovery-col__label">Items</span>
+                                    @if ($firstRecoveryItem)
+                                        <p class="recovery-item-name">
+                                            {{ $firstRecoveryItem['name'] }}
+                                            @if ($extraRecoveryCount > 0)
+                                                <span class="recovery-item-more">+{{ $extraRecoveryCount }} more</span>
+                                            @endif
+                                        </p>
+                                        @if ($firstRecoveryItem['qty'] !== '' && $firstRecoveryItem['qty'] !== '×')
+                                            <p class="recovery-item-qty">{{ $firstRecoveryItem['qty'] }}</p>
+                                        @endif
+                                    @else
+                                        <p class="recovery-item-name">Cart items ready</p>
+                                    @endif
+                                </div>
+
+                                <div class="recovery-col recovery-col--pay-cta">
+                                    <div class="recovery-amount-wrap">
+                                        <span class="recovery-col__label">Payable now</span>
+                                        <strong class="recovery-amount" data-testid="orders-payment-recovery-amount">
+                                            {{ \App\Livewire\Storefront\Orders::formatPaise((int) $attempt->amount_paise) }}
+                                        </strong>
+                                    </div>
+                                </div>
+
+                                <div class="recovery-col recovery-col--action">
+                                    <a
+                                        class="btn btn-primary recovery-retry-btn"
+                                        href="{{ route('storefront.checkout') }}"
+                                        aria-label="Retry payment for {{ $attempt->public_reference }}"
+                                        data-testid="orders-payment-recovery-retry"
+                                    >
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                                        <span>Retry Payment</span>
+                                    </a>
+                                </div>
                             </div>
-                        </div>
-                    </article>
-                </section>
+                        </section>
+                    @endforeach
+                </div>
             @endif
 
             @if ($orders === null || ($orders->total() === 0 && $filter === 'all' && $search === '' && ($paymentRecoveryAttempts ?? collect())->isEmpty()))

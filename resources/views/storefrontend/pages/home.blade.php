@@ -218,7 +218,7 @@
                 @endforeach
               </ul>
               {{-- Keep Livewire wiring on a visually hidden native select for the same property. --}}
-              <select wire:model.live="sort" class="sr-only" tabindex="-1" aria-hidden="true" data-sort-native>
+              <select wire:model.live="sort" class="sr-only" tabindex="-1" aria-hidden="true" data-sort-native data-native>
                 <option value="featured">Featured</option>
                 <option value="name_asc">Name A–Z</option>
                 <option value="name_desc">Name Z–A</option>

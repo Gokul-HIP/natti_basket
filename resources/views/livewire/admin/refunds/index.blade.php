@@ -100,7 +100,9 @@
                     </tbody>
                 </table>
             </div>
-            <div class="border-t border-[var(--nb-border)] px-4 py-3">{{ $refunds->links() }}</div>
+            @if ($refunds->hasPages())
+            <div class="border-t border-[var(--nb-border)] px-[18px] py-[14px]">{{ $refunds->links() }}</div>
+        @endif
         @endif
     </x-admin.card>
 

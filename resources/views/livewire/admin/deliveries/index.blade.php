@@ -58,7 +58,9 @@
                     </tbody>
                 </table>
             </div>
-            <div class="border-t border-[var(--nb-border)] px-4 py-3">{{ $orders->links() }}</div>
+            @if ($orders->hasPages())
+            <div class="border-t border-[var(--nb-border)] px-[18px] py-[14px]">{{ $orders->links() }}</div>
+        @endif
         @endif
     </x-admin.card>
 </div>

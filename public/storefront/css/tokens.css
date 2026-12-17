@@ -33,6 +33,12 @@
   --accent-foreground: oklch(0.25 0.05 60);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.984 0.003 247.858);
+  --warn-bg: oklch(0.965 0.035 82);
+  --warn-border: oklch(0.88 0.08 80);
+  --warn-ink: oklch(0.46 0.13 62);
+  --danger-bg: oklch(0.96 0.025 22);
+  --danger-border: oklch(0.88 0.075 22);
+  --danger-ink: oklch(0.48 0.18 25);
   --border: oklch(0.929 0.013 255.508);
   --input: oklch(0.929 0.013 255.508);
   --ring: oklch(0.704 0.04 256.788);
