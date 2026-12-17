@@ -112,19 +112,20 @@
                                 </header>
 
                                 <div class="order-body">
-                                    @if ($isActive && $progressSteps->isNotEmpty())
-                                        <section class="status-progress" aria-label="Order progress">
-                                            <h3 class="status-progress__title">Order progress</h3>
-                                            <ol class="status-progress__list">
-                                                @foreach ($progressSteps as $step)
-                                                    <li>
-                                                        <b>{{ $step['label'] }}</b>
-                                                        @if ($step['at'])
-                                                            <span>{{ $step['at'] }}</span>
-                                                        @endif
-                                                    </li>
-                                                @endforeach
-                                            </ol>
+                                    @if ($isActive)
+                                        @php
+                                            $cardCurrentStep = collect(OrdersPage::popupProgressSteps($order))
+                                                ->first(static fn (array $s): bool => $s['state'] === 'current')
+                                                ?? collect(OrdersPage::popupProgressSteps($order))->last();
+                                        @endphp
+                                        <section class="status-progress" aria-label="Order progress" data-testid="order-card-tracker-{{ $order->order_code }}">
+                                            <div class="status-progress__head">
+                                                <h3 class="status-progress__title">Order progress</h3>
+                                                @if (! empty($cardCurrentStep['at']))
+                                                    <span class="status-progress__time">{{ $cardCurrentStep['at'] }}</span>
+                                                @endif
+                                            </div>
+                                            <x-storefront.order-tracker :order="$order" />
                                         </section>
                                     @endif
 
@@ -278,27 +279,9 @@
                     </header>
 
                     <div class="order-dialog__body" data-testid="order-detail-scroll">
-                        <section class="order-stepper{{ $detailCancelled ? ' is-cancelled' : '' }}" aria-label="Order progress">
-                            <ol class="order-stepper__list">
-                                @foreach ($detailSteps as $step)
-                                    <li class="order-stepper__step is-{{ $step['state'] }}">
-                                        <span class="order-stepper__dot" aria-hidden="true">
-                                            @if ($step['state'] === 'done')
-                                                <x-storefront.icon name="check" class="icon-3" />
-                                            @elseif ($step['state'] === 'cancelled')
-                                                <x-storefront.icon name="x" class="icon-3" />
-                                            @endif
-                                        </span>
-                                        <div class="order-stepper__copy">
-                                            <b>{{ $step['label'] }}</b>
-                                            @if ($step['at'])
-                                                <span>{{ $step['at'] }}</span>
-                                            @endif
-                                        </div>
-                                    </li>
-                                @endforeach
-                            </ol>
-                        </section>
+                        <div class="order-dialog__stepper">
+                            <x-storefront.order-stepper :order="$detail" />
+                        </div>
 
                         <section aria-label="Ordered items" data-testid="order-detail-items">
                             <h3 class="order-dialog__section-title">Items ({{ $detail->items->count() }})</h3>
