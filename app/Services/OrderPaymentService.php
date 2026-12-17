@@ -585,6 +585,15 @@ class OrderPaymentService
         return $outcome['status'];
     }
 
+    /**
+     * Run coupon redeem, auto-assign, inventory reservation, and cart clear after a paid order.
+     * Returns true when an automatic reservation-failure refund should be requested.
+     */
+    public function runPostPaymentFulfillmentForOrder(User $actor, Order $lockedOrder): bool
+    {
+        return $this->runPostPaymentFulfillment($actor, $lockedOrder);
+    }
+
     private function runPostPaymentFulfillment(User $actor, Order $lockedOrder): bool
     {
         $pendingClaim = CouponRedemption::query()

@@ -21,7 +21,54 @@
                 </span>
             </div>
 
-            @if ($orders === null || ($orders->total() === 0 && $filter === 'all' && $search === ''))
+            @if (($paymentRecoveryAttempts ?? collect())->isNotEmpty())
+                @php
+                    $recovery = $paymentRecoveryAttempts->first();
+                    $recoveryLines = collect($paymentRecoverySummary['lines'] ?? []);
+                    $recoveryBaskets = collect($paymentRecoverySummary['basket_lines'] ?? []);
+                    $recoveryNames = $recoveryLines->pluck('name')
+                        ->merge($recoveryBaskets->pluck('name'))
+                        ->filter()
+                        ->take(4)
+                        ->values();
+                @endphp
+                <section class="plain-card" data-testid="orders-payment-recovery" style="margin-bottom: 1.25rem;">
+                    <div class="page-head" style="margin-bottom: 0.75rem;">
+                        <div>
+                            <h2 class="display-title" style="font-size: 1.25rem;">Payment Not Completed</h2>
+                            <p class="lede">Your cart is still available. Retry payment without creating an order until the payment succeeds.</p>
+                        </div>
+                    </div>
+                    <article class="order-card order-card--active" aria-label="Payment attempt {{ $recovery->public_reference }}">
+                        <div class="order-card__head">
+                            <div>
+                                <p class="eyebrow">Checkout reference</p>
+                                <h3 data-testid="orders-payment-recovery-reference">{{ $recovery->public_reference }}</h3>
+                                <p class="lede">
+                                    Status:
+                                    <strong data-testid="orders-payment-recovery-status">{{ $recovery->status->value }}</strong>
+                                </p>
+                                @if ($recoveryNames->isNotEmpty())
+                                    <p class="lede">{{ $recoveryNames->implode(', ') }}{{ ($recoveryLines->count() + $recoveryBaskets->count()) > 4 ? '…' : '' }}</p>
+                                @endif
+                            </div>
+                            <div class="order-card__meta">
+                                <p class="lede">Payable now</p>
+                                <strong data-testid="orders-payment-recovery-amount">{{ \App\Livewire\Storefront\Orders::formatPaise((int) $paymentRecoveryPayablePaise) }}</strong>
+                                <a
+                                    class="btn btn-primary"
+                                    href="{{ route('storefront.checkout') }}"
+                                    data-testid="orders-payment-recovery-retry"
+                                >
+                                    Retry Payment
+                                </a>
+                            </div>
+                        </div>
+                    </article>
+                </section>
+            @endif
+
+            @if ($orders === null || ($orders->total() === 0 && $filter === 'all' && $search === '' && ($paymentRecoveryAttempts ?? collect())->isEmpty()))
                 <section class="empty empty--orders" data-testid="orders-empty">
                     <span class="empty-icon empty-icon--lg"><x-storefront.icon name="shopping-basket" class="icon-5" /></span>
                     <h2>No previous orders?</h2>
@@ -30,7 +77,7 @@
                         <x-storefront.icon name="shopping-basket" class="icon-4" /> Browse Fresh Produce
                     </a>
                 </section>
-            @else
+            @elseif ($orders !== null)
                 <div class="orders-tools">
                     <div role="group" aria-label="Order filter" class="filter-pills">
                         @foreach ($filters as $item)

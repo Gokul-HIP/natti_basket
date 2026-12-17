@@ -278,11 +278,12 @@ class WeeklyBasketService
                 $this->assertStockForBasketQuantity($basket, $components, $nextQty, $user, excludeExistingBasketLine: true);
                 $existing->quantity = $nextQty;
                 $existing->save();
+                app(CheckoutPaymentAttemptService::class)->supersedeOpenAttemptsForUser($user);
 
                 return $existing->fresh() ?? $existing;
             }
 
-            return CartWeeklyBasketLine::query()->create([
+            $created = CartWeeklyBasketLine::query()->create([
                 'cart_id' => $cart->id,
                 'weekly_basket_id' => $basket->id,
                 'quantity' => $quantity,
@@ -291,6 +292,9 @@ class WeeklyBasketService
                 'mrp_paise_snapshot' => (int) $basket->mrp_paise,
                 'components_snapshot' => $components,
             ]);
+            app(CheckoutPaymentAttemptService::class)->supersedeOpenAttemptsForUser($user);
+
+            return $created;
         });
     }
 
@@ -335,6 +339,7 @@ class WeeklyBasketService
 
             $line->quantity = $quantity;
             $line->save();
+            app(CheckoutPaymentAttemptService::class)->supersedeOpenAttemptsForUser($user);
 
             return $line->fresh() ?? $line;
         });
@@ -342,7 +347,7 @@ class WeeklyBasketService
 
     public function removeCartBasket(User $user, int $lineId): bool
     {
-        return DB::transaction(function () use ($user, $lineId): bool {
+        $removed = DB::transaction(function () use ($user, $lineId): bool {
             $cart = $this->carts->getOrCreateCart($user);
             $line = CartWeeklyBasketLine::query()
                 ->where('cart_id', $cart->id)
@@ -364,6 +369,12 @@ class WeeklyBasketService
 
             return true;
         });
+
+        if ($removed) {
+            app(CheckoutPaymentAttemptService::class)->supersedeOpenAttemptsForUser($user);
+        }
+
+        return $removed;
     }
 
     /**

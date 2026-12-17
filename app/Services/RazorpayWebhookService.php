@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CheckoutPaymentAttempt;
 use App\Models\Order;
 use App\Models\OrderPaymentEvent;
 use App\Models\RazorpayPayment;
@@ -14,6 +15,7 @@ class RazorpayWebhookService
     public function __construct(
         private readonly RazorpayPaymentGateway $gateway,
         private readonly OrderPaymentService $payments,
+        private readonly CheckoutPaymentAttemptService $checkoutAttempts,
     ) {}
 
     /**
@@ -53,6 +55,18 @@ class RazorpayWebhookService
                 }
 
                 $razorpayOrderId = (string) ($entity['order_id'] ?? '');
+
+                $checkoutAttempt = $razorpayOrderId === ''
+                    ? null
+                    : CheckoutPaymentAttempt::query()
+                        ->where('razorpay_order_id', $razorpayOrderId)
+                        ->lockForUpdate()
+                        ->first();
+
+                if ($checkoutAttempt !== null) {
+                    return $this->handleCheckoutAttemptWebhook($checkoutAttempt, $eventName, $entity, $eventId, $existing);
+                }
+
                 $attempt = $razorpayOrderId === ''
                     ? null
                     : RazorpayPayment::query()->where('razorpay_order_id', $razorpayOrderId)->lockForUpdate()->first();
@@ -91,6 +105,78 @@ class RazorpayWebhookService
         } catch (UniqueConstraintViolationException) {
             return ['status' => 'duplicate', 'http_status' => 200];
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $entity
+     * @return array{status: string, http_status: int}
+     */
+    private function handleCheckoutAttemptWebhook(
+        CheckoutPaymentAttempt $checkoutAttempt,
+        string $eventName,
+        array $entity,
+        string $eventId,
+        ?OrderPaymentEvent $existing,
+    ): array {
+        $paymentId = (string) ($entity['id'] ?? '');
+        $amount = (int) ($entity['amount'] ?? 0);
+        $currency = strtoupper((string) ($entity['currency'] ?? ''));
+        $status = (string) ($entity['status'] ?? '');
+        $snapshot = $this->sanitize($entity);
+
+        $captured = $eventName === 'payment.captured'
+            || $eventName === 'order.paid'
+            || $status === 'captured';
+        $failed = $eventName === 'payment.failed' || $status === 'failed';
+
+        $actor = $this->actorForCheckoutAttempt($checkoutAttempt);
+        if ($actor === null) {
+            return ['status' => 'missing_actor', 'http_status' => 422];
+        }
+
+        if ($captured && $paymentId !== '') {
+            // Capture creates order_payments; store a processed marker after success via order path.
+            $result = $this->checkoutAttempts->acceptVerifiedCapture(
+                $actor,
+                $checkoutAttempt,
+                $paymentId,
+                $amount,
+                $currency,
+                $snapshot,
+                'webhook',
+            );
+
+            $order = $result['order'] ?? null;
+            if ($order !== null && $existing === null) {
+                $payment = $order->payments()->latest('id')->first();
+                if ($payment !== null) {
+                    OrderPaymentEvent::query()->create([
+                        'order_payment_id' => $payment->id,
+                        'event_type' => substr($eventName !== '' ? $eventName : 'webhook', 0, 40),
+                        'from_status' => 'received',
+                        'to_status' => (string) ($result['outcome'] ?? 'won'),
+                        'gateway_event_id' => $eventId,
+                        'processing_status' => 'processed',
+                        'processed_at' => now(),
+                        'raw_payload' => [
+                            'event' => $eventName,
+                            'payment' => $snapshot,
+                        ],
+                        'notes' => 'Pre-order Razorpay webhook processed.',
+                    ]);
+                }
+            }
+
+            return ['status' => (string) ($result['outcome'] ?? 'ignored'), 'http_status' => 200];
+        }
+
+        if ($failed) {
+            $outcome = $this->checkoutAttempts->recordFailedAttempt($checkoutAttempt, $paymentId, $snapshot);
+
+            return ['status' => $outcome, 'http_status' => 200];
+        }
+
+        return ['status' => 'ignored', 'http_status' => 200];
     }
 
     /**
@@ -139,6 +225,13 @@ class RazorpayWebhookService
         $order->loadMissing('customerProfile.user', 'createdByUser');
 
         return $order->customerProfile?->user ?? $order->createdByUser;
+    }
+
+    private function actorForCheckoutAttempt(CheckoutPaymentAttempt $attempt): ?User
+    {
+        $attempt->loadMissing('customerProfile.user');
+
+        return $attempt->customerProfile?->user;
     }
 
     /**

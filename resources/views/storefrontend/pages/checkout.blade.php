@@ -23,7 +23,17 @@
                 };
             @endphp
 
-            @if (! $hasLines)
+            @error('payment')
+                <p class="submit-error" role="alert" data-testid="checkout-top-payment-error">{{ $message }}</p>
+            @enderror
+            @error('cart')
+                <p class="submit-error" role="alert" data-testid="checkout-top-cart-error">{{ $message }}</p>
+            @enderror
+            @if ($paymentMessage !== '' && ! $hasLines)
+                <p class="submit-error" role="status" data-testid="checkout-payment-message">{{ $paymentMessage }}</p>
+            @endif
+
+            @if (! $hasLines && ! $awaitingGateway)
                 <section class="empty" data-testid="checkout-empty">
                     <h2>Your basket is empty</h2>
                     <p>Add farm-fresh vegetables to your basket before proceeding to checkout.</p>
@@ -183,8 +193,10 @@
                                                     $offerApplied = $appliedCouponCode !== ''
                                                         && strtoupper($appliedCouponCode) === strtoupper($offer['code']);
                                                 @endphp
+                                                {{-- Applied offer is shown once in the coupon-applied block below. --}}
+                                                @continue($offerApplied)
                                                 <div
-                                                    class="coupon-offer{{ $offerApplied ? ' is-applied' : '' }}"
+                                                    class="coupon-offer"
                                                     wire:key="checkout-offer-{{ $offer['code'] }}"
                                                     data-testid="checkout-coupon-offer-{{ $offer['code'] }}"
                                                 >
@@ -199,34 +211,21 @@
                                                         @endif
                                                     </div>
                                                     <div class="coupon-offer__actions">
-                                                        @if ($offerApplied)
-                                                            <span class="coupon-applied-pill">Applied ✓</span>
-                                                            <button
-                                                                type="button"
-                                                                class="coupon-remove-link"
-                                                                wire:click="removeCoupon"
-                                                                data-testid="checkout-coupon-offer-remove-{{ $offer['code'] }}"
-                                                                @disabled($awaitingGateway)
-                                                            >
-                                                                Remove
-                                                            </button>
-                                                        @else
-                                                            <button
-                                                                type="button"
-                                                                class="btn btn-outline coupon-action-btn"
-                                                                wire:click="useAutomaticOffer('{{ $offer['code'] }}')"
-                                                                wire:loading.attr="disabled"
-                                                                wire:target="useAutomaticOffer"
-                                                                data-testid="checkout-coupon-offer-use-{{ $offer['code'] }}"
-                                                                @disabled($awaitingGateway)
-                                                            >
-                                                                <span class="btn-label" wire:loading.remove wire:target="useAutomaticOffer">Apply</span>
-                                                                <span class="btn-loading" wire:loading.inline-flex wire:target="useAutomaticOffer">
-                                                                    <span class="btn-spinner" aria-hidden="true"></span>
-                                                                    Applying…
-                                                                </span>
-                                                            </button>
-                                                        @endif
+                                                        <button
+                                                            type="button"
+                                                            class="btn btn-outline coupon-action-btn"
+                                                            wire:click="useAutomaticOffer('{{ $offer['code'] }}')"
+                                                            wire:loading.attr="disabled"
+                                                            wire:target="useAutomaticOffer"
+                                                            data-testid="checkout-coupon-offer-use-{{ $offer['code'] }}"
+                                                            @disabled($awaitingGateway)
+                                                        >
+                                                            <span class="btn-label" wire:loading.remove wire:target="useAutomaticOffer">Use</span>
+                                                            <span class="btn-loading" wire:loading.inline-flex wire:target="useAutomaticOffer">
+                                                                <span class="btn-spinner" aria-hidden="true"></span>
+                                                                Applying…
+                                                            </span>
+                                                        </button>
                                                     </div>
                                                 </div>
                                             @endforeach
@@ -287,6 +286,7 @@
                                     @endif
 
                                     @error('couponCodeInput') <p class="field-error" role="alert" data-testid="checkout-coupon-error">{{ $message }}</p> @enderror
+                                    @error('coupon') <p class="field-error" role="alert" data-testid="checkout-coupon-error">{{ $message }}</p> @enderror
                                     @if ($couponMessage !== '')
                                         <p class="review-hint" role="status" data-testid="checkout-coupon-message">{{ $couponMessage }}</p>
                                     @elseif (! empty($couponApplicationMessage))
@@ -323,6 +323,9 @@
                             @error('paymentMethod') <p class="field-error" role="alert">{{ $message }}</p> @enderror
                             @error('payment') <p class="submit-error" role="alert">{{ $message }}</p> @enderror
                             @error('cart') <p class="submit-error" role="alert">{{ $message }}</p> @enderror
+                            @error('customerAddressId') <p class="submit-error" role="alert">{{ $message }}</p> @enderror
+                            @error('deliverySlot') <p class="submit-error" role="alert">{{ $message }}</p> @enderror
+                            @error('scheduledDeliveryDate') <p class="submit-error" role="alert">{{ $message }}</p> @enderror
                             @if ($paymentMessage !== '')
                                 <p class="submit-error" role="status" data-testid="checkout-payment-message">{{ $paymentMessage }}</p>
                             @endif
@@ -412,7 +415,7 @@
 
                         @if ($awaitingGateway)
                             <p class="review-hint" data-testid="checkout-razorpay-ready">
-                                Razorpay Checkout should open for {{ $placedOrderCode }}. If it does not, use the button below. Payment is confirmed only after server-side signature verification.
+                                Razorpay Checkout should open for {{ $checkoutAttemptReference !== '' ? $checkoutAttemptReference : 'your payment' }}. If it does not, use the button below. No order is created until payment is verified on the server.
                             </p>
                         @endif
                         <button
@@ -477,8 +480,26 @@
 
         const existing = document.querySelector('script[data-razorpay-checkout]');
         if (existing) {
-            existing.addEventListener('load', () => resolve(window.Razorpay), { once: true });
-            existing.addEventListener('error', reject, { once: true });
+            if (existing.dataset.loaded === '1' && window.Razorpay) {
+                resolve(window.Razorpay);
+                return;
+            }
+            if (existing.dataset.failed === '1') {
+                reject(new Error('Unable to load Razorpay Checkout.'));
+                return;
+            }
+
+            const timer = window.setTimeout(() => reject(new Error('Timed out loading Razorpay Checkout.')), 12000);
+            existing.addEventListener('load', () => {
+                window.clearTimeout(timer);
+                existing.dataset.loaded = '1';
+                resolve(window.Razorpay);
+            }, { once: true });
+            existing.addEventListener('error', () => {
+                window.clearTimeout(timer);
+                existing.dataset.failed = '1';
+                reject(new Error('Unable to load Razorpay Checkout.'));
+            }, { once: true });
             return;
         }
 
@@ -486,13 +507,26 @@
         script.src = 'https://checkout.razorpay.com/v1/checkout.js';
         script.async = true;
         script.dataset.razorpayCheckout = '1';
-        script.onload = () => resolve(window.Razorpay);
-        script.onerror = () => reject(new Error('Unable to load Razorpay Checkout.'));
+        const timer = window.setTimeout(() => {
+            script.dataset.failed = '1';
+            reject(new Error('Timed out loading Razorpay Checkout.'));
+        }, 12000);
+        script.onload = () => {
+            window.clearTimeout(timer);
+            script.dataset.loaded = '1';
+            resolve(window.Razorpay);
+        };
+        script.onerror = () => {
+            window.clearTimeout(timer);
+            script.dataset.failed = '1';
+            reject(new Error('Unable to load Razorpay Checkout.'));
+        };
         document.body.appendChild(script);
     });
 
     const openCheckout = async (payload) => {
         if (! payload || ! payload.keyId || ! payload.orderId) {
+            $wire.set('paymentMessage', 'Unable to start Razorpay Checkout. Missing payment details.');
             return;
         }
 
@@ -510,7 +544,7 @@
                 amount: payload.amount,
                 currency: payload.currency || 'INR',
                 name: @js(brand()->name()),
-                description: 'Order ' + (payload.orderCode || ''),
+                description: 'Payment ' + (payload.orderCode || ''),
                 image: '{{ asset('assets/logo-wbg.png') }}',
                 order_id: payload.orderId,
                 prefill: {

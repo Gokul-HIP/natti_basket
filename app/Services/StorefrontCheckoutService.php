@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Enums\AdminNotificationType;
 use App\Enums\CartGiftClaimStatus;
 use App\Enums\DeliverySlot;
 use App\Enums\OrderDeliveryStatus;
@@ -10,7 +9,6 @@ use App\Enums\OrderItemLineType;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
-use App\Events\AdminOperationalAlertOccurred;
 use App\Models\Cart;
 use App\Models\CartGiftClaim;
 use App\Models\CartItem;
@@ -331,19 +329,8 @@ class StorefrontCheckoutService
                         ],
                     );
 
-                    AdminOperationalAlertOccurred::dispatch(
-                        type: AdminNotificationType::OrderPlaced,
-                        title: 'New storefront order',
-                        message: "Order {$order->order_code} was placed and awaits payment.",
-                        actionUrl: route('admin.orders.show', $order),
-                        relatedType: Order::class,
-                        relatedId: $order->id,
-                        meta: [
-                            'order_code' => $order->order_code,
-                            'payable_amount_paise' => $order->payable_amount_paise,
-                        ],
-                        dedupeKey: 'order.placed:'.$order->id,
-                    );
+                    // Admin OrderPlaced is dispatched only after verified payment capture
+                    // (see CheckoutPaymentAttemptService / OrderPaymentService).
 
                     return $order->load(['items', 'customerAddress']);
                 });

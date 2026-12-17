@@ -93,14 +93,35 @@ class RazorpayPaymentGateway implements PaymentGatewayInterface
      */
     public function createRemoteOrder(Order $order, int $amountPaise, string $receipt): array
     {
-        $response = $this->http()->post($this->endpoint('/orders'), [
-            'amount' => $amountPaise,
-            'currency' => 'INR',
-            'receipt' => substr($receipt, 0, 40),
-            'notes' => [
-                'order_code' => $order->order_code,
-            ],
-        ]);
+        return $this->createRemoteOrderByAmount(
+            $amountPaise,
+            $receipt,
+            ['order_code' => $order->order_code],
+        );
+    }
+
+    /**
+     * Create a Razorpay order before a NaatiBasket commerce order exists.
+     *
+     * @param  array<string, scalar|null>  $notes
+     * @return array{id: string, amount: int, currency: string}
+     */
+    public function createRemoteOrderByAmount(int $amountPaise, string $receipt, array $notes = []): array
+    {
+        try {
+            $response = $this->http()->post($this->endpoint('/orders'), [
+                'amount' => $amountPaise,
+                'currency' => 'INR',
+                'receipt' => substr($receipt, 0, 40),
+                'notes' => $notes,
+            ]);
+        } catch (ConnectionException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'payment' => 'Unable to start the payment. Please try again.',
+            ]);
+        }
 
         if (! $response->successful()) {
             throw ValidationException::withMessages([

@@ -5,6 +5,8 @@ namespace App\Livewire\Storefront;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Services\CartService;
+use App\Services\CheckoutPaymentAttemptService;
 use App\Services\CustomerPortalService;
 use App\Services\StorefrontCatalogueService;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -102,16 +104,29 @@ class Orders extends Component
         }
     }
 
-    public function render(CustomerPortalService $portal, StorefrontCatalogueService $catalogue): View
-    {
+    public function render(
+        CustomerPortalService $portal,
+        StorefrontCatalogueService $catalogue,
+        CheckoutPaymentAttemptService $checkoutAttempts,
+        CartService $carts,
+    ): View {
         $user = Auth::user();
         $orders = null;
         $counts = ['all' => 0, 'active' => 0, 'delivered' => 0, 'cancelled' => 0];
         $detail = null;
+        $paymentRecoveryAttempts = collect();
+        $paymentRecoverySummary = null;
+        $paymentRecoveryPayablePaise = 0;
 
         if ($user?->customerProfile !== null) {
             $counts = $portal->countOwnOrdersByFilter($user);
             $orders = $portal->listOwnOrders($user, $this->filter, $this->search, 10);
+            $paymentRecoveryAttempts = $checkoutAttempts->recoverableAttemptsFor($user);
+            if ($paymentRecoveryAttempts->isNotEmpty()) {
+                $paymentRecoverySummary = $carts->summarizeForUser($user);
+                $latest = $paymentRecoveryAttempts->first();
+                $paymentRecoveryPayablePaise = (int) ($latest->amount_paise ?? 0);
+            }
 
             if ($this->viewingOrderCode !== null) {
                 try {
@@ -128,6 +143,9 @@ class Orders extends Component
             'counts' => $counts,
             'detail' => $detail,
             'catalogue' => $catalogue,
+            'paymentRecoveryAttempts' => $paymentRecoveryAttempts,
+            'paymentRecoverySummary' => $paymentRecoverySummary,
+            'paymentRecoveryPayablePaise' => $paymentRecoveryPayablePaise,
             'filters' => [
                 ['id' => 'all', 'label' => 'All Orders'],
                 ['id' => 'active', 'label' => 'Active & Out for Delivery'],
