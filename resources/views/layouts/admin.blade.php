@@ -89,30 +89,33 @@
         <x-admin.toast />
 
         {{-- Echo must initialize before Livewire/Alpine boots the notification bell. --}}
-        <script src="{{ asset('admin/js/notifications-realtime.js') }}?v={{ @filemtime(public_path('admin/js/notifications-realtime.js')) ?: 1 }}"></script>
-        <script src="{{ asset('admin/js/notification-bell.js') }}?v={{ @filemtime(public_path('admin/js/notification-bell.js')) ?: 1 }}"></script>
-        <script src="{{ asset('admin/js/ui-select.js') }}?v={{ @filemtime(public_path('admin/js/ui-select.js')) ?: 1 }}"></script>
+        <script data-navigate-once src="{{ asset('admin/js/notifications-realtime.js') }}?v={{ @filemtime(public_path('admin/js/notifications-realtime.js')) ?: 1 }}"></script>
+        <script data-navigate-once src="{{ asset('admin/js/notification-bell.js') }}?v={{ @filemtime(public_path('admin/js/notification-bell.js')) ?: 1 }}"></script>
+        <script data-navigate-once src="{{ asset('admin/js/ui-select.js') }}?v={{ @filemtime(public_path('admin/js/ui-select.js')) ?: 1 }}"></script>
         @if ($echoEnabled)
-            <script src="https://cdn.jsdelivr.net/npm/pusher-js@8.4.0-rc2/dist/web/pusher.min.js"></script>
-            <script src="https://cdn.jsdelivr.net/npm/laravel-echo@1.19.0/dist/echo.iife.js"></script>
-            <script>
-                window.Pusher = Pusher;
-                window.Echo = new Echo({
-                    broadcaster: 'reverb',
-                    key: @js($reverbKey),
-                    wsHost: @js($reverbHost),
-                    wsPort: @js($reverbPort),
-                    wssPort: @js($reverbPort),
-                    forceTLS: @js($reverbForceTls),
-                    enabledTransports: ['ws', 'wss'],
-                    authEndpoint: @js(url('/broadcasting/auth')),
-                    auth: {
-                        headers: {
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+            <script data-navigate-once src="https://cdn.jsdelivr.net/npm/pusher-js@8.4.0-rc2/dist/web/pusher.min.js"></script>
+            <script data-navigate-once src="https://cdn.jsdelivr.net/npm/laravel-echo@1.19.0/dist/echo.iife.js"></script>
+            <script data-navigate-once>
+                if (!window.__naatiEchoBootstrapped && typeof Echo === 'function') {
+                    window.__naatiEchoBootstrapped = true;
+                    window.Pusher = Pusher;
+                    window.Echo = new Echo({
+                        broadcaster: 'reverb',
+                        key: @js($reverbKey),
+                        wsHost: @js($reverbHost),
+                        wsPort: @js($reverbPort),
+                        wssPort: @js($reverbPort),
+                        forceTLS: @js($reverbForceTls),
+                        enabledTransports: ['ws', 'wss'],
+                        authEndpoint: @js(url('/broadcasting/auth')),
+                        auth: {
+                            headers: {
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                            },
                         },
-                    },
-                });
-                window.dispatchEvent(new Event('naati-echo-ready'));
+                    });
+                    window.dispatchEvent(new Event('naati-echo-ready'));
+                }
             </script>
         @endif
         @livewireScripts

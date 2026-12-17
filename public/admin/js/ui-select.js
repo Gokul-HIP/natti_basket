@@ -12,6 +12,7 @@
     let uidCounter = 0;
     let activeState = null; // { id, select, wrapper, trigger, isMobile }
     let portal = null;
+    let observer = null;
     let typeAheadBuffer = '';
     let typeAheadTimer = null;
     let syncQueued = false;
@@ -697,37 +698,12 @@
         requestAnimationFrame(syncAll);
     }
 
-    function init() {
-        syncAll();
-
-        document.addEventListener('click', (e) => {
-            if (!activeState) return;
-            if (portal && portal.contains(e.target)) return;
-            if (activeState.wrapper && activeState.wrapper.contains(e.target)) return;
-            closeActive(false);
-        });
-
-        document.addEventListener('keydown', (e) => {
-            if (activeState && (!activeState.searchInput || document.activeElement !== activeState.searchInput)) {
-                handleKeyDown(e);
-            }
-        });
-
-        window.addEventListener('scroll', () => {
-            if (activeState && !activeState.isMobile) positionDesktopPopover();
-        }, true);
-
-        window.addEventListener('resize', () => {
-            if (!activeState) return;
-            const nowMobile = window.innerWidth <= MOBILE_BREAKPOINT;
-            if (nowMobile !== activeState.isMobile) {
-                const { select, wrapper, trigger, id } = activeState;
-                closeActive(false);
-                openFor(select, wrapper, trigger, id);
-            } else if (!nowMobile) {
-                positionDesktopPopover();
-            }
-        });
+    function attachObserver() {
+        if (observer) {
+            observer.disconnect();
+            observer = null;
+        }
+        if (!document.body) return;
 
         const isSelectNode = (node) => {
             if (!(node instanceof Element)) return false;
@@ -735,7 +711,7 @@
             return !!node.querySelector('select');
         };
 
-        const observer = new MutationObserver((mutations) => {
+        observer = new MutationObserver((mutations) => {
             for (const m of mutations) {
                 if (portal && portal.contains(m.target)) continue;
                 if (m.target instanceof Element && m.target.closest('.nb-cselect')) continue;
@@ -766,8 +742,53 @@
             attributes: true,
             attributeFilter: ['disabled', 'selected', 'value', 'data-tone', 'label'],
         });
+    }
 
-        document.addEventListener('livewire:navigated', queueSync);
+    function init() {
+        syncAll();
+        attachObserver();
+
+        document.addEventListener('click', (e) => {
+            if (!activeState) return;
+            if (portal && portal.contains(e.target)) return;
+            if (activeState.wrapper && activeState.wrapper.contains(e.target)) return;
+            closeActive(false);
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (activeState && (!activeState.searchInput || document.activeElement !== activeState.searchInput)) {
+                handleKeyDown(e);
+            }
+        });
+
+        window.addEventListener('scroll', () => {
+            if (activeState && !activeState.isMobile) positionDesktopPopover();
+        }, true);
+
+        window.addEventListener('resize', () => {
+            if (!activeState) return;
+            const nowMobile = window.innerWidth <= MOBILE_BREAKPOINT;
+            if (nowMobile !== activeState.isMobile) {
+                const { select, wrapper, trigger, id } = activeState;
+                closeActive(false);
+                openFor(select, wrapper, trigger, id);
+            } else if (!nowMobile) {
+                positionDesktopPopover();
+            }
+        });
+
+        document.addEventListener('livewire:navigating', () => {
+            if (activeState) closeActive(false);
+            if (observer) {
+                observer.disconnect();
+                observer = null;
+            }
+        });
+
+        document.addEventListener('livewire:navigated', () => {
+            attachObserver();
+            syncAll();
+        });
         if (window.Livewire && typeof window.Livewire.hook === 'function') {
             window.Livewire.hook('morph.updated', () => queueSync());
             window.Livewire.hook('commit', ({ succeed }) => {

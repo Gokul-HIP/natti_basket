@@ -1,4 +1,7 @@
 (() => {
+    if (window.__naatiNotificationBellInit) return;
+    window.__naatiNotificationBellInit = true;
+
     const STORAGE_PREFIX = 'naati.admin.bell_toast_enabled.';
     const TOAST_DURATION_MS = 5000;
     const LEAVE_HIDE_MS = 1800;
@@ -151,7 +154,13 @@
             toastHovered: false,
             toastProgressPct: 100,
 
+            __toastInitialized: false,
+
             initToast() {
+                if (this.__toastInitialized) {
+                    return;
+                }
+                this.__toastInitialized = true;
                 this.toastEnabled = readBellToastEnabled(this.userId);
 
                 window.addEventListener('naati-admin-dropdown-toggled', (event) => {

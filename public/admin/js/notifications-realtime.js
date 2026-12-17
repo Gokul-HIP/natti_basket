@@ -1,4 +1,7 @@
 (() => {
+    if (window.__naatiNotificationsRealtimeInit) return;
+    window.__naatiNotificationsRealtimeInit = true;
+
     const playedSoundIds = new Set();
     const playedDesktopIds = new Set();
     let audioUnlocked = false;
@@ -363,6 +366,10 @@
             browserPermission: currentBrowserPermission(),
             browserBusy: false,
             boot() {
+                if (this.__booted) {
+                    return;
+                }
+                this.__booted = true;
                 (config.knownIds || []).forEach((id) => {
                     playedSoundIds.add(String(id));
                     playedDesktopIds.add(String(id));
