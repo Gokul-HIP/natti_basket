@@ -15,6 +15,9 @@ enum AdminNotificationType: string
     case AgronomistDecisionSubmitted = 'agronomist.decision_submitted';
     case StoreOrderAssigned = 'store.order_assigned';
     case DeliveryAssigned = 'delivery.assigned';
+    case TicketCreated = 'ticket.created';
+    case TicketCustomerReplied = 'ticket.customer_replied';
+    case TicketAssigned = 'ticket.assigned';
 
     public function label(): string
     {
@@ -30,6 +33,9 @@ enum AdminNotificationType: string
             self::AgronomistDecisionSubmitted => 'Agronomist Decision Submitted',
             self::StoreOrderAssigned => 'Order Assigned to Local Store',
             self::DeliveryAssigned => 'Delivery Assigned',
+            self::TicketCreated => 'Support Ticket Created',
+            self::TicketCustomerReplied => 'Customer Replied to Ticket',
+            self::TicketAssigned => 'Support Ticket Assigned',
         };
     }
 
@@ -47,13 +53,16 @@ enum AdminNotificationType: string
             self::AgronomistDecisionSubmitted => 'An agronomist submitted a verification decision for admin review.',
             self::StoreOrderAssigned => 'Sent only to the manager/users of the specific local store assigned to this order. Other stores do not receive this notification.',
             self::DeliveryAssigned => 'Sent only to the delivery partner specifically assigned to this order. Other delivery partners do not receive this notification.',
+            self::TicketCreated => 'A customer opened a new support ticket.',
+            self::TicketCustomerReplied => 'A customer replied on a support ticket. Targets the assignee when set; otherwise Support Staff and Admin roles.',
+            self::TicketAssigned => 'Sent only to the staff member assigned to the ticket.',
         };
     }
 
     public function usesAssignmentRecipients(): bool
     {
         return match ($this) {
-            self::StoreOrderAssigned, self::DeliveryAssigned => true,
+            self::StoreOrderAssigned, self::DeliveryAssigned, self::TicketAssigned => true,
             default => false,
         };
     }
@@ -68,7 +77,9 @@ enum AdminNotificationType: string
             self::PaymentAmountMismatch,
             self::RefundReservationFailure,
             self::RefundUncertain,
-            self::AgronomistDecisionSubmitted => ['database', 'mail'],
+            self::AgronomistDecisionSubmitted,
+            self::TicketCreated,
+            self::TicketCustomerReplied => ['database', 'mail'],
             default => ['database'],
         };
     }
@@ -92,6 +103,9 @@ enum AdminNotificationType: string
             self::AgronomistDecisionSubmitted => [AdminRole::Admin],
             self::StoreOrderAssigned => [AdminRole::LocalStoreManager],
             self::DeliveryAssigned => [AdminRole::DeliveryPartner],
+            self::TicketCreated => [AdminRole::SupportStaff, AdminRole::Admin],
+            self::TicketCustomerReplied => [AdminRole::SupportStaff, AdminRole::Admin],
+            self::TicketAssigned => [AdminRole::SupportStaff],
         };
     }
 }

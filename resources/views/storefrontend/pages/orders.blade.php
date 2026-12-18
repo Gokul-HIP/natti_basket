@@ -506,6 +506,13 @@
                     </div>
 
                     <footer class="order-dialog__foot">
+                        <a
+                            href="{{ route('storefront.support.create', ['order' => $detail->order_code]) }}"
+                            class="btn btn-secondary"
+                            data-testid="order-report-issue"
+                        >
+                            Report an Issue
+                        </a>
                         <button type="button" class="btn btn-secondary" wire:click="closeOrder" data-testid="order-detail-close">Back to orders</button>
                     </footer>
                 </div>

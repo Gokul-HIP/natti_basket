@@ -7,6 +7,7 @@ use App\Http\Controllers\RazorpayWebhookController;
 use App\Http\Controllers\Storefront\CartController as StorefrontCartController;
 use App\Http\Controllers\Storefront\CatalogueMediaController as StorefrontCatalogueMediaController;
 use App\Http\Controllers\Storefront\WishlistController as StorefrontWishlistController;
+use App\Http\Controllers\SupportTicketAttachmentController;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureActiveAgronomist;
 use App\Http\Middleware\EnsureNotAgronomist;
@@ -72,6 +73,8 @@ use App\Livewire\Admin\Settings\Index as SettingsIndex;
 use App\Livewire\Admin\Staff\Form as StaffForm;
 use App\Livewire\Admin\Staff\Index as StaffIndex;
 use App\Livewire\Admin\Staff\Show as StaffShow;
+use App\Livewire\Admin\SupportTickets\Index as SupportTicketsIndex;
+use App\Livewire\Admin\SupportTickets\Show as SupportTicketShow;
 use App\Livewire\Admin\WeeklyBaskets\Index as WeeklyBasketsIndex;
 use App\Livewire\AgronomistPortal\AssignedProducts as AgronomistAssignedProducts;
 use App\Livewire\AgronomistPortal\Dashboard as AgronomistDashboard;
@@ -90,6 +93,9 @@ use App\Livewire\Storefront\Product as StorefrontProduct;
 use App\Livewire\Storefront\Profile as StorefrontProfile;
 use App\Livewire\Storefront\Referral as StorefrontReferral;
 use App\Livewire\Storefront\Register as StorefrontRegister;
+use App\Livewire\Storefront\Support\Create as StorefrontSupportCreate;
+use App\Livewire\Storefront\Support\Index as StorefrontSupportIndex;
+use App\Livewire\Storefront\Support\Show as StorefrontSupportShow;
 use App\Livewire\Storefront\Wallet as StorefrontWallet;
 use App\Livewire\Storefront\Wishlist as StorefrontWishlist;
 use App\Services\SystemSettingService;
@@ -112,6 +118,13 @@ Route::livewire('/wishlist', StorefrontWishlist::class)->name('storefront.wishli
 Route::livewire('/address', StorefrontAddress::class)->name('storefront.address');
 Route::middleware(['auth', EnsureAccountIsActive::class])->group(function (): void {
     Route::livewire('/profile', StorefrontProfile::class)->name('storefront.profile');
+    Route::livewire('/support', StorefrontSupportIndex::class)->name('storefront.support.index');
+    Route::livewire('/support/new', StorefrontSupportCreate::class)->name('storefront.support.create');
+    Route::livewire('/support/{ticketCode}', StorefrontSupportShow::class)->name('storefront.support.show');
+    Route::get('/support-attachments/{attachment}', [SupportTicketAttachmentController::class, 'download'])
+        ->name('support.attachments.download');
+    Route::get('/support-attachments/{attachment}/inline', [SupportTicketAttachmentController::class, 'inline'])
+        ->name('support.attachments.inline');
     Route::get('/wishlist/status', [StorefrontWishlistController::class, 'status'])
         ->name('storefront.wishlist.status');
     Route::post('/wishlist/{product}', [StorefrontWishlistController::class, 'toggle'])
@@ -195,6 +208,11 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
             Route::livewire('/notifications/settings', NotificationsSettings::class)
                 ->middleware('permission:notifications.settings.view')
                 ->name('notifications.settings');
+        });
+
+        Route::middleware('permission:support.view')->group(function (): void {
+            Route::livewire('/support-tickets', SupportTicketsIndex::class)->name('support-tickets.index');
+            Route::livewire('/support-tickets/{ticket}', SupportTicketShow::class)->name('support-tickets.show');
         });
 
         Route::prefix('service-areas')->name('service-areas.')->group(function (): void {

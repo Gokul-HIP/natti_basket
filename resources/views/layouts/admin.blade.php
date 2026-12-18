@@ -92,6 +92,10 @@
         <script data-navigate-once src="{{ asset('admin/js/notifications-realtime.js') }}?v={{ @filemtime(public_path('admin/js/notifications-realtime.js')) ?: 1 }}"></script>
         <script data-navigate-once src="{{ asset('admin/js/notification-bell.js') }}?v={{ @filemtime(public_path('admin/js/notification-bell.js')) ?: 1 }}"></script>
         <script data-navigate-once src="{{ asset('admin/js/ui-select.js') }}?v={{ @filemtime(public_path('admin/js/ui-select.js')) ?: 1 }}"></script>
+        <link rel="stylesheet" href="{{ asset('admin/css/support.css') }}?v={{ @filemtime(public_path('admin/css/support.css')) ?: 1 }}" />
+        <script data-navigate-once src="{{ asset('admin/js/support-uploader.js') }}?v={{ @filemtime(public_path('admin/js/support-uploader.js')) ?: 1 }}"></script>
+        <script data-navigate-once src="{{ asset('admin/js/support-chat.js') }}?v={{ @filemtime(public_path('admin/js/support-chat.js')) ?: 1 }}"></script>
+        <script data-navigate-once src="{{ asset('admin/js/ui-lightbox.js') }}?v={{ @filemtime(public_path('admin/js/ui-lightbox.js')) ?: 1 }}"></script>
         @if ($echoEnabled)
             <script data-navigate-once src="https://cdn.jsdelivr.net/npm/pusher-js@8.4.0-rc2/dist/web/pusher.min.js"></script>
             <script data-navigate-once src="https://cdn.jsdelivr.net/npm/laravel-echo@1.19.0/dist/echo.iife.js"></script>

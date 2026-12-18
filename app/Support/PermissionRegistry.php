@@ -627,7 +627,7 @@ class PermissionRegistry
                 ],
             ],
             [
-                'module' => 'Support & Reports (Upcoming)',
+                'module' => 'Support & Reports',
                 'key' => 'support_reports',
                 'permissions' => [
                     [
