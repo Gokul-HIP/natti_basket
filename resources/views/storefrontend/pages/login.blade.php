@@ -7,10 +7,10 @@
                 </div>
                 <div class="auth-tabs" role="tablist">
                     <button type="button" role="tab" wire:click="switchTab('signin')" aria-selected="{{ $tab === 'signin' ? 'true' : 'false' }}">
-                        <span data-icon="lock-keyhole" data-icon-class="icon-4"></span> Sign In
+                        <x-storefront.icon name="lock-keyhole" class="icon-4" /> Sign In
                     </button>
                     <button type="button" role="tab" wire:click="switchTab('reset')" aria-selected="{{ $tab === 'reset' ? 'true' : 'false' }}">
-                        <span data-icon="key-round" data-icon-class="icon-4"></span> Reset Password
+                        <x-storefront.icon name="key-round" class="icon-4" /> Reset Password
                     </button>
                 </div>
 
@@ -24,7 +24,7 @@
                         <div class="field">
                             <label for="resetIdentifier">Mobile Number or Email Address</label>
                             <div class="field-control">
-                                <span class="field-control__icon" aria-hidden="true"><span data-icon="user" data-icon-class="icon-4"></span></span>
+                                <span class="field-control__icon" aria-hidden="true"><x-storefront.icon name="user" class="icon-4" /></span>
                                 <input id="resetIdentifier" type="text" wire:model="resetIdentifier" autocomplete="username" inputmode="email" placeholder="Mobile number (+91) or email" @error('resetIdentifier') aria-invalid="true" @enderror>
                             </div>
                             @error('resetIdentifier') <p class="field-error" role="alert">{{ $message }}</p> @enderror
@@ -36,11 +36,11 @@
                             <p class="auth-feedback is-info" role="status">Mobile SMS recovery is not configured yet. Use your registered email address for password reset.</p>
                         @endunless
                         <button type="submit" class="btn btn-primary btn-block" wire:loading.attr="disabled">
-                            <span wire:loading.remove wire:target="sendPasswordResetLink">Send Reset Instructions <span data-icon="send" data-icon-class="icon-4"></span></span>
+                            <span wire:loading.remove wire:target="sendPasswordResetLink">Send Reset Instructions <x-storefront.icon name="send" class="icon-4" /></span>
                             <span wire:loading wire:target="sendPasswordResetLink">Sending…</span>
                         </button>
                         <button type="button" class="auth-back" wire:click="switchTab('signin')">
-                            <span data-icon="arrow-left" data-icon-class="icon-4"></span> Back to sign in
+                            <x-storefront.icon name="arrow-left" class="icon-4" /> Back to sign in
                         </button>
                     </form>
                 @elseif ($mode === 'otp')

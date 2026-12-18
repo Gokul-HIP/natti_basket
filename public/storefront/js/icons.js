@@ -90,11 +90,46 @@ export function icon(name, className = "") {
   return `<svg class="icon ${className}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="${fill}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
 
-/** Replace <span data-icon="name" data-icon-class="..."> placeholders. */
+/**
+ * Replace <span data-icon="name" data-icon-class="..."> placeholders.
+ * `root` may itself be a placeholder (a morph can hand us the swapped-in span, not its parent).
+ */
 export function fillIcons(root = document) {
-  root.querySelectorAll("[data-icon]").forEach((el) => {
+  const targets = [...root.querySelectorAll("[data-icon]")];
+  if (root.nodeType === 1 && root.hasAttribute("data-icon")) {
+    targets.unshift(root);
+  }
+  targets.forEach((el) => {
     const html = icon(el.getAttribute("data-icon"), el.getAttribute("data-icon-class") || "");
     el.insertAdjacentHTML("beforebegin", html);
     el.remove();
   });
 }
+
+function addsIconPlaceholder(mutations) {
+  return mutations.some((mutation) =>
+    [...mutation.addedNodes].some(
+      (node) => node.nodeType === 1 && (node.hasAttribute("data-icon") || node.querySelector("[data-icon]")),
+    ),
+  );
+}
+
+/**
+ * Livewire morphs the DOM back to the server HTML, which still contains the unfilled
+ * <span data-icon> placeholders, so every component update would otherwise wipe the icons that
+ * fillIcons() painted. One document-wide observer repairs them in the same task, before paint.
+ * Guarded so importing this module from several page scripts registers it only once.
+ */
+export function watchIconPlaceholders() {
+  if (typeof document === "undefined" || typeof MutationObserver === "undefined" || window.__naatiIconObserver) {
+    return;
+  }
+  window.__naatiIconObserver = new MutationObserver((mutations) => {
+    if (addsIconPlaceholder(mutations)) {
+      fillIcons(document);
+    }
+  });
+  window.__naatiIconObserver.observe(document.documentElement, { childList: true, subtree: true });
+}
+
+watchIconPlaceholders();

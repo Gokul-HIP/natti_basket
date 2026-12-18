@@ -55,6 +55,7 @@ const basketPrices = {
 let cachedQtyMap = null;
 let cachedCount = null;
 let mergePromise = null;
+let statusPromise = null;
 
 function cartMeta() {
   return cataloguePayload().cart || {
@@ -95,9 +96,15 @@ export function isAuthenticatedCart() {
 
 function ensureAuthCache() {
   if (cachedQtyMap !== null) return;
-  const meta = cartMeta();
-  cachedQtyMap = meta.qtyMap && typeof meta.qtyMap === "object" ? { ...meta.qtyMap } : {};
-  cachedCount = typeof meta.count === "number" ? meta.count : Object.values(cachedQtyMap).reduce((sum, qty) => sum + qty, 0);
+  const payloadCart = cataloguePayload().cart;
+  if (payloadCart && typeof payloadCart === "object") {
+    cachedQtyMap = payloadCart.qtyMap && typeof payloadCart.qtyMap === "object" ? { ...payloadCart.qtyMap } : {};
+    cachedCount = typeof payloadCart.count === "number" ? payloadCart.count : Object.values(cachedQtyMap).reduce((sum, qty) => sum + qty, 0);
+    return;
+  }
+  const headerCount = document.getElementById("site-header")?.dataset.cartCount;
+  cachedQtyMap = {};
+  cachedCount = headerCount !== undefined && headerCount !== "" ? Math.max(0, Number(headerCount) || 0) : 0;
 }
 
 function setAuthCache(qtyMap, count) {
@@ -454,6 +461,25 @@ function dispatchCartUpdated(count) {
 
 export function applyCartSnapshot(qtyMap, count) {
   setAuthCache(qtyMap || {}, count ?? Object.values(qtyMap || {}).reduce((sum, qty) => sum + qty, 0));
+}
+
+export function refreshAuthCartStatus() {
+  if (!isAuthenticatedCart() || cataloguePayload().cart) {
+    return Promise.resolve(null);
+  }
+  if (statusPromise) {
+    return statusPromise;
+  }
+  statusPromise = apiJson(cartMeta().statusUrl)
+    .then((payload) => {
+      if (!payload) return null;
+      setAuthCache(payload.qty_map || {}, payload.count ?? 0);
+      return payload;
+    })
+    .finally(() => {
+      statusPromise = null;
+    });
+  return statusPromise;
 }
 
 export async function maybeMergeGuestCart() {

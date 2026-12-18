@@ -132,10 +132,17 @@ class CustomerManagementService
         ];
 
         DB::transaction(function () use ($user, $profile, $data): void {
+            $nextEmail = mb_strtolower(trim((string) $data['email']));
+            $nextMobile = trim((string) $data['mobile_number']);
+            $emailChanged = $nextEmail !== mb_strtolower((string) $user->email);
+            $mobileChanged = $nextMobile !== (string) $user->mobile_number;
+
             $user->forceFill([
                 'name' => trim((string) $data['name']),
-                'email' => mb_strtolower(trim((string) $data['email'])),
-                'mobile_number' => trim((string) $data['mobile_number']),
+                'email' => $nextEmail,
+                'mobile_number' => $nextMobile,
+                ...($emailChanged ? ['email_verified_at' => null] : []),
+                ...($mobileChanged ? ['mobile_verified_at' => null] : []),
             ])->save();
 
             $profile->update([

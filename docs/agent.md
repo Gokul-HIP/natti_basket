@@ -1,115 +1,173 @@
-# NaatiBasket — Deal of the Day Pricing Integrity and Test Isolation Fixes
+# NaatiBasket — Profile, Icon Rendering and Basket Count Corrections
 
-Implement the approved corrections identified in the Deal of the Day pricing audit.
+The Customer Profile Stage 1 integration and personal information editing have been implemented. Now fix the remaining UI issues without redesigning the storefront or changing unrelated functionality.
 
-## Approved business decisions
+Use the supplied screenshots as the visual reference.
 
-1. Fix the incorrect `order_items.unit_price_paise` snapshot.
-2. Fix captured-payment versus final-order-amount mismatch.
-3. Retain proportional package deal pricing:
-   - Reference package determines the deal discount percentage.
-   - Apply the same percentage to other package selling prices.
-   - Use half-up paise rounding.
-4. Coupon eligibility must be package-specific, not product-wide.
-5. Fix `Phase8ConcurrencyTest` so it cleans up its own committed test records.
+## 1. Mandatory safeguards
 
-## A. Correct order-item price snapshots
-
-Inspect `StorefrontCheckoutService::createPackageOrderItem()` and the existing Phase 10 order-item conventions.
-
-Requirements:
-- `unit_price_paise` must retain the regular package selling price.
-- `deal_unit_price_paise` must store the actual charged deal price.
-- Preserve the regular line subtotal and deal discount in their correct existing columns.
-- Ensure line net, order discount, payable amount, reporting and refund calculations remain consistent.
-- Update order detail, admin order detail and invoice presentation where necessary to display the actual charged deal price clearly.
-- Do not rewrite historical order records.
-
-Add tests proving the regular unit price, deal unit price, subtotal, discount and net amount are all correct.
-
-## B. Prevent payment capture amount mismatches
-
-Inspect the complete existing lifecycle:
-- Payment attempt creation.
-- Price fingerprint and revalidation.
-- Verified capture processing.
-- Storefront order placement.
-- Payment state transitions.
-- Refund compensation and reconciliation.
-- Duplicate and delayed webhook handling.
-
-Requirements:
-- The final server-calculated order payable amount must equal the verified captured amount before the order can become paid.
-- If the deal expires, a product price changes, or any other pricing change makes the final payable amount differ from the captured amount, do not leave the order marked paid.
-- Use the existing idempotent refund/compensation mechanism.
-- Persist sufficient state to make failed refunds retryable and auditable.
-- Duplicate webhook/capture events must not trigger duplicate refunds.
-- Do not call an external refund API inside a database transaction that could roll back its result.
-- Preserve the existing successful payment flow when amounts match.
-- Do not introduce a new payment state machine or redundant refund tables.
-
-Add regression tests for:
-1. Deal remains active and captured amount matches.
-2. Deal expires between attempt creation and capture.
-3. Regular product price changes between attempt creation and capture.
-4. Captured amount is greater than the final payable amount.
-5. Captured amount is lower than the final payable amount.
-6. Refund succeeds.
-7. Refund fails and remains retryable.
-8. Duplicate capture/webhook does not create a second refund.
-9. Order and cart state remain consistent after compensation.
-
-Use exact integer-paise assertions.
-
-## C. Package-specific deal and coupon eligibility
-
-Keep the approved proportional package pricing rule.
-
-Requirements:
-- The reference package establishes the discount percentage.
-- Other package prices receive the same percentage discount.
-- Use integer paise and half-up rounding.
-- The actual selected package determines whether the cart line is a deal line.
-- A deal on one package must not automatically exclude other packages of the same product from coupon eligibility.
-- Verify cart, checkout, order snapshots, coupon calculations, automatic offers and refunds all use the selected package's actual deal status.
-- Preserve weekly basket and free gift pricing rules.
-
-Add tests for a product with multiple packages where only the reference package is selected as a deal.
-
-## D. Fix Phase8ConcurrencyTest cleanup
-
-Inspect the test's subprocesses and committed database writes.
-
-Requirements:
-- Clean up only records created by this test.
-- Capture created record IDs where possible, including records created by subprocesses.
-- Ensure cleanup executes even when assertions or subprocesses fail.
-- Do not truncate tables or delete shared fixtures.
-- Do not modify application concurrency behavior merely to make the test pass.
-- Reproduce the reported test-order failure before and after the correction.
-
-## E. Verification
-
-Run:
-- New pricing and payment regression tests.
-- Existing Phase 10 promotion and checkout tests.
-- Razorpay payment tests.
-- S5 storefront fulfillment tests.
-- Storefront catalogue and weekly basket tests.
-- Phase8ConcurrencyTest followed by the previously affected suites.
-- Relevant reporting and refund tests.
-
-Report exact pass/fail counts and identify any remaining unrelated failures. Do not label failures as test-order artefacts unless reproduced and explained.
-
-## Safeguards
-
-- Inspect `git status` first.
-- Preserve every existing user change, including dirty and untracked files.
-- Do not reset, stash, discard or revert unrelated changes.
+- Inspect Git status and diffs before editing.
+- Preserve all existing modified, untracked and user-created files.
+- Do not reset, stash, revert or overwrite unrelated work.
+- Do not commit, push or deploy.
 - Use `naatibasket_test` only.
-- Never migrate, seed, truncate or write to `naatibasket`.
-- Do not modify unrelated profile, wallet, referral, support or Reports functionality.
-- No commit, push or deployment.
-- Do not start another implementation phase.
+- Do not run migrations.
+- Do not access or modify the `naatibasket` production database.
+- Do not modify unrelated storefront functionality.
+- Do not start Refunds, Wallet, Referral or Reports Stage 4.
+- Preserve the existing profile design and Stage 1 implementation.
 
-Stop after these corrections and provide a detailed implementation and verification report.
+## 2. Fix Profile Edit Information icon rendering
+
+On `/profile`, the Edit Information button and its pencil icon must render correctly.
+
+Investigate the actual icon-rendering mechanism rather than replacing the icon with an unrelated symbol.
+
+Requirements:
+
+- The pencil icon must display correctly in read mode.
+- Clicking Edit Information must switch the Personal Information card into edit mode.
+- Cancel and Save Changes must display correctly.
+- Icons must remain visible after Livewire DOM morphing and component updates.
+- Do not introduce duplicate event handlers or duplicate icon initialization.
+- Preserve the existing button styling, alignment, spacing and responsive layout.
+
+Check whether the issue is caused by Livewire morphing, `fillIcons()`, icon replacement, missing icon mappings, or JavaScript initialization order.
+
+## 3. Fix Reset Password icon rendering on login page
+
+The Reset Password icon on the login page has a similar rendering problem.
+
+Investigate the login and password-reset UI and identify the actual cause.
+
+Requirements:
+
+- The Reset Password icon must render correctly.
+- It must remain visible after relevant UI interactions and Livewire updates, if applicable.
+- Do not change password-reset functionality.
+- Do not change authentication, validation, Fortify routes or password-reset behavior.
+- Do not redesign the login page.
+- Preserve existing icon style and sizing.
+
+Check whether the profile and login issues share a common icon initialization or rendering problem. If they do, fix the shared root cause rather than adding separate fragile workarounds.
+
+## 4. Fix basket item count on the profile page
+
+The header basket icon currently does not show the product count on `/profile`, even though the basket contains products.
+
+Investigate:
+
+- The existing cart indicator component.
+- How the basket count is calculated.
+- How the header receives cart state on different storefront pages.
+- Whether the profile page uses a different header or JavaScript initialization path.
+- Whether Livewire navigation or DOM morphing causes the count to disappear.
+
+Requirements:
+
+- Show the correct current basket item count on `/profile`.
+- Use the existing persisted cart and cart-count logic.
+- Do not use hardcoded values, demo data, localStorage-only counts or a separate duplicate cart query.
+- Match the count behavior used on the storefront home and product pages.
+- Update the count correctly when products are added, removed or quantities change.
+- Preserve guest-cart and authenticated-customer cart behavior.
+- Do not count free gifts or other cart entries differently from the existing header's established count rule.
+- Do not change cart pricing, checkout or inventory behavior.
+
+If the existing header indicator is shared, restore its correct initialization on the profile page rather than creating a second implementation.
+
+## 5. Confirm the Personal Information editing restrictions
+
+The latest approved behavior is:
+
+**Editable:**
+- Full Name.
+- Date of Birth.
+
+**Read-only:**
+- Registered Mobile.
+- Email Address.
+
+Do not allow customers to change email or mobile in this task. Do not introduce a new verification workflow.
+
+Preserve the existing name and DOB validation and persistence behavior.
+
+## 6. Preserve temporarily hidden profile sections
+
+Keep these three sections hidden using Blade comments, with their original markup preserved:
+
+1. Native Produce in the summary statistics.
+2. Harvest Notifications & Basket Alerts.
+3. Your Direct Farmer Support.
+
+The summary card must show only **Local Farm Spent**.
+
+Do not delete their source markup, CSS or JavaScript.
+
+## 7. Tests and verification
+
+Add or update focused tests covering:
+
+1. Edit Information pencil icon is rendered in read mode.
+2. Edit mode and its actions remain functional after Livewire updates.
+3. Reset Password icon renders correctly on the login page.
+4. Basket count is present on `/profile` when the cart contains products.
+5. Basket count matches the existing header count on other storefront pages.
+6. Basket count updates after cart changes.
+7. Guest and authenticated cart behavior remains correct.
+8. Email and mobile remain read-only.
+9. Full Name and Date of Birth editing continue to work.
+10. The three temporarily hidden sections remain absent from rendered profile HTML.
+11. Manage Devices and existing profile navigation continue working.
+
+Run the relevant profile, login/authentication, cart and session-management tests.
+
+Run Pint on modified PHP files.
+
+Run relevant JavaScript syntax checks and the required asset build if the changed files require it.
+
+Do not fix unrelated test failures.
+
+## 8. Browser verification
+
+Verify these pages in an actual browser:
+
+- `/profile`
+- Login page
+- Password reset page, if it uses the affected icon component
+- Storefront home page
+- Product page
+
+Check:
+
+- Edit Information icon renders.
+- Edit mode and Cancel/Save Changes work.
+- Reset Password icon renders.
+- Basket count appears on the profile header.
+- Basket count matches the other storefront pages.
+- Basket count updates after cart changes.
+- Desktop and mobile layouts remain usable.
+- No JavaScript console errors.
+- No duplicate icon initialization or event handlers.
+
+Do not claim browser verification if it was not performed.
+
+## 9. Final report
+
+Report:
+
+- Root cause of the profile icon issue.
+- Root cause of the login Reset Password icon issue.
+- Whether both issues shared a common cause.
+- Exact files changed.
+- How the profile basket count is sourced and refreshed.
+- Confirmation that only Full Name and Date of Birth are editable.
+- Confirmation that the three profile sections remain preserved in Blade comments.
+- Focused and combined test results.
+- JavaScript checks and asset build results.
+- Browser verification results.
+- Confirmation that existing profile styling and cart behavior were preserved.
+- Confirmation that only `naatibasket_test` was used.
+- Confirmation that no migrations, production data changes, commits, pushes or deployments occurred.
+
+Stop after these corrections. Do not begin another profile stage or unrelated feature.

@@ -6,12 +6,17 @@ use App\Enums\AccountStatus;
 use App\Enums\ContactChannel;
 use App\Enums\CustomerRole;
 use App\Enums\CustomerType;
+use App\Enums\OrderDeliveryStatus;
+use App\Enums\OrderPaymentRecordStatus;
+use App\Enums\OrderRefundStatus;
 use App\Enums\OrderStatus;
 use App\Enums\RegistrationSource;
 use App\Models\CustomerAddress;
 use App\Models\CustomerPreference;
 use App\Models\CustomerProfile;
 use App\Models\Order;
+use App\Models\OrderPayment;
+use App\Models\OrderRefund;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -121,7 +126,9 @@ class CustomerPortalService
             'mobile_number' => $data['mobile_number'] ?? $customer->mobile_number,
             'alternate_mobile_number' => $data['alternate_mobile_number'] ?? $profile->alternate_mobile_number,
             'preferred_contact_method' => $data['preferred_contact_method'] ?? $profile->preferred_contact_method?->value,
-            'date_of_birth' => $data['date_of_birth'] ?? $profile->date_of_birth?->format('Y-m-d'),
+            'date_of_birth' => array_key_exists('date_of_birth', $data)
+                ? $data['date_of_birth']
+                : $profile->date_of_birth?->format('Y-m-d'),
             // Never allow customers to escalate customer_type or registration_source
             'customer_type' => $profile->customer_type?->value,
             'registration_source' => $profile->registration_source?->value,
@@ -226,6 +233,49 @@ class CustomerPortalService
             'active' => (clone $base)->whereIn('order_status', $this->activeOrderStatuses())->count(),
             'delivered' => (clone $base)->where('order_status', OrderStatus::Completed)->count(),
             'cancelled' => (clone $base)->whereIn('order_status', $this->cancelledOrderStatuses())->count(),
+        ];
+    }
+
+    /**
+     * Customer-scoped summary metrics for the storefront profile overview.
+     *
+     * @return array{
+     *     fresh_dispatches_delivered: int,
+     *     local_farm_spent_paise: int,
+     *     native_produce_kg: null
+     * }
+     */
+    public function profileSummaryStats(CustomerProfile $profile): array
+    {
+        $deliveredCount = Order::query()
+            ->where('customer_profile_id', $profile->id)
+            ->where('order_status', OrderStatus::Completed->value)
+            ->where('delivery_status', OrderDeliveryStatus::Delivered->value)
+            ->whereNull('cancelled_at')
+            ->count();
+
+        $capturedPaise = (int) OrderPayment::query()
+            ->where('status', OrderPaymentRecordStatus::Paid->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('paid_at')
+            ->whereHas('order', static function (Builder $query) use ($profile): void {
+                $query->where('customer_profile_id', $profile->id);
+            })
+            ->sum('captured_amount_paise');
+
+        $refundedPaise = (int) OrderRefund::query()
+            ->where('status', OrderRefundStatus::Processed->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('processed_at')
+            ->whereHas('order', static function (Builder $query) use ($profile): void {
+                $query->where('customer_profile_id', $profile->id);
+            })
+            ->sum('amount_paise');
+
+        return [
+            'fresh_dispatches_delivered' => $deliveredCount,
+            'local_farm_spent_paise' => max(0, $capturedPaise - $refundedPaise),
+            'native_produce_kg' => null,
         ];
     }
 

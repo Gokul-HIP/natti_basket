@@ -1,5 +1,5 @@
 import { getDefaultAddress } from "./addresses.js";
-import { cartCount, maybeMergeGuestCart } from "./cart.js";
+import { cartCount, maybeMergeGuestCart, refreshAuthCartStatus } from "./cart.js";
 import { HOME_NAV, categoryFromHash, categoryFromSectionId } from "./home-nav.js";
 import { icon } from "./icons.js";
 import { subscribeStore } from "./store.js";
@@ -282,14 +282,27 @@ export function mountChrome({ home = false } = {}) {
   }
   paintCounts();
   subscribeStore(paintCounts);
-  maybeMergeGuestCart().catch(() => {}).finally(() => paintCounts());
+  maybeMergeGuestCart()
+    .then((merged) => (merged ? merged : refreshAuthCartStatus()))
+    .catch(() => {})
+    .finally(() => paintCounts());
 
   if (!window.__naatiWishlistChromeBound) {
     window.__naatiWishlistChromeBound = true;
-    document.addEventListener("livewire:morph.updated", () => {
+    const onMorphUpdated = () => {
       mountWishlistIndicator();
       paintCounts();
-    });
+    };
+    document.addEventListener("livewire:morph.updated", onMorphUpdated);
+    const bindMorphHook = () => {
+      if (window.__naatiChromeMorphHooked || !window.Livewire?.hook) {
+        return;
+      }
+      window.__naatiChromeMorphHooked = true;
+      window.Livewire.hook("morph.updated", onMorphUpdated);
+    };
+    document.addEventListener("livewire:init", bindMorphHook);
+    bindMorphHook();
     const bindDeliveryPaint = () => {
       if (window.__naatiDeliveryPaintBound || !window.Livewire?.on) {
         return;

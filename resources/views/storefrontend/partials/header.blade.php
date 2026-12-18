@@ -4,6 +4,7 @@
     id="site-header"
     wire:ignore
     data-authenticated="{{ auth()->check() ? '1' : '0' }}"
+    data-cart-count="{{ auth()->check() ? app(\App\Services\CartService::class)->totalQuantityForUser(auth()->user()) : 0 }}"
 ></header>
 <template id="site-header-account-action">
     @auth
