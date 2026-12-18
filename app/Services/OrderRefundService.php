@@ -246,9 +246,11 @@ class OrderRefundService
     /**
      * @param  array<string, mixed>  $gatewayOptions
      */
-    public function approveAndProcessRefund(User $actor, OrderRefund $refund, array $gatewayOptions = []): OrderRefund
+    public function approveAndProcessRefund(User $actor, OrderRefund $refund, array $gatewayOptions = [], bool $enforcePermission = true): OrderRefund
     {
-        Gate::forUser($actor)->authorize('approveRefund', $refund->order);
+        if ($enforcePermission) {
+            Gate::forUser($actor)->authorize('approveRefund', $refund->order);
+        }
 
         $updated = DB::transaction(function () use ($actor, $refund, $gatewayOptions): OrderRefund {
             $lockedRefund = OrderRefund::query()->whereKey($refund->id)->lockForUpdate()->firstOrFail();

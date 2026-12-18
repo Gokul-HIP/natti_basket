@@ -24,10 +24,41 @@ use App\Services\OrderDeliveryService;
 use App\Services\OrderFulfillmentService;
 use App\Services\OrderService;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class Phase8ConcurrencyTest extends TestCase
 {
+    /**
+     * Per-table state captured before the test: highest id (null when the table is empty or has no id
+     * column) and the row count.
+     *
+     * Tables whose id is not an integer (for example the UUID keyed notifications table) have no
+     * high-water mark, so the ids that already existed are recorded instead.
+     *
+     * @var array<string, array{max_id: ?int, rows: int, has_id: bool, existing_ids: ?list<string>}>
+     */
+    private array $baseline = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // This test must commit real rows so that PHP subprocesses can see them, so it cannot use
+        // RefreshDatabase. Record where every table stood so tearDown removes exactly what was added.
+        $this->assertSame('naatibasket_test', DB::connection()->getDatabaseName());
+        $this->baseline = $this->snapshotTables();
+    }
+
+    protected function tearDown(): void
+    {
+        try {
+            $this->removeRecordsCreatedByThisTest();
+        } finally {
+            parent::tearDown();
+        }
+    }
+
     public function test_concurrent_payment_idempotency_and_cancel_vs_dispatch_race(): void
     {
         $this->seed(RoleSeeder::class);
@@ -178,6 +209,112 @@ PHP;
             ($finalOrder->order_status === OrderStatus::Cancelled && $finalOrder->inventory_deducted_at === null)
             || ($finalOrder->delivery_status === OrderDeliveryStatus::OutForDelivery && $finalOrder->inventory_deducted_at !== null)
         );
+    }
+
+    /**
+     * @return array<string, array{max_id: ?int, rows: int, has_id: bool, existing_ids: ?list<string>}>
+     */
+    private function snapshotTables(): array
+    {
+        $database = DB::connection()->getDatabaseName();
+        $withId = DB::table('information_schema.columns')
+            ->where('table_schema', $database)
+            ->where('column_name', 'id')
+            ->get(['table_name', 'data_type'])
+            ->mapWithKeys(fn ($column): array => [(string) $column->table_name => (string) $column->data_type]);
+
+        // Scoped to the test database only: Schema::getTableListing() would also list other schemas.
+        $tables = DB::table('information_schema.tables')
+            ->where('table_schema', $database)
+            ->where('table_type', 'BASE TABLE')
+            ->pluck('table_name')
+            ->map(fn ($name): string => (string) $name);
+
+        $snapshot = [];
+        foreach ($tables as $table) {
+            if ($table === 'migrations') {
+                continue;
+            }
+
+            $idType = $withId->get($table);
+            $hasId = $idType !== null && in_array(strtolower($idType), ['tinyint', 'smallint', 'mediumint', 'int', 'bigint'], true);
+            $maxId = $hasId ? DB::table($table)->max('id') : null;
+            $existingIds = $idType !== null && ! $hasId
+                ? DB::table($table)->pluck('id')->map(fn ($id): string => (string) $id)->all()
+                : null;
+            $snapshot[$table] = [
+                'max_id' => $maxId !== null ? (int) $maxId : null,
+                'rows' => DB::table($table)->count(),
+                'has_id' => $hasId,
+                'existing_ids' => $existingIds,
+            ];
+        }
+
+        return $snapshot;
+    }
+
+    /**
+     * Delete only rows added since setUp(): everything with an id above the recorded high-water mark,
+     * including rows written by the PHP subprocesses. Foreign key checks are relaxed for the duration
+     * because the rows are removed table by table; nothing that existed before the test is touched.
+     * Runs from tearDown(), so it also executes when an assertion or a subprocess fails.
+     */
+    private function removeRecordsCreatedByThisTest(): void
+    {
+        if ($this->baseline === []) {
+            return;
+        }
+
+        $this->assertSame('naatibasket_test', DB::connection()->getDatabaseName());
+
+        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            foreach ($this->baseline as $table => $before) {
+                if ($before['has_id']) {
+                    DB::table($table)->where('id', '>', $before['max_id'] ?? 0)->delete();
+                } elseif ($before['existing_ids'] !== null) {
+                    DB::table($table)->whereNotIn('id', $before['existing_ids'])->delete();
+                }
+            }
+
+            // Tables without an id column (pivots) cannot be addressed by a high-water mark, so each
+            // is trimmed by the foreign keys that point at rows this test created.
+            $this->removeCreatedPivotRows();
+        } finally {
+            DB::statement('SET FOREIGN_KEY_CHECKS=1');
+        }
+
+        $leaks = [];
+        foreach ($this->snapshotTables() as $table => $after) {
+            if ($after['rows'] !== $this->baseline[$table]['rows']) {
+                $leaks[] = $table.' ('.$this->baseline[$table]['rows'].' -> '.$after['rows'].')';
+            }
+        }
+
+        $this->assertSame([], $leaks, 'Phase8ConcurrencyTest left committed rows behind.');
+    }
+
+    /**
+     * Role/permission pivots have no id column. Remove only the rows that point at users, roles or
+     * permissions created after the baseline.
+     */
+    private function removeCreatedPivotRows(): void
+    {
+        $maxUserId = $this->baseline['users']['max_id'] ?? 0;
+        $maxRoleId = $this->baseline['roles']['max_id'] ?? 0;
+        $maxPermissionId = $this->baseline['permissions']['max_id'] ?? 0;
+
+        foreach (['model_has_roles', 'model_has_permissions'] as $pivot) {
+            if (isset($this->baseline[$pivot])) {
+                DB::table($pivot)->where('model_type', User::class)->where('model_id', '>', $maxUserId)->delete();
+            }
+        }
+
+        if (isset($this->baseline['role_has_permissions'])) {
+            DB::table('role_has_permissions')
+                ->where(fn ($query) => $query->where('role_id', '>', $maxRoleId)->orWhere('permission_id', '>', $maxPermissionId))
+                ->delete();
+        }
     }
 
     /**

@@ -309,6 +309,10 @@ class StorefrontCartPromotionService
                     'deal_unit_price_paise' => (int) $pricing['unit_paise'],
                     'deal_discount_paise' => $lineDealDiscount,
                 ];
+
+                // Deal status belongs to the selected package: a package already discounted by a
+                // deal is excluded from coupons, but other packages of the same product are not.
+                continue;
             }
 
             $productId = (int) $product->id;
@@ -323,7 +327,6 @@ class StorefrontCartPromotionService
             }
 
             $aggregated[$productId]['regular_line_subtotal_paise'] += $lineSubtotal;
-            $aggregated[$productId]['is_deal'] = $aggregated[$productId]['is_deal'] || $pricing['deal_row'] !== null;
             $aggregated[$productId]['cart_item_ids'][] = (int) $item->id;
         }
 

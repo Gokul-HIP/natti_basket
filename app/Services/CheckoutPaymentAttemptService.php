@@ -5,10 +5,13 @@ namespace App\Services;
 use App\Contracts\PaymentGatewayInterface;
 use App\Enums\AdminNotificationType;
 use App\Enums\CheckoutPaymentAttemptStatus;
+use App\Enums\CouponRedemptionStatus;
 use App\Enums\DeliverySlot;
+use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentMethod;
 use App\Enums\OrderPaymentRecordStatus;
 use App\Enums\OrderPaymentStatus;
+use App\Enums\OrderRefundStatus;
 use App\Enums\OrderStatus;
 use App\Enums\RazorpayPaymentStatus;
 use App\Events\AdminOperationalAlertOccurred;
@@ -17,6 +20,7 @@ use App\Models\CartGiftClaim;
 use App\Models\CartItem;
 use App\Models\CartWeeklyBasketLine;
 use App\Models\CheckoutPaymentAttempt;
+use App\Models\CouponRedemption;
 use App\Models\CustomerAddress;
 use App\Models\CustomerProfile;
 use App\Models\Order;
@@ -30,9 +34,13 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class CheckoutPaymentAttemptService
 {
+    /** failure_code stored on an attempt whose capture was voided because the final payable changed. */
+    public const FAILURE_PAYABLE_AMOUNT_CHANGED = 'payable_amount_changed';
+
     public function __construct(
         private readonly CartService $carts,
         private readonly CartGiftService $gifts,
@@ -198,7 +206,9 @@ class CheckoutPaymentAttemptService
 
         if ($outcome['order'] === null) {
             throw ValidationException::withMessages([
-                'payment' => 'Sandbox payment could not complete the order.',
+                'payment' => $outcome['outcome'] === 'repriced'
+                    ? 'Prices changed while your payment was being processed. The amount paid is being refunded and your cart is unchanged.'
+                    : 'Sandbox payment could not complete the order.',
             ]);
         }
 
@@ -243,6 +253,17 @@ class CheckoutPaymentAttemptService
                     return ['outcome' => 'duplicate', 'order' => $order, 'auto_refund' => false, 'payment' => null];
                 }
 
+                // A capture already voided for a pricing change: never re-place the order or queue a second refund.
+                if ($locked->failure_code === self::FAILURE_PAYABLE_AMOUNT_CHANGED) {
+                    return [
+                        'outcome' => 'repriced_duplicate',
+                        'order' => null,
+                        'voided_order' => $locked->order_id !== null ? Order::query()->find($locked->order_id) : null,
+                        'auto_refund' => false,
+                        'payment' => OrderPayment::query()->where('idempotency_key', 'capture-'.$locked->public_reference)->first(),
+                    ];
+                }
+
                 if (in_array($locked->status, [
                     CheckoutPaymentAttemptStatus::Superseded,
                     CheckoutPaymentAttemptStatus::Abandoned,
@@ -274,6 +295,20 @@ class CheckoutPaymentAttemptService
                     'idempotency_key' => 'paid-'.$locked->public_reference,
                     'coupon_code' => $locked->entered_coupon_code,
                 ]);
+
+                // The order is repriced live above. It may only become paid when that final
+                // server-calculated amount equals the verified captured amount.
+                if ((int) $order->payable_amount_paise !== $capturedPaise) {
+                    return $this->voidOrderForCapturedAmountMismatch(
+                        $actor,
+                        $locked,
+                        $order,
+                        $razorpayPaymentId,
+                        $capturedPaise,
+                        $snapshot,
+                        $verifiedVia,
+                    );
+                }
 
                 $method = $locked->payment_method instanceof OrderPaymentMethod
                     ? $locked->payment_method
@@ -380,6 +415,12 @@ class CheckoutPaymentAttemptService
             app(OrderRefundService::class)->createSystemReservationFailureRefund($actor, $result['order'], $result['payment']);
         }
 
+        if (in_array($result['outcome'] ?? null, ['repriced', 'repriced_duplicate'], true)
+            && ($result['voided_order'] ?? null) instanceof Order
+            && ($result['payment'] ?? null) instanceof OrderPayment) {
+            $this->refundVoidedCapture($actor, $attempt, $result['voided_order'], $result['payment']);
+        }
+
         if (($result['outcome'] ?? null) === 'won' && ($result['order'] ?? null) instanceof Order) {
             AdminOperationalAlertOccurred::dispatch(
                 type: AdminNotificationType::OrderPlaced,
@@ -439,6 +480,190 @@ class CheckoutPaymentAttemptService
             'outcome' => (string) ($result['outcome'] ?? 'ignored'),
             'order' => $result['order'] ?? null,
         ];
+    }
+
+    /**
+     * Void the just-placed order when its final payable amount differs from the verified capture.
+     *
+     * Runs inside the capture transaction and never calls the gateway. It reuses the existing
+     * reconciliation_required payment and mismatch-refund conventions: the order is never marked
+     * paid, the cart and coupon are restored, and the captured amount is queued for refund once
+     * this transaction has committed (see refundVoidedCapture).
+     *
+     * @param  array<string, mixed>  $snapshot
+     * @return array{outcome: string, order: null, voided_order: Order, auto_refund: bool, payment: OrderPayment}
+     */
+    private function voidOrderForCapturedAmountMismatch(
+        User $actor,
+        CheckoutPaymentAttempt $attempt,
+        Order $order,
+        string $razorpayPaymentId,
+        int $capturedPaise,
+        array $snapshot,
+        string $verifiedVia,
+    ): array {
+        $finalPayablePaise = (int) $order->payable_amount_paise;
+        $note = "Final payable {$finalPayablePaise} paise differs from captured {$capturedPaise} paise (checkout attempt {$attempt->public_reference}).";
+
+        $pendingRedemptions = CouponRedemption::query()
+            ->where('order_id', $order->id)
+            ->where('status', CouponRedemptionStatus::Pending->value)
+            ->orderBy('id')
+            ->get();
+        foreach ($pendingRedemptions as $redemption) {
+            app(CouponRedemptionService::class)->release($redemption, 'payable_amount_changed');
+        }
+
+        // Unpaid commitments are only released while no captured funds are recorded, so this runs first.
+        app(StorefrontCartCommitmentService::class)->releaseUnpaidCommitments($order);
+
+        $method = $attempt->payment_method instanceof OrderPaymentMethod
+            ? $attempt->payment_method
+            : OrderPaymentMethod::from((string) $attempt->payment_method);
+
+        $payment = OrderPayment::query()->create([
+            'payment_reference' => $this->sequences->nextCode('payment_reference', 'NB-PAY-', 5),
+            'order_id' => $order->id,
+            'payment_method' => $method,
+            'gateway' => $this->gateway->isSandbox() ? 'sandbox' : 'razorpay',
+            'is_sandbox' => $this->gateway->isSandbox(),
+            'status' => OrderPaymentRecordStatus::ReconciliationRequired,
+            'expected_amount_paise' => $finalPayablePaise,
+            'captured_amount_paise' => $capturedPaise,
+            'gateway_order_id' => $attempt->razorpay_order_id,
+            'gateway_payment_id' => $razorpayPaymentId,
+            'paid_at' => now(),
+            'idempotency_key' => 'capture-'.$attempt->public_reference,
+            'payload_hash' => hash('sha256', (string) json_encode([
+                'checkout_payment_attempt_id' => $attempt->id,
+                'order_id' => $order->id,
+                'amount_paise' => $capturedPaise,
+            ])),
+            'reconciliation_notes' => $note,
+            'created_by' => $actor->id,
+        ]);
+
+        $razorpayRow = RazorpayPayment::query()->create([
+            'order_id' => $order->id,
+            'order_payment_id' => $payment->id,
+            'attempt_no' => 1,
+            'attempt_reference' => 'checkout-'.$attempt->public_reference,
+            'razorpay_order_id' => $attempt->razorpay_order_id,
+            'razorpay_payment_id' => $razorpayPaymentId,
+            'amount_paise' => $capturedPaise,
+            'currency' => 'INR',
+            'status' => RazorpayPaymentStatus::Captured,
+            'is_winning_capture' => true,
+            'signature_verified_at' => $verifiedVia === 'signature' ? now() : null,
+            'webhook_verified_at' => $verifiedVia === 'webhook' ? now() : null,
+            'captured_at' => now(),
+            'idempotency_key' => 'capture-'.$attempt->public_reference,
+            'gateway_response_snapshot' => $snapshot,
+        ]);
+
+        OrderPaymentEvent::query()->create([
+            'order_payment_id' => $payment->id,
+            'razorpay_payment_id' => $razorpayRow->id,
+            'event_type' => 'amount_mismatch',
+            'from_status' => OrderPaymentRecordStatus::Initiated->value,
+            'to_status' => OrderPaymentRecordStatus::ReconciliationRequired->value,
+            'raw_payload' => $snapshot,
+            'notes' => $note,
+            'actor_user_id' => $actor->id,
+            'processing_status' => 'processed',
+            'processed_at' => now(),
+        ]);
+
+        $previousPaymentStatus = $order->payment_status->value;
+        $previousOrderStatus = $order->order_status->value;
+        $previousDeliveryStatus = $order->delivery_status->value;
+        $cancellationReason = 'Order voided: the price changed while payment was in progress. The captured amount is being refunded.';
+
+        $order->update([
+            'payment_status' => OrderPaymentStatus::ReconciliationRequired,
+            'order_status' => OrderStatus::Cancelled,
+            'delivery_status' => OrderDeliveryStatus::Cancelled,
+            'cancelled_at' => now(),
+            'cancelled_by' => $actor->id,
+            'cancellation_reason' => $cancellationReason,
+            'updated_by' => $actor->id,
+        ]);
+
+        $this->lifecycle->recordTransition($order, 'payment', $previousPaymentStatus, OrderPaymentStatus::ReconciliationRequired->value, $actor, 'Payment amount mismatch');
+        $this->lifecycle->recordTransition($order, 'order', $previousOrderStatus, OrderStatus::Cancelled->value, $actor, $cancellationReason);
+        $this->lifecycle->recordTransition($order, 'delivery', $previousDeliveryStatus, OrderDeliveryStatus::Cancelled->value, $actor, $cancellationReason);
+
+        $attempt->update([
+            'status' => CheckoutPaymentAttemptStatus::Failed,
+            'failed_at' => now(),
+            'failure_code' => self::FAILURE_PAYABLE_AMOUNT_CHANGED,
+            'failure_message' => substr($note, 0, 500),
+            'razorpay_payment_id' => $razorpayPaymentId,
+            'order_id' => $order->id,
+            'gateway_response_snapshot' => $snapshot,
+        ]);
+
+        return [
+            'outcome' => 'repriced',
+            'order' => null,
+            'voided_order' => $order->fresh() ?? $order,
+            'auto_refund' => false,
+            'payment' => $payment->fresh() ?? $payment,
+        ];
+    }
+
+    /**
+     * Queue and attempt the refund for a capture that could not become an order.
+     *
+     * Runs after the capture transaction has committed, so a gateway failure can never roll back the
+     * voided-order, payment or refund records. The refund request is idempotent per payment; a failed
+     * or uncertain gateway attempt stays Failed / reconciliation_required on the existing refund row
+     * and is retried from the admin refunds page.
+     */
+    private function refundVoidedCapture(User $actor, CheckoutPaymentAttempt $attempt, Order $order, OrderPayment $payment): void
+    {
+        $refunds = app(OrderRefundService::class);
+
+        try {
+            $refund = $refunds->createMismatchRefundRequest(
+                $actor,
+                $order,
+                $payment,
+                "Final payable {$order->payable_amount_paise} paise differs from captured {$payment->captured_amount_paise} paise (checkout attempt {$attempt->public_reference}).",
+            );
+        } catch (Throwable $exception) {
+            // The voided order and its reconciliation_required payment are already committed; an admin
+            // can queue the same idempotent refund via payment reconciliation ("refund_captured").
+            report($exception);
+
+            return;
+        }
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::PaymentAmountMismatch,
+            title: 'Payment amount mismatch',
+            message: "Order {$order->order_code} was voided because the final payable amount changed during payment; the captured amount is being refunded.",
+            actionUrl: route('admin.refunds.index'),
+            relatedType: CheckoutPaymentAttempt::class,
+            relatedId: $attempt->id,
+            meta: [
+                'order_code' => $order->order_code,
+                'refund_reference' => $refund->refund_reference,
+                'captured_paise' => (int) $payment->captured_amount_paise,
+                'final_payable_paise' => (int) $order->payable_amount_paise,
+            ],
+            dedupeKey: 'payment.amount_mismatch:repriced:'.$attempt->id,
+        );
+
+        if (! in_array($refund->status, [OrderRefundStatus::Pending, OrderRefundStatus::Failed], true)) {
+            return;
+        }
+
+        try {
+            $refunds->approveAndProcessRefund($actor, $refund, enforcePermission: false);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
     }
 
     /**
@@ -529,6 +754,7 @@ class CheckoutPaymentAttemptService
         return CheckoutPaymentAttempt::query()
             ->where('customer_profile_id', $profile->id)
             ->where('cart_id', $cart->id)
+            ->whereNull('order_id')
             ->whereIn('status', [
                 CheckoutPaymentAttemptStatus::Initiated->value,
                 CheckoutPaymentAttemptStatus::Failed->value,
@@ -752,7 +978,7 @@ class CheckoutPaymentAttemptService
 
         try {
             $deliveryDate = Carbon::parse((string) ($data['scheduled_delivery_date'] ?? ''), 'Asia/Kolkata')->startOfDay();
-        } catch (\Throwable) {
+        } catch (Throwable) {
             throw ValidationException::withMessages([
                 'scheduled_delivery_date' => 'Enter a valid delivery date.',
             ]);

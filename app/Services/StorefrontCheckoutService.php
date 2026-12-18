@@ -420,7 +420,6 @@ class StorefrontCheckoutService
         $regularUnitPrice = (int) $package->selling_price_paise;
         $dealUnitPrice = $deal !== null ? (int) $deal['deal_unit_price_paise'] : null;
         $dealDiscount = $deal !== null ? (int) $deal['deal_discount_paise'] : 0;
-        $unitPrice = $dealUnitPrice ?? $regularUnitPrice;
         $qty = (int) $item->quantity;
         $lineSubtotal = $regularUnitPrice * $qty;
         $mainCoupon = (int) ($couponShare['main_coupon_discount_paise'] ?? 0);
@@ -438,7 +437,9 @@ class StorefrontCheckoutService
             'sku_code_snapshot' => $product->sku,
             'unit_quantity_snapshot' => (int) $product->unit_quantity,
             'unit_of_measure_snapshot' => $package->unit_of_measure->value,
-            'unit_price_paise' => $unitPrice,
+            // Phase 10 convention (see OrderService): unit_price_paise is always the regular price;
+            // the charged deal unit lives in deal_unit_price_paise.
+            'unit_price_paise' => $regularUnitPrice,
             'selling_price_paise_snapshot' => $regularUnitPrice,
             'mrp_paise_snapshot' => $package->actual_price_paise !== null ? (int) $package->actual_price_paise : null,
             'regular_unit_price_paise' => $regularUnitPrice,

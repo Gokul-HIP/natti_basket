@@ -446,7 +446,7 @@ class StorefrontProductDetailFixesTest extends TestCase
         $this->assertSame(120000, $order->payable_amount_paise - $order->delivery_charge_paise);
 
         $line = $order->items->first();
-        $this->assertSame(4000, $line->unit_price_paise);
+        $this->assertSame(5000, $line->unit_price_paise);
         $this->assertSame(5000, $line->regular_unit_price_paise);
         $this->assertSame(4000, $line->deal_unit_price_paise);
         $this->assertSame(30000, $line->deal_discount_paise);

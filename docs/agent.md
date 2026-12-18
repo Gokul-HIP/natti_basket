@@ -1,78 +1,115 @@
-# NaatiBasket — Final Regression Audit for Five Storefront Fixes
+# NaatiBasket — Deal of the Day Pricing Integrity and Test Isolation Fixes
 
-The five storefront fixes have been implemented. Perform a read-only audit first, followed by targeted tests. Do not expand the implementation.
+Implement the approved corrections identified in the Deal of the Day pricing audit.
 
-## 1. Safeguards
+## Approved business decisions
 
-- Inspect `git status` and the complete diff for the storefront changes.
-- Preserve all existing dirty and untracked files.
-- Do not reset, stash, revert or overwrite unrelated work.
-- Do not commit, push or deploy.
+1. Fix the incorrect `order_items.unit_price_paise` snapshot.
+2. Fix captured-payment versus final-order-amount mismatch.
+3. Retain proportional package deal pricing:
+   - Reference package determines the deal discount percentage.
+   - Apply the same percentage to other package selling prices.
+   - Use half-up paise rounding.
+4. Coupon eligibility must be package-specific, not product-wide.
+5. Fix `Phase8ConcurrencyTest` so it cleans up its own committed test records.
+
+## A. Correct order-item price snapshots
+
+Inspect `StorefrontCheckoutService::createPackageOrderItem()` and the existing Phase 10 order-item conventions.
+
+Requirements:
+- `unit_price_paise` must retain the regular package selling price.
+- `deal_unit_price_paise` must store the actual charged deal price.
+- Preserve the regular line subtotal and deal discount in their correct existing columns.
+- Ensure line net, order discount, payable amount, reporting and refund calculations remain consistent.
+- Update order detail, admin order detail and invoice presentation where necessary to display the actual charged deal price clearly.
+- Do not rewrite historical order records.
+
+Add tests proving the regular unit price, deal unit price, subtotal, discount and net amount are all correct.
+
+## B. Prevent payment capture amount mismatches
+
+Inspect the complete existing lifecycle:
+- Payment attempt creation.
+- Price fingerprint and revalidation.
+- Verified capture processing.
+- Storefront order placement.
+- Payment state transitions.
+- Refund compensation and reconciliation.
+- Duplicate and delayed webhook handling.
+
+Requirements:
+- The final server-calculated order payable amount must equal the verified captured amount before the order can become paid.
+- If the deal expires, a product price changes, or any other pricing change makes the final payable amount differ from the captured amount, do not leave the order marked paid.
+- Use the existing idempotent refund/compensation mechanism.
+- Persist sufficient state to make failed refunds retryable and auditable.
+- Duplicate webhook/capture events must not trigger duplicate refunds.
+- Do not call an external refund API inside a database transaction that could roll back its result.
+- Preserve the existing successful payment flow when amounts match.
+- Do not introduce a new payment state machine or redundant refund tables.
+
+Add regression tests for:
+1. Deal remains active and captured amount matches.
+2. Deal expires between attempt creation and capture.
+3. Regular product price changes between attempt creation and capture.
+4. Captured amount is greater than the final payable amount.
+5. Captured amount is lower than the final payable amount.
+6. Refund succeeds.
+7. Refund fails and remains retryable.
+8. Duplicate capture/webhook does not create a second refund.
+9. Order and cart state remain consistent after compensation.
+
+Use exact integer-paise assertions.
+
+## C. Package-specific deal and coupon eligibility
+
+Keep the approved proportional package pricing rule.
+
+Requirements:
+- The reference package establishes the discount percentage.
+- Other package prices receive the same percentage discount.
+- Use integer paise and half-up rounding.
+- The actual selected package determines whether the cart line is a deal line.
+- A deal on one package must not automatically exclude other packages of the same product from coupon eligibility.
+- Verify cart, checkout, order snapshots, coupon calculations, automatic offers and refunds all use the selected package's actual deal status.
+- Preserve weekly basket and free gift pricing rules.
+
+Add tests for a product with multiple packages where only the reference package is selected as a deal.
+
+## D. Fix Phase8ConcurrencyTest cleanup
+
+Inspect the test's subprocesses and committed database writes.
+
+Requirements:
+- Clean up only records created by this test.
+- Capture created record IDs where possible, including records created by subprocesses.
+- Ensure cleanup executes even when assertions or subprocesses fail.
+- Do not truncate tables or delete shared fixtures.
+- Do not modify application concurrency behavior merely to make the test pass.
+- Reproduce the reported test-order failure before and after the correction.
+
+## E. Verification
+
+Run:
+- New pricing and payment regression tests.
+- Existing Phase 10 promotion and checkout tests.
+- Razorpay payment tests.
+- S5 storefront fulfillment tests.
+- Storefront catalogue and weekly basket tests.
+- Phase8ConcurrencyTest followed by the previously affected suites.
+- Relevant reporting and refund tests.
+
+Report exact pass/fail counts and identify any remaining unrelated failures. Do not label failures as test-order artefacts unless reproduced and explained.
+
+## Safeguards
+
+- Inspect `git status` first.
+- Preserve every existing user change, including dirty and untracked files.
+- Do not reset, stash, discard or revert unrelated changes.
 - Use `naatibasket_test` only.
-- Do not run migrations or modify `naatibasket`.
-- Do not start Profile, Refunds, Wallet, Referral or Reports Stage 4.
+- Never migrate, seed, truncate or write to `naatibasket`.
+- Do not modify unrelated profile, wallet, referral, support or Reports functionality.
+- No commit, push or deployment.
+- Do not start another implementation phase.
 
-## 2. Deal of the Day — pricing audit
-
-Trace the new Deal of the Day price through:
-
-- Catalogue listing and product detail.
-- Selected package pricing.
-- Cart calculations and persistence.
-- Checkout repricing.
-- Order and order-item snapshots.
-- Payment-attempt fingerprint and verification.
-- Refund calculations and historical order display.
-
-Verify interactions with:
-
-- Manual and automatic coupons.
-- Last-Minute Additions.
-- Weekly Vegetable Baskets.
-- Free gifts and gift eligibility thresholds.
-- Multiple product packages.
-- Deal activation, expiry and checkout between those transitions.
-
-Use exact integer-paise calculations.
-
-**Important business-rule question:** The implementation introduces proportional Deal of the Day pricing for packages other than the campaign's reference package. Do not assume this is correct. Identify the previous behaviour, explain the new calculation with examples, and recommend whether it should remain. Do not change it without reporting the finding first.
-
-Confirm that historical paid orders and their snapshots remain unchanged.
-
-## 3. Regression test failures
-
-Investigate the five order-dependent failures reported in the wider test run.
-
-- Identify the exact shared state or test-order dependency.
-- Determine whether the failures are caused by the new changes or existed beforehand.
-- Do not change unrelated business logic.
-- Do not dismiss failures solely because individual tests pass in isolation.
-- Report the four Phase 9 failures separately; do not fix them.
-
-Run the relevant suites in the same combined order that previously produced failures.
-
-## 4. Verify the other four storefront fixes
-
-Confirm that the final implementation still satisfies:
-
-- Product detail Add to Cart preserves package, quantity, stock limits and cart merging.
-- Recommendations never expose another customer's purchase history.
-- Agronomist card appears only for valid product-level approval.
-- All eligible LMA products appear, while unavailable products remain excluded.
-
-## 5. Final report
-
-Return:
-
-1. Deal pricing calculation and interaction audit.
-2. Whether proportional package pricing is an approved business rule or requires a decision.
-3. Historical order integrity results.
-4. Results for coupons, LMA, weekly baskets and free gifts.
-5. Explanation of the five order-dependent failures.
-6. Focused and combined test results with exact counts.
-7. Any confirmed defects, with file and method references.
-8. Git and database safeguard confirmation.
-
-Do not make additional code changes unless a specific regression is confirmed. If one is confirmed, report its root cause and proposed minimal correction before implementing it.
-
-Stop after this audit.
+Stop after these corrections and provide a detailed implementation and verification report.

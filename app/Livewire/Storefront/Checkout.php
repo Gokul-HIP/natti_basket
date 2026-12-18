@@ -343,6 +343,14 @@ class Checkout extends Component
         }
 
         $order = $result['order'] ?? null;
+        if ($order === null && in_array($result['outcome'] ?? null, ['repriced', 'repriced_duplicate'], true)) {
+            $this->awaitingGateway = false;
+            $this->paymentMessage = 'Prices changed while your payment was being processed, so no order was placed. The amount paid is being refunded and your cart is unchanged.';
+            $this->addError('payment', $this->paymentMessage);
+
+            return;
+        }
+
         if ($order === null) {
             $this->paymentMessage = 'Payment was received but the order could not be confirmed yet. Support has been notified.';
             $this->addError('payment', $this->paymentMessage);

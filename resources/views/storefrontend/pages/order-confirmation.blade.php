@@ -114,7 +114,14 @@
                                     <b>{{ $item->product_name_snapshot }}</b>
                                     <span>{{ \App\Livewire\Storefront\Orders::packageLabel($item) }}</span>
                                 </div>
-                                <strong>{{ $formatPaise((int) $item->line_subtotal_paise) }}</strong>
+                                @if ((int) $item->deal_discount_paise > 0)
+                                    <strong data-testid="confirmation-item-deal-{{ $item->id }}">
+                                        <s class="muted">{{ $formatPaise((int) $item->line_subtotal_paise) }}</s>
+                                        {{ $formatPaise((int) $item->line_subtotal_paise - (int) $item->deal_discount_paise) }}
+                                    </strong>
+                                @else
+                                    <strong>{{ $formatPaise((int) $item->line_subtotal_paise) }}</strong>
+                                @endif
                             </li>
                         @endforeach
                     </ul>
@@ -128,12 +135,18 @@
                             <dt>Delivery fee</dt>
                             <dd>{{ (int) $order->delivery_charge_paise === 0 ? 'Free' : $formatPaise((int) $order->delivery_charge_paise) }}</dd>
                         </div>
+                        @if ((int) $order->deal_discount_paise > 0)
+                            <div class="is-good" data-testid="confirmation-deal-discount">
+                                <dt>Deal discount</dt>
+                                <dd>−{{ $formatPaise((int) $order->deal_discount_paise) }}</dd>
+                            </div>
+                        @endif
                         @if ((int) $order->coupon_discount_paise > 0)
                             <div class="is-good" data-testid="confirmation-coupon-discount">
                                 <dt>Discount</dt>
                                 <dd>−{{ $formatPaise((int) $order->coupon_discount_paise) }}</dd>
                             </div>
-                        @elseif ((int) $order->discount_paise > 0)
+                        @elseif ((int) $order->discount_paise > 0 && (int) $order->discount_paise !== (int) $order->deal_discount_paise)
                             <div class="is-good">
                                 <dt>Discount</dt>
                                 <dd>−{{ $formatPaise((int) $order->discount_paise) }}</dd>

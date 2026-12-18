@@ -427,7 +427,14 @@
                                         </div>
                                         <div class="breakdown-line__price">
                                             <b>{{ OrdersPage::formatPaise((int) $item->merchandiseNetPaise()) }}</b>
-                                            <span class="muted">{{ OrdersPage::formatPaise((int) $item->unit_price_paise) }} each</span>
+                                            @if ($item->deal_unit_price_paise !== null)
+                                                <span class="muted" data-testid="order-item-deal-unit-{{ $item->id }}">
+                                                    <s>{{ OrdersPage::formatPaise((int) $item->unit_price_paise) }}</s>
+                                                    {{ OrdersPage::formatPaise((int) $item->deal_unit_price_paise) }} each
+                                                </span>
+                                            @else
+                                                <span class="muted">{{ OrdersPage::formatPaise((int) $item->unit_price_paise) }} each</span>
+                                            @endif
                                         </div>
                                     </li>
                                 @endforeach

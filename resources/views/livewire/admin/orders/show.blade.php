@@ -112,9 +112,22 @@
                                         <div class="font-medium text-[var(--nb-text-primary)]">{{ $item->product_name_snapshot }}</div>
                                         <div class="text-xs text-[var(--nb-text-secondary)]">{{ $item->unit_quantity_snapshot }} {{ $item->unit_of_measure_snapshot }}</div>
                                     </td>
-                                    <td class="py-2.5 pr-4">₹{{ number_format($item->unit_price_paise / 100, 2) }}</td>
+                                    <td class="py-2.5 pr-4" data-testid="admin-order-item-unit-{{ $item->id }}">
+                                        @if ($item->deal_unit_price_paise !== null)
+                                            <s class="text-xs text-[var(--nb-text-secondary)]">₹{{ number_format($item->unit_price_paise / 100, 2) }}</s>
+                                            <span class="font-medium">₹{{ number_format($item->deal_unit_price_paise / 100, 2) }}</span>
+                                            <div class="text-xs text-[var(--nb-text-secondary)]">Deal price</div>
+                                        @else
+                                            ₹{{ number_format($item->unit_price_paise / 100, 2) }}
+                                        @endif
+                                    </td>
                                     <td class="py-2.5 pr-4">{{ $item->quantity }}</td>
-                                    <td class="py-2.5 text-right font-medium">₹{{ number_format($item->line_subtotal_paise / 100, 2) }}</td>
+                                    <td class="py-2.5 text-right font-medium">
+                                        ₹{{ number_format($item->line_subtotal_paise / 100, 2) }}
+                                        @if ((int) $item->deal_discount_paise > 0)
+                                            <div class="text-xs font-normal text-[var(--nb-text-secondary)]">Deal −₹{{ number_format($item->deal_discount_paise / 100, 2) }}</div>
+                                        @endif
+                                    </td>
                                 </tr>
                             @endforeach
                         </tbody>
@@ -124,6 +137,9 @@
                     <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Subtotal</span><span>₹{{ number_format($order->subtotal_paise / 100, 2) }}</span></div>
                     @if ((int) $order->discount_paise > 0)
                         <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Promo discount</span><span>-₹{{ number_format($order->discount_paise / 100, 2) }}</span></div>
+                    @endif
+                    @if ((int) $order->deal_discount_paise > 0)
+                        <div class="flex justify-between text-[var(--nb-text-secondary)]" data-testid="admin-order-deal-discount"><span>Deal of the Day</span><span>-₹{{ number_format($order->deal_discount_paise / 100, 2) }}</span></div>
                     @endif
                     @if ((int) $order->coupon_discount_paise > 0)
                         @php

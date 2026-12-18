@@ -114,7 +114,10 @@ class InvoiceService
             'package_label' => $item->package_label_snapshot,
             'quantity' => (string) $item->quantity,
             'unit_price_paise' => (int) $item->unit_price_paise,
+            'deal_unit_price_paise' => $item->deal_unit_price_paise !== null ? (int) $item->deal_unit_price_paise : null,
+            'deal_discount_paise' => (int) $item->deal_discount_paise,
             'line_subtotal_paise' => (int) $item->line_subtotal_paise,
+            'net_line_paise' => (int) $item->net_line_paise,
             'components' => $item->line_type === OrderItemLineType::WeeklyBasket ? $item->components_snapshot : null,
         ];
     }

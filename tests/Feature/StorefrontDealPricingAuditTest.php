@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\AccountStatus;
 use App\Enums\AddressType;
+use App\Enums\AdminRole;
 use App\Enums\CouponApplicationMode;
 use App\Enums\CouponDiscountType;
 use App\Enums\CouponEligibilityScope;
@@ -12,6 +13,7 @@ use App\Enums\DeliverySlot;
 use App\Enums\OrderPaymentMethod;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\UnitOfMeasure;
+use App\Livewire\Storefront\Orders as StorefrontOrders;
 use App\Models\Area;
 use App\Models\Cart;
 use App\Models\CartWeeklyBasketLine;
@@ -34,6 +36,7 @@ use App\Services\CartGiftService;
 use App\Services\CartService;
 use App\Services\CheckoutPaymentAttemptService;
 use App\Services\DealCampaignService;
+use App\Services\InvoiceService;
 use App\Services\OrderMerchandiseRefundAccounting;
 use App\Services\StorefrontCartPromotionService;
 use App\Services\StorefrontCheckoutService;
@@ -41,11 +44,13 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use ReflectionMethod;
 use Tests\TestCase;
 
 /**
- * Read-only-in-spirit audit of the Deal of the Day price in integer paise across cart,
- * promotions, checkout, order snapshots, refunds and the payment attempt.
+ * Deal of the Day price in integer paise across cart, promotions, checkout, order snapshots,
+ * order/invoice presentation and refunds.
  */
 class StorefrontDealPricingAuditTest extends TestCase
 {
@@ -113,12 +118,7 @@ class StorefrontDealPricingAuditTest extends TestCase
         $this->assertSame(156000, (int) $order->items->sum('net_line_paise'));
     }
 
-    /**
-     * Characterisation of a CONFIRMED defect: the storefront stores the deal unit in unit_price_paise,
-     * whereas OrderService (Phase 10 convention) stores the regular unit there, so
-     * unit_price_paise x quantity != line_subtotal_paise for storefront deal lines.
-     */
-    public function test_known_defect_storefront_deal_line_stores_deal_price_in_unit_price_column(): void
+    public function test_storefront_deal_line_keeps_regular_unit_price_and_stores_the_charged_deal_price_separately(): void
     {
         [$user, $profile] = $this->makeCustomer();
         [$onion, $onionPack] = $this->makeProduct('Aud Unit Onion', 5000);
@@ -126,11 +126,62 @@ class StorefrontDealPricingAuditTest extends TestCase
         $this->makeDeal($onion, 4000);
         app(CartService::class)->add($user, $onion->id, $onionPack->id, 30);
 
-        $item = $this->place($user, $profile, 'aud-unit', null)->items->firstOrFail();
+        $order = $this->place($user, $profile, 'aud-unit', null);
+        $item = $order->items->firstOrFail();
 
-        $this->assertSame(150000, (int) $item->line_subtotal_paise);
-        $this->assertSame(4000, (int) $item->unit_price_paise); // Phase 10 convention would be 5000.
+        // Phase 10 convention (same as OrderService): unit_price_paise is the regular price.
+        $this->assertSame(5000, (int) $item->unit_price_paise);
         $this->assertSame(5000, (int) $item->regular_unit_price_paise);
+        $this->assertSame(4000, (int) $item->deal_unit_price_paise);
+        $this->assertSame(150000, (int) $item->line_subtotal_paise);
+        $this->assertSame((int) $item->unit_price_paise * 30, (int) $item->line_subtotal_paise);
+        $this->assertSame(30000, (int) $item->deal_discount_paise);
+        $this->assertSame((int) $item->deal_unit_price_paise * 30, (int) $item->line_subtotal_paise - (int) $item->deal_discount_paise);
+        $this->assertSame(120000, (int) $item->net_line_paise);
+        $this->assertSame(120000, $item->merchandiseNetPaise());
+        $this->assertSame(150000, (int) $order->subtotal_paise);
+        $this->assertSame(30000, (int) $order->discount_paise);
+        $this->assertSame(120000, (int) $order->payable_amount_paise - (int) $order->delivery_charge_paise);
+    }
+
+    public function test_deal_line_is_presented_with_regular_and_charged_prices_in_order_views_and_invoice_snapshot(): void
+    {
+        [$user, $profile] = $this->makeCustomer();
+        [$onion, $onionPack] = $this->makeProduct('Aud Display Onion', 5000);
+        $this->stock($onion);
+        $this->makeDeal($onion, 4000);
+        app(CartService::class)->add($user, $onion->id, $onionPack->id, 30);
+        $order = $this->place($user, $profile, 'aud-display', null);
+        $item = $order->items->firstOrFail();
+
+        Livewire::actingAs($user)
+            ->test(StorefrontOrders::class)
+            ->call('openOrder', $order->order_code)
+            ->assertSeeHtml('data-testid="order-item-deal-unit-'.$item->id.'"')
+            ->assertSee('Deal Discount');
+
+        $this->actingAs($user)
+            ->withSession(['storefront.confirmed_order_code' => $order->order_code])
+            ->get(route('storefront.order-confirmation'))
+            ->assertOk()
+            ->assertSeeHtml('data-testid="confirmation-item-deal-'.$item->id.'"')
+            ->assertSeeHtml('data-testid="confirmation-deal-discount"');
+
+        $admin = User::factory()->create(['account_status' => AccountStatus::Active]);
+        $admin->assignRole(AdminRole::SuperAdmin->value);
+        $this->actingAs($admin)
+            ->get(route('admin.orders.show', $order))
+            ->assertOk()
+            ->assertSeeHtml('data-testid="admin-order-item-unit-'.$item->id.'"')
+            ->assertSeeHtml('data-testid="admin-order-deal-discount"');
+
+        $snapshot = (new ReflectionMethod(InvoiceService::class, 'lineSnapshot'))
+            ->invoke(app(InvoiceService::class), $item);
+        $this->assertSame(5000, $snapshot['unit_price_paise']);
+        $this->assertSame(4000, $snapshot['deal_unit_price_paise']);
+        $this->assertSame(30000, $snapshot['deal_discount_paise']);
+        $this->assertSame(150000, $snapshot['line_subtotal_paise']);
+        $this->assertSame(120000, $snapshot['net_line_paise']);
     }
 
     public function test_coupon_that_only_targets_the_deal_product_gives_no_discount(): void
@@ -197,6 +248,75 @@ class StorefrontDealPricingAuditTest extends TestCase
         $this->assertSame(14, $deals->packageDealPrice($refProduct, $odd, $refRow)['deal_unit_paise']);
         // No strictly lower price -> no deal: pack 5 -> 4.5 -> 5 (not below 5).
         $this->assertNull($deals->packageDealPrice($refProduct, new ProductPackage(['selling_price_paise' => 5]), $refRow));
+    }
+
+    public function test_coupon_eligibility_follows_the_selected_package_not_the_whole_product(): void
+    {
+        [$user, $profile] = $this->makeCustomer();
+        [$product, $referencePack] = $this->makeProduct('Aud Package Specific', 100000);
+        $smallPack = ProductPackage::create([
+            'product_id' => $product->id, 'quantity' => 2, 'unit_of_measure' => UnitOfMeasure::Kilogram,
+            'selling_price_paise' => 400, 'actual_price_paise' => 500, 'is_default' => false, 'display_order' => 2,
+        ]);
+        $this->stock($product);
+        // Reference pack: 100000 -> 99900. Small pack: round(400 * 99900 / 100000) = 400, so no deal applies to it.
+        $this->makeDeal($product, 99900);
+        $this->makePercentCoupon('AUDPKG', 1000, [$product->id]);
+
+        app(CartService::class)->add($user, $product->id, $referencePack->id, 1);
+        app(CartService::class)->add($user, $product->id, $smallPack->id, 10);
+
+        $priced = app(StorefrontCartPromotionService::class)->priceForUser($user, 'AUDPKG');
+        $this->assertSame(104000, $priced['merchandise_subtotal_paise']);
+        $this->assertSame(100, $priced['deal_discount_paise']);
+        // 10% of the non-deal small packs only (4000); the deal reference pack is not discounted twice.
+        $this->assertSame(400, $priced['coupon_discount_paise']);
+        $this->assertSame(500, $priced['discount_paise']);
+        $this->assertSame(103500, $priced['merchandise_net_paise']);
+        $this->assertSame(4000, (int) $priced['coupon_calculation']['eligible_subtotal_paise']);
+
+        $order = $this->place($user, $profile, 'aud-pkg', 'AUDPKG');
+        $reference = $order->items->firstWhere('product_package_id', $referencePack->id);
+        $small = $order->items->firstWhere('product_package_id', $smallPack->id);
+
+        $this->assertSame([100000, 100, 0, 99900, 99900], [
+            (int) $reference->line_subtotal_paise, (int) $reference->deal_discount_paise,
+            (int) $reference->main_coupon_discount_paise, (int) $reference->net_line_paise,
+            (int) $reference->deal_unit_price_paise,
+        ]);
+        $this->assertSame([4000, 0, 400, 3600], [
+            (int) $small->line_subtotal_paise, (int) $small->deal_discount_paise,
+            (int) $small->main_coupon_discount_paise, (int) $small->net_line_paise,
+        ]);
+        $this->assertNull($small->deal_unit_price_paise);
+        $this->assertSame(500, (int) $order->discount_paise);
+        $this->assertSame(103500, (int) $order->items->sum('net_line_paise'));
+
+        // Refund accounting weights by each line's own net, so the deal status of the pack is respected.
+        $allocations = app(OrderMerchandiseRefundAccounting::class)->autoAllocateMerchandise($order->items, 3600);
+        $this->assertSame(3600, array_sum(array_column($allocations, 'amount_paise')));
+    }
+
+    public function test_automatic_offer_for_a_product_is_available_when_only_a_non_deal_package_is_in_the_cart(): void
+    {
+        [$user] = $this->makeCustomer();
+        [$product, $referencePack] = $this->makeProduct('Aud Auto Package', 100000);
+        $smallPack = ProductPackage::create([
+            'product_id' => $product->id, 'quantity' => 2, 'unit_of_measure' => UnitOfMeasure::Kilogram,
+            'selling_price_paise' => 400, 'actual_price_paise' => 500, 'is_default' => false, 'display_order' => 2,
+        ]);
+        $this->stock($product);
+        $this->makeDeal($product, 99900);
+        $coupon = $this->makePercentCoupon('AUDAUTOPKG', 1000, [$product->id]);
+        $coupon->forceFill(['application_mode' => CouponApplicationMode::Automatic])->save();
+
+        app(CartService::class)->add($user, $product->id, $referencePack->id, 1);
+        $dealOnly = app(StorefrontCartPromotionService::class)->priceForUser($user, null);
+        $this->assertSame([], $dealOnly['available_automatic_offers']);
+
+        app(CartService::class)->add($user, $product->id, $smallPack->id, 10);
+        $withSmallPack = app(StorefrontCartPromotionService::class)->priceForUser($user->fresh(), null);
+        $this->assertCount(1, $withSmallPack['available_automatic_offers']);
     }
 
     public function test_weekly_basket_is_not_repriced_and_gift_threshold_uses_charged_subtotal(): void
@@ -304,46 +424,6 @@ class StorefrontDealPricingAuditTest extends TestCase
         app(DealCampaignService::class)->sweepGuards();
 
         $this->assertSame($before, $this->orderFingerprint($order->id));
-    }
-
-    /**
-     * Characterisation of a CONFIRMED defect (audit finding): acceptVerifiedCapture() reprices live
-     * after the attempt amount was checked, so an order can be marked Paid for more than was
-     * captured. Invert these assertions once the correction is approved and implemented.
-     */
-    public function test_known_defect_deal_ending_between_payment_attempt_and_capture_leaves_order_underpaid(): void
-    {
-        [$user, $profile] = $this->makeCustomer();
-        [$onion, $onionPack] = $this->makeProduct('Aud Race Onion', 5000);
-        $this->stock($onion);
-        $this->makeDeal($onion, 4000, now()->subHour(), now()->addMinutes(10));
-        app(CartService::class)->add($user, $onion->id, $onionPack->id, 30);
-        $address = $this->makeAddress($profile);
-
-        $attempts = app(CheckoutPaymentAttemptService::class);
-        $started = $attempts->initiate($user, [
-            'customer_address_id' => $address->id,
-            'scheduled_delivery_date' => '2026-12-16',
-            'delivery_slot' => DeliverySlot::Morning->value,
-            'payment_method' => OrderPaymentMethod::Upi->value,
-            'idempotency_key' => 'aud-race',
-        ]);
-        $attempt = $started['attempt'];
-        $this->assertSame(120000, $attempt->amount_paise);
-
-        // Deal window closes while the customer is on the payment sheet.
-        Carbon::setTestNow(Carbon::parse('2026-12-15 10:15:00', 'Asia/Kolkata'));
-
-        $outcome = $attempts->acceptVerifiedCapture(
-            $user, $attempt, 'pay_race_1', (int) $attempt->amount_paise, 'INR', ['id' => 'pay_race_1'], 'signature',
-        );
-
-        $this->assertSame('won', $outcome['outcome']);
-        $order = $outcome['order'];
-        $this->assertSame(OrderPaymentStatus::Paid, $order->payment_status);
-        $this->assertSame(120000, (int) $attempt->amount_paise);
-        $this->assertSame(150000, (int) $order->payable_amount_paise);
-        $this->assertSame(120000, (int) $order->payments()->firstOrFail()->captured_amount_paise);
     }
 
     // ---------------------------------------------------------------------
