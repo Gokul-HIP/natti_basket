@@ -212,12 +212,12 @@ class Phase8SettingsAndMaintenanceTest extends TestCase
         $this->actingAs($storeManager)
             ->get(route('admin.dashboard'))
             ->assertStatus(503)
-            ->assertSee('Upgrading Naatibasket servers.');
+            ->assertSee('Upgrading '.brand()->name().' servers.');
 
         $this->actingAs($partnerUser)
             ->get(route('admin.partner.dashboard'))
             ->assertStatus(503)
-            ->assertSee('Upgrading Naatibasket servers.');
+            ->assertSee('Upgrading '.brand()->name().' servers.');
 
         $updateUri = app(HandleRequests::class)->getUpdateUri();
 

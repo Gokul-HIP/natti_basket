@@ -73,10 +73,10 @@ class Phase9ProductExperienceTest extends TestCase
             ->set('name', 'Desi Tomato')
             ->set('sku', 'NB-TOM-1')
             ->set('category_id', (string) $this->category->id)
-            ->set('selling_price_rupees', '40')
-            ->set('actual_price_rupees', '50')
-            ->set('unit_quantity', '1')
-            ->set('unit_of_measure', UnitOfMeasure::Kilogram->value)
+            ->set('packages.0.selling_price_rupees', '40')
+            ->set('packages.0.actual_price_rupees', '50')
+            ->set('packages.0.quantity', '1')
+            ->set('packages.0.unit_of_measure', UnitOfMeasure::Kilogram->value)
             ->call('save')
             ->assertHasNoErrors();
 
@@ -401,10 +401,10 @@ class Phase9ProductExperienceTest extends TestCase
             ->set('name', 'Organic Beetroot')
             ->set('sku', 'NB-BET-1')
             ->set('category_id', (string) $this->category->id)
-            ->set('selling_price_rupees', '50')
-            ->set('actual_price_rupees', '60')
-            ->set('unit_quantity', '1')
-            ->set('unit_of_measure', UnitOfMeasure::Kilogram->value)
+            ->set('packages.0.selling_price_rupees', '50')
+            ->set('packages.0.actual_price_rupees', '60')
+            ->set('packages.0.quantity', '1')
+            ->set('packages.0.unit_of_measure', UnitOfMeasure::Kilogram->value)
             ->call('save')
             ->assertHasNoErrors();
 
@@ -461,7 +461,7 @@ class Phase9ProductExperienceTest extends TestCase
         Livewire::actingAs($this->admin)
             ->test(ProductForm::class, ['product' => $beetroot])
             ->set('name', 'Organic Red Beetroot')
-            ->set('selling_price_rupees', '48')
+            ->set('packages.0.selling_price_rupees', '48')
             ->call('save')
             ->assertHasNoErrors();
 

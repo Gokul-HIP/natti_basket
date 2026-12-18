@@ -278,8 +278,11 @@ class Phase9ExtensionAgronomistPortalTest extends TestCase
 
     public function test_invite_setup_token_activation_single_use_public_register_disabled_and_audit_logs(): void
     {
-        // Public registration is disabled
-        $this->get('/register')->assertNotFound();
+        // Customer sign-up at /register is intentionally public; agronomists have no public sign-up route
+        // and the portal is unreachable without an invited, activated account.
+        $this->get('/register')->assertOk();
+        $this->get('/agronomist/register')->assertNotFound();
+        $this->get('/agronomist/dashboard')->assertRedirect(route('login'));
 
         $agrService = app(AgronomistService::class);
         $agr = $agrService->create($this->admin, [

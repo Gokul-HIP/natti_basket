@@ -219,10 +219,10 @@ class Phase5CatalogueUiTest extends TestCase
             ->set('name_kn', 'ನಾಟಿ ಟೊಮೆಟೊ')
             ->set('sku', 'NB-PRD-9001')
             ->set('category_id', (string) $cat->id)
-            ->set('unit_quantity', '1')
-            ->set('unit_of_measure', UnitOfMeasure::Kilogram->value)
-            ->set('selling_price_rupees', '38.00')
-            ->set('actual_price_rupees', '45.00')
+            ->set('packages.0.quantity', '1')
+            ->set('packages.0.unit_of_measure', UnitOfMeasure::Kilogram->value)
+            ->set('packages.0.selling_price_rupees', '38.00')
+            ->set('packages.0.actual_price_rupees', '45.00')
             ->set('pendingUploads', [$img1, $img2])
             ->set('pendingUploads', [$img3])
             ->call('removeStagedImage', 1)
@@ -304,13 +304,13 @@ class Phase5CatalogueUiTest extends TestCase
             ->set('name', 'Invalid Onion')
             ->set('sku', 'NB-PRD-9991')
             ->set('category_id', (string) $cat->id)
-            ->set('unit_quantity', '1')
-            ->set('unit_of_measure', UnitOfMeasure::Kilogram->value)
-            ->set('selling_price_rupees', '60.00')
-            ->set('actual_price_rupees', '40.00')
+            ->set('packages.0.quantity', '1')
+            ->set('packages.0.unit_of_measure', UnitOfMeasure::Kilogram->value)
+            ->set('packages.0.selling_price_rupees', '60.00')
+            ->set('packages.0.actual_price_rupees', '40.00')
             ->set('pendingUploads', [$validImg])
             ->call('save')
-            ->assertHasErrors(['selling_price_rupees']);
+            ->assertHasErrors(['packages']);
 
         $this->assertSame([], Storage::disk(CatalogueMediaService::DISK)->files(CatalogueMediaService::DIRECTORY_PRODUCTS));
     }
