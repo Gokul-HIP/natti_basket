@@ -5,8 +5,10 @@ namespace App\Livewire\Admin\SupportTickets;
 use App\Enums\AccountStatus;
 use App\Enums\SupportTicketPriority;
 use App\Enums\SupportTicketStatus;
+use App\Events\SupportMessagePosted;
 use App\Models\SupportTicket;
 use App\Models\User;
+use App\Services\SupportChatSessionService;
 use App\Services\SupportTicketMediaService;
 use App\Services\SupportTicketService;
 use Illuminate\Contracts\View\View;
@@ -93,6 +95,51 @@ class Show extends Component
         $this->dispatch('support-scroll-latest');
     }
 
+    /**
+     * Pointer from support-realtime.js after a broadcast; the thread is rendered from the database.
+     */
+    public function receiveRealtime(): void
+    {
+        Gate::authorize('view', $this->ticket);
+        $this->syncTicketFromDatabase();
+    }
+
+    /**
+     * Client countdown reached zero: let the server confirm (and broadcast) the expiry.
+     */
+    public function refreshSession(SupportChatSessionService $sessions): void
+    {
+        Gate::authorize('view', $this->ticket);
+        $sessions->recordExpiryIfDue($this->ticket);
+        $this->syncTicketFromDatabase();
+    }
+
+    public function extendSession(SupportChatSessionService $sessions): void
+    {
+        Gate::authorize('extendSession', $this->ticket);
+        $actor = auth()->user();
+        abort_unless($actor !== null, 403);
+
+        $result = $sessions->extend($actor, $this->ticket);
+        $this->syncTicketFromDatabase();
+
+        $minutes = $sessions->extensionMinutes();
+        $this->dispatch(
+            'naati-toast',
+            type: 'success',
+            title: $result['outcome'] === 'duplicate' ? 'Already Extended' : 'Session Extended',
+            message: $result['outcome'] === 'duplicate'
+                ? 'The chat session was just extended.'
+                : "Chat session extended by {$minutes} minutes.",
+        );
+    }
+
+    private function syncTicketFromDatabase(): void
+    {
+        $this->ticket = $this->ticket->fresh() ?? $this->ticket;
+        $this->status = $this->ticket->status->value;
+    }
+
     public function assign(SupportTicketService $tickets): void
     {
         Gate::authorize('assign', $this->ticket);
@@ -136,7 +183,7 @@ class Show extends Component
         $this->dispatch('naati-toast', type: 'success', title: 'Status Updated', message: 'Ticket status saved.');
     }
 
-    public function render(): View
+    public function render(SupportChatSessionService $sessions): View
     {
         $this->ticket->load([
             'customerProfile.user',
@@ -166,6 +213,9 @@ class Show extends Component
             'canAssign' => Gate::allows('assign', $this->ticket),
             'canRespond' => Gate::allows('respond', $this->ticket),
             'canResolve' => Gate::allows('resolve', $this->ticket),
+            'canExtend' => Gate::allows('extendSession', $this->ticket),
+            'session' => $sessions->describe($this->ticket),
+            'staffChannel' => SupportMessagePosted::staffTicketChannel((int) $this->ticket->id),
             'maxFiles' => SupportTicketMediaService::MAX_FILES_PER_MESSAGE,
             'maxKb' => SupportTicketMediaService::MAX_FILE_SIZE_KB,
         ])->layout('layouts.admin', [

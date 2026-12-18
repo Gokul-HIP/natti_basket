@@ -1,4 +1,4 @@
-<div class="space-y-6">
+<div class="space-y-6" data-support-realtime-channels="{{ $realtimeChannel }}">
     <x-admin.page-header
         title="Support Tickets"
         subtitle="Customer support queue, assignment, and resolution."
@@ -63,6 +63,15 @@
                                     {{ $ticket->ticket_code }}
                                 </a>
                                 <p class="text-body-sm text-outline truncate max-w-[220px]">{{ $ticket->subject }}</p>
+                                @if (
+                                    ! in_array($ticket->status->value, ['resolved', 'closed'], true)
+                                    && $ticket->last_customer_reply_at !== null
+                                    && ($ticket->last_staff_reply_at === null || $ticket->last_customer_reply_at->gt($ticket->last_staff_reply_at))
+                                )
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning-text" data-testid="admin-ticket-awaiting-reply">
+                                        <span class="h-1.5 w-1.5 rounded-full bg-warning-text"></span>Awaiting reply
+                                    </span>
+                                @endif
                             </div>
                             @if (($ticket->attachments_count ?? 0) > 0)
                                 <span class="material-symbols-outlined text-[16px] text-outline mt-0.5" title="Has attachments">attach_file</span>

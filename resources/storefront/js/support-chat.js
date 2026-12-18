@@ -7,6 +7,11 @@
     const NEAR_BOTTOM_PX = 120;
     const isCoarsePointer = () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
+    // Binding state is kept in JS memory, not in data-* attributes: Livewire's Back/Forward cache
+    // restores page HTML (attributes included) but not listeners, so a DOM flag would lie.
+    const boundThreads = new WeakSet();
+    const boundTextareas = new WeakSet();
+
     let activeWorkspace = null;
     let savedScrollTop = null;
     let wasNearBottom = true;
@@ -103,7 +108,8 @@
         const hasText = ta ? ta.value.trim().length > 0 : false;
         const stats = uploader && window.nbSupportUploader ? window.nbSupportUploader.getStats(uploader) : { readyCount: 0, uploading: 0 };
         const busy = stats.uploading > 0 || form.dataset.submitting === '1';
-        const disabled = busy || (!hasText && stats.readyCount === 0);
+        const sessionBlocked = form.dataset.sessionBlocked === '1';
+        const disabled = busy || sessionBlocked || (!hasText && stats.readyCount === 0);
         submit.disabled = disabled;
     }
 
@@ -134,8 +140,8 @@
         updateWorkspaceHeight();
 
         const thread = getThread(ws);
-        if (thread && thread.dataset.chatThreadBound !== '1') {
-            thread.dataset.chatThreadBound = '1';
+        if (thread && !boundThreads.has(thread)) {
+            boundThreads.add(thread);
             prevMessageCount = getMessagesCount(thread);
             requestAnimationFrame(() => {
                 scrollThreadToBottom(thread, false);
@@ -153,8 +159,8 @@
         const ta = ws.querySelector('[data-chat-textarea]');
         if (ta) {
             autoSizeTextarea(ta);
-            if (ta.dataset.chatTaBound !== '1') {
-                ta.dataset.chatTaBound = '1';
+            if (!boundTextareas.has(ta)) {
+                boundTextareas.add(ta);
                 ta.addEventListener('input', () => {
                     autoSizeTextarea(ta);
                     syncSubmitButton(form);

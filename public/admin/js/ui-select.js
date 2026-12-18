@@ -9,6 +9,16 @@
     const SEARCH_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>';
     const CLOSE_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
 
+    /*
+     * Idempotency lives in JS memory, never in the DOM. Livewire's wire:navigate Back/Forward cache
+     * stores page HTML (outerHTML) and later re-creates the nodes from that string: attributes such as
+     * data-nb-cselect-bound and the generated wrapper markup survive, event listeners do not. A DOM
+     * marker therefore claims "already wired" for a node that has no listeners. WeakSets are keyed by
+     * the live node, so a restored node is correctly seen as new and gets wired exactly once.
+     */
+    const enhancedSelects = new WeakSet();
+    const changeBoundSelects = new WeakSet();
+
     let uidCounter = 0;
     let activeState = null; // { id, select, wrapper, trigger, isMobile }
     let portal = null;
@@ -170,21 +180,28 @@
         }
 
         let id = select.dataset.nbCselectId;
-        if (id && select.nextElementSibling && select.nextElementSibling.dataset.nbCselectFor === id) {
+        if (
+            enhancedSelects.has(select)
+            && id
+            && select.nextElementSibling
+            && select.nextElementSibling.dataset.nbCselectFor === id
+        ) {
             syncTriggerFromSelect(select, select.nextElementSibling);
             return;
         }
 
-        // Remove any orphaned duplicate trigger immediately following this select
+        // A wrapper that exists without this script having wired it (restored from the Back/Forward
+        // HTML snapshot, or orphaned by a morph) is dead markup: drop it and rebuild with listeners.
         if (select.nextElementSibling && select.nextElementSibling.classList && select.nextElementSibling.classList.contains('nb-cselect')) {
             select.nextElementSibling.remove();
         }
 
-        if (!id) {
+        if (!id || !enhancedSelects.has(select)) {
             uidCounter += 1;
-            id = `nb-cs-${uidCounter}`;
+            id = `nb-cs-${uidCounter}-${Math.random().toString(36).slice(2, 7)}`;
             select.dataset.nbCselectId = id;
         }
+        enhancedSelects.add(select);
 
         const isFullWidth = select.classList.contains('w-full')
             || !!select.closest('.field')
@@ -221,8 +238,8 @@
 
         syncTriggerFromSelect(select, wrapper);
 
-        if (!select.dataset.nbCselectBound) {
-            select.dataset.nbCselectBound = '1';
+        if (!changeBoundSelects.has(select)) {
+            changeBoundSelects.add(select);
             select.addEventListener('change', () => {
                 const w = select.nextElementSibling;
                 if (w && w.dataset.nbCselectFor === select.dataset.nbCselectId) {
@@ -265,6 +282,14 @@
 
     function ensurePortal() {
         if (portal && document.body.contains(portal)) return portal;
+        // Adopt a portal restored from a Back/Forward HTML snapshot instead of creating a duplicate id.
+        const restored = document.getElementById('nb-cselect-portal');
+        if (restored) {
+            portal = restored;
+            portal.hidden = true;
+            portal.innerHTML = '';
+            return portal;
+        }
         portal = document.createElement('div');
         portal.id = 'nb-cselect-portal';
         portal.className = 'nb-cselect-portal';

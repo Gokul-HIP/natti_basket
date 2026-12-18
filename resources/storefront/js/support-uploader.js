@@ -312,9 +312,12 @@
         input?.click();
     }
 
+    // JS-memory idempotency: a restored Back/Forward snapshot keeps data-* attributes but loses listeners.
+    const boundRoots = new WeakSet();
+
     function bindRoot(root) {
-        if (root.dataset.uploaderBound === '1') return;
-        root.dataset.uploaderBound = '1';
+        if (boundRoots.has(root)) return;
+        boundRoots.add(root);
         getState(root);
         render(root);
 

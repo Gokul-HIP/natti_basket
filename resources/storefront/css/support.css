@@ -1148,6 +1148,94 @@ body.nb-support-chat-locked {
   text-align: center;
 }
 
+/* Chat session status bar (sits inside the header card) */
+.nb-chat-session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  margin-top: 0.5rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--border, #e5ede8);
+  background: var(--secondary, #f2f9f4);
+  font-size: 0.8125rem;
+  color: var(--foreground, #13251b);
+}
+
+.nb-chat-session__dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: #1f9d63;
+  flex: none;
+}
+
+.nb-chat-session__label {
+  font-weight: 600;
+}
+
+.nb-chat-session__time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.nb-chat-session__time[hidden] {
+  display: none;
+}
+
+.nb-chat-session__meta {
+  color: var(--muted-foreground, #5c6e64);
+}
+
+.nb-chat-session__extend {
+  margin-left: auto;
+  min-height: 32px;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--primary, #176b4a);
+  background: var(--primary, #176b4a);
+  color: var(--primary-foreground, #ffffff);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nb-chat-session__extend[disabled] {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+.nb-chat-session--expiring {
+  border-color: #e0b24a;
+  background: #fff8e6;
+}
+
+.nb-chat-session--expiring .nb-chat-session__dot {
+  background: #d9961b;
+}
+
+.nb-chat-session--expired,
+.nb-chat-session--ended {
+  border-color: #e3a9a2;
+  background: #fdf0ee;
+}
+
+.nb-chat-session--expired .nb-chat-session__dot,
+.nb-chat-session--ended .nb-chat-session__dot {
+  background: #c8483a;
+}
+
+@media (max-width: 639px) {
+  .nb-chat-session {
+    margin-top: 0.4rem;
+    padding: 0.3rem 0.55rem;
+  }
+  .nb-chat-session__extend {
+    min-height: 44px;
+  }
+}
+
 /* Mobile bottom sheets for details / ticket info */
 .nb-chat-sheet-backdrop {
   position: fixed;

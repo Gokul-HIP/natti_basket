@@ -40,6 +40,32 @@ class SupportTicketPolicy
         return $user->can('support.respond');
     }
 
+    /**
+     * Extending or reopening a chat session needs the same permission as replying as staff.
+     * Customers never hold support.* permissions, so they can never extend their own session.
+     */
+    public function extendSession(User $user, SupportTicket $ticket): bool
+    {
+        return $user->can('support.respond');
+    }
+
+    /**
+     * Staff-side realtime channels carry internal notes, so they require the staff view permission
+     * (a customer who owns a ticket is not allowed on them).
+     */
+    public function subscribeAsStaff(User $user, SupportTicket $ticket): bool
+    {
+        return $user->can('support.view');
+    }
+
+    /**
+     * Customer-side realtime channel: only the ticket's owner.
+     */
+    public function subscribeAsCustomer(User $user, SupportTicket $ticket): bool
+    {
+        return $this->owns($user, $ticket);
+    }
+
     public function assign(User $user, SupportTicket $ticket): bool
     {
         return $user->can('support.assign');

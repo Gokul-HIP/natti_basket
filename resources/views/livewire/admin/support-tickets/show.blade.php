@@ -27,7 +27,7 @@
     $customerProfile = $ticket->customerProfile;
 @endphp
 
-<div class="nb-chat-shell nb-chat-shell--admin" data-support-chat-workspace>
+<div class="nb-chat-shell nb-chat-shell--admin" data-support-chat-workspace data-support-realtime-channels="{{ $staffChannel }}">
     <header class="nb-chat-head">
         <div class="nb-chat-head__top">
             <div class="nb-chat-head__title-wrap">
@@ -55,6 +55,8 @@
                 </x-admin.button>
             </div>
         </div>
+
+        <x-support.session-bar :session="$session" :can-extend="$canExtend" />
     </header>
 
     <div class="nb-chat-admin-grid">
@@ -84,6 +86,7 @@
                             <article
                                 wire:key="admin-msg-{{ $message->id }}"
                                 data-support-message
+                                data-message-id="{{ $message->id }}"
                                 class="max-w-[min(40rem,92%)] rounded-xl border p-3 {{ $align }} {{ $tone }}"
                             >
                                 <div class="mb-2 flex items-center gap-2 text-xs text-outline">
@@ -119,10 +122,21 @@
 
             @if ($canRespond)
                 <div class="nb-chat-composer-wrap">
+                    @if (! $session['can_staff_post'])
+                        <p class="nb-chat-closed-note mb-2" data-testid="admin-session-paused-note">
+                            Replies to the customer are paused because the chat session {{ $session['state'] === 'ended' ? 'has ended' : 'has expired' }}.
+                            @if ($canExtend && $session['state'] !== 'ended')
+                                Extend the session to continue; internal notes are still available.
+                            @else
+                                Internal notes are still available.
+                            @endif
+                        </p>
+                    @endif
                     <form
                         wire:submit="reply"
                         class="nb-chat-composer {{ $internal ? 'is-internal' : '' }}"
                         data-chat-composer
+                        data-session-blocked="{{ ! $session['can_staff_post'] && ! $internal ? '1' : '0' }}"
                         data-testid="admin-ticket-reply"
                     >
                         <div class="nb-chat-composer__toolbar">

@@ -9,6 +9,8 @@ use App\Enums\SupportTicketEventType;
 use App\Enums\SupportTicketPriority;
 use App\Enums\SupportTicketStatus;
 use App\Events\AdminOperationalAlertOccurred;
+use App\Events\SupportMessagePosted;
+use App\Exceptions\SupportChatSessionExpiredException;
 use App\Models\CustomerProfile;
 use App\Models\Order;
 use App\Models\SupportTicket;
@@ -31,6 +33,7 @@ class SupportTicketService
         private readonly CodeSequenceService $sequences,
         private readonly SupportTicketMediaService $media,
         private readonly AuditLogger $auditLogger,
+        private readonly SupportChatSessionService $sessions,
     ) {}
 
     /**
@@ -105,6 +108,7 @@ class SupportTicketService
 
                 $this->storeAttachments($ticket, $message, $customer, $uploads);
                 $this->recordEvent($ticket, SupportTicketEventType::Created, null, SupportTicketStatus::Open->value, $customer);
+                $this->sessions->startForNewTicket($ticket, $customer);
 
                 return $ticket->fresh(['messages', 'attachments', 'order']) ?? $ticket;
             });
@@ -122,6 +126,11 @@ class SupportTicketService
         );
 
         $this->notifyAdminsTicketCreated($ticket);
+
+        $firstMessage = $ticket->messages->first();
+        if ($firstMessage !== null) {
+            $this->broadcastMessage($ticket, $firstMessage);
+        }
 
         return $ticket;
     }
@@ -145,11 +154,45 @@ class SupportTicketService
         $previousStatus = $ticket->status;
         $reopened = false;
 
-        $message = DB::transaction(function () use ($customer, $ticket, $body, $uploads, $previousStatus, &$reopened): SupportTicketMessage {
+        try {
+            $message = $this->postCustomerReply($customer, $ticket, $body, $uploads, $previousStatus, $reopened);
+        } catch (SupportChatSessionExpiredException $exception) {
+            $this->sessions->recordExpiryIfDue($ticket);
+
+            throw ValidationException::withMessages(['body' => $exception->getMessage()]);
+        }
+
+        $this->auditLogger->log(
+            action: 'support_ticket.customer_replied',
+            subject: $ticket,
+            targetLabel: $ticket->ticket_code,
+            newState: ['reopened' => $reopened],
+        );
+
+        $this->notifyAdminsCustomerReplied($ticket->fresh() ?? $ticket);
+        $this->broadcastMessage($ticket, $message);
+
+        return $message;
+    }
+
+    /**
+     * @param  list<UploadedFile>  $uploads
+     */
+    private function postCustomerReply(
+        User $customer,
+        SupportTicket $ticket,
+        string $body,
+        array $uploads,
+        SupportTicketStatus $previousStatus,
+        bool &$reopened,
+    ): SupportTicketMessage {
+        return DB::transaction(function () use ($customer, $ticket, $body, $uploads, $previousStatus, &$reopened): SupportTicketMessage {
             $locked = SupportTicket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
             if (! $locked->status->allowsCustomerReply()) {
                 throw ValidationException::withMessages(['body' => 'This ticket is closed and cannot accept replies.']);
             }
+
+            $this->sessions->assertCustomerMayPost($locked, $customer);
 
             $message = SupportTicketMessage::query()->create([
                 'support_ticket_id' => $locked->id,
@@ -186,17 +229,6 @@ class SupportTicketService
 
             return $message;
         });
-
-        $this->auditLogger->log(
-            action: 'support_ticket.customer_replied',
-            subject: $ticket,
-            targetLabel: $ticket->ticket_code,
-            newState: ['reopened' => $reopened],
-        );
-
-        $this->notifyAdminsCustomerReplied($ticket->fresh() ?? $ticket);
-
-        return $message;
     }
 
     /**
@@ -223,8 +255,51 @@ class SupportTicketService
 
         $previousStatus = $ticket->status;
 
-        $message = DB::transaction(function () use ($staff, $ticket, $body, $internal, $uploads, $nextStatus, $previousStatus): SupportTicketMessage {
+        try {
+            $message = $this->postStaffMessage($staff, $ticket, $body, $internal, $uploads, $nextStatus, $previousStatus);
+        } catch (SupportChatSessionExpiredException $exception) {
+            $this->sessions->recordExpiryIfDue($ticket);
+
+            throw ValidationException::withMessages(['body' => $exception->getMessage()]);
+        }
+
+        $this->auditLogger->log(
+            action: $internal ? 'support_ticket.internal_note' : 'support_ticket.staff_replied',
+            subject: $ticket,
+            targetLabel: $ticket->ticket_code,
+            newState: ['internal' => $internal],
+        );
+
+        $fresh = $ticket->fresh() ?? $ticket;
+        if (! $internal) {
+            $this->notifyCustomerStaffReplied($fresh);
+            if ($fresh->status === SupportTicketStatus::Resolved) {
+                $this->notifyCustomerResolved($fresh);
+            }
+        }
+        $this->broadcastMessage($fresh, $message);
+
+        return $message;
+    }
+
+    /**
+     * @param  list<UploadedFile>  $uploads
+     */
+    private function postStaffMessage(
+        User $staff,
+        SupportTicket $ticket,
+        string $body,
+        bool $internal,
+        array $uploads,
+        ?SupportTicketStatus $nextStatus,
+        SupportTicketStatus $previousStatus,
+    ): SupportTicketMessage {
+        return DB::transaction(function () use ($staff, $ticket, $body, $internal, $uploads, $nextStatus, $previousStatus): SupportTicketMessage {
             $locked = SupportTicket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+
+            if (! $internal) {
+                $this->sessions->assertStaffMayReply($locked, $staff);
+            }
 
             $message = SupportTicketMessage::query()->create([
                 'support_ticket_id' => $locked->id,
@@ -266,29 +341,27 @@ class SupportTicketService
                         $staff,
                     );
                 }
+                if ($fresh->status === SupportTicketStatus::Closed) {
+                    $this->sessions->endForClosedTicket($fresh);
+                }
             }
 
             $this->recordEvent($locked, SupportTicketEventType::MessagePosted, null, $internal ? 'staff_internal' : 'staff', $staff);
 
             return $message;
         });
+    }
 
-        $this->auditLogger->log(
-            action: $internal ? 'support_ticket.internal_note' : 'support_ticket.staff_replied',
-            subject: $ticket,
-            targetLabel: $ticket->ticket_code,
-            newState: ['internal' => $internal],
+    private function broadcastMessage(SupportTicket $ticket, SupportTicketMessage $message): void
+    {
+        SupportMessagePosted::dispatch(
+            (int) $ticket->id,
+            (string) $ticket->ticket_code,
+            (int) $ticket->customer_profile_id,
+            (int) $message->id,
+            $message->author_side->value,
+            (bool) $message->is_internal,
         );
-
-        $fresh = $ticket->fresh() ?? $ticket;
-        if (! $internal) {
-            $this->notifyCustomerStaffReplied($fresh);
-            if ($fresh->status === SupportTicketStatus::Resolved) {
-                $this->notifyCustomerResolved($fresh);
-            }
-        }
-
-        return $message;
     }
 
     public function assign(User $actor, SupportTicket $ticket, ?User $assignee): SupportTicket
@@ -379,6 +452,9 @@ class SupportTicketService
             $locked->update($payload);
             $fresh = $locked->fresh() ?? $locked;
             $this->recordEvent($fresh, SupportTicketEventType::StatusChanged, $previous->value, $status->value, $actor);
+            if ($status === SupportTicketStatus::Closed) {
+                $this->sessions->endForClosedTicket($fresh);
+            }
 
             return $fresh;
         });

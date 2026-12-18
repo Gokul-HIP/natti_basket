@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Storefront\Support;
 
+use App\Events\SupportMessagePosted;
+use App\Services\SupportChatSessionService;
 use App\Services\SupportTicketMediaService;
 use App\Services\SupportTicketService;
 use Illuminate\Contracts\View\View;
@@ -69,7 +71,31 @@ class Show extends Component
         $this->dispatch('support-scroll-latest');
     }
 
-    public function render(SupportTicketService $tickets): View
+    /**
+     * Called by support-realtime.js after a broadcast. The broadcast is only a pointer; the
+     * thread is always rendered from the database through this authorised component, so
+     * a message can never be shown twice or to the wrong person.
+     */
+    public function receiveRealtime(SupportTicketService $tickets): void
+    {
+        $user = Auth::user();
+        abort_unless($user !== null, 403);
+
+        $tickets->findOwnedOrFail($user, $this->ticketCode);
+    }
+
+    /**
+     * Client countdown reached zero: let the server confirm (and broadcast) the expiry.
+     */
+    public function refreshSession(SupportTicketService $tickets, SupportChatSessionService $sessions): void
+    {
+        $user = Auth::user();
+        abort_unless($user !== null, 403);
+
+        $sessions->recordExpiryIfDue($tickets->findOwnedOrFail($user, $this->ticketCode));
+    }
+
+    public function render(SupportTicketService $tickets, SupportChatSessionService $sessions): View
     {
         $user = Auth::user();
         abort_unless($user !== null, 403);
@@ -80,9 +106,13 @@ class Show extends Component
             'messages' => fn ($query) => $query->where('is_internal', false)->with(['author', 'attachments']),
         ]);
 
+        $session = $sessions->describe($ticket);
+
         return view('livewire.storefront.support.show', [
             'ticket' => $ticket,
-            'canReply' => $ticket->status->allowsCustomerReply(),
+            'session' => $session,
+            'customerChannel' => SupportMessagePosted::customerTicketChannel((int) $ticket->id),
+            'canReply' => $ticket->status->allowsCustomerReply() && $session['can_customer_post'],
             'maxFiles' => SupportTicketMediaService::MAX_FILES_PER_MESSAGE,
             'maxKb' => SupportTicketMediaService::MAX_FILE_SIZE_KB,
         ])->layout('storefrontend.layouts.app', [
@@ -99,6 +129,7 @@ class Show extends Component
                 6 => 'support',
             ],
             'robots' => 'noindex',
+            'realtime' => true,
         ]);
     }
 }

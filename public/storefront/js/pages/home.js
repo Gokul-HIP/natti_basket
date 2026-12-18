@@ -117,14 +117,24 @@ function updateCategoryCarouselButtons() {
   next.disabled = row.scrollLeft >= maxScroll - 2;
 }
 
+/*
+ * Binding state lives in JS memory (WeakSet / module flags), not in data-* attributes. Livewire's
+ * Back/Forward cache restores page HTML including attributes but never listeners, so a DOM flag would
+ * claim "already bound" for an element that has no handlers.
+ */
+const boundCarouselNodes = new WeakSet();
+let categoryCarouselResizeBound = false;
+let categoryAccordionBound = false;
+let sortDropdownBound = false;
+
 function bindCategoryCarousel() {
   const row = document.querySelector("[data-cat-row]");
   const prev = document.querySelector("[data-cat-prev]");
   const next = document.querySelector("[data-cat-next]");
   if (!row || !prev || !next) return;
 
-  if (row.dataset.carouselBound !== "1") {
-    row.dataset.carouselBound = "1";
+  if (!boundCarouselNodes.has(row)) {
+    boundCarouselNodes.add(row);
     row.addEventListener("scroll", updateCategoryCarouselButtons, { passive: true });
     row.addEventListener("keydown", (event) => {
       if (document.activeElement !== row) return;
@@ -138,22 +148,22 @@ function bindCategoryCarousel() {
     });
   }
 
-  if (prev.dataset.carouselBound !== "1") {
-    prev.dataset.carouselBound = "1";
+  if (!boundCarouselNodes.has(prev)) {
+    boundCarouselNodes.add(prev);
     prev.addEventListener("click", () => {
       row.scrollBy({ left: -Math.round(row.clientWidth * 0.8), behavior: "smooth" });
     });
   }
 
-  if (next.dataset.carouselBound !== "1") {
-    next.dataset.carouselBound = "1";
+  if (!boundCarouselNodes.has(next)) {
+    boundCarouselNodes.add(next);
     next.addEventListener("click", () => {
       row.scrollBy({ left: Math.round(row.clientWidth * 0.8), behavior: "smooth" });
     });
   }
 
-  if (document.documentElement.dataset.catCarouselResizeBound !== "1") {
-    document.documentElement.dataset.catCarouselResizeBound = "1";
+  if (!categoryCarouselResizeBound) {
+    categoryCarouselResizeBound = true;
     window.addEventListener("resize", updateCategoryCarouselButtons, { passive: true });
   }
 
@@ -289,8 +299,8 @@ function clearCategoryViaLivewire() {
 function bindCategoryAccordion() {
   syncCategoryAccordionFromDom();
 
-  if (document.documentElement.dataset.catAccordionBound === "1") return;
-  document.documentElement.dataset.catAccordionBound = "1";
+  if (categoryAccordionBound) return;
+  categoryAccordionBound = true;
 
   document.addEventListener("keydown", (event) => {
     const current = document.querySelector("[data-cat-row]");
@@ -377,8 +387,8 @@ function bindSortDropdown() {
   if (!root) return;
   syncSortDropdown();
 
-  if (document.documentElement.dataset.sortDropdownBound === "1") return;
-  document.documentElement.dataset.sortDropdownBound = "1";
+  if (sortDropdownBound) return;
+  sortDropdownBound = true;
 
   document.addEventListener("click", (event) => {
     const current = document.querySelector("[data-sort-dropdown]");

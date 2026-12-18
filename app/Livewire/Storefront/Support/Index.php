@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Storefront\Support;
 
+use App\Events\SupportMessagePosted;
 use App\Models\SupportTicket;
 use App\Services\SupportTicketService;
 use Illuminate\Contracts\View\View;
@@ -37,6 +38,14 @@ class Index extends Component
         $this->resetPage();
     }
 
+    /**
+     * Realtime pointer from support-realtime.js: re-render from the database, nothing else.
+     */
+    public function receiveRealtime(): void
+    {
+        abort_unless(Auth::user()?->customerProfile !== null, 403);
+    }
+
     public function render(SupportTicketService $tickets): View
     {
         $user = Auth::user();
@@ -45,6 +54,7 @@ class Index extends Component
         return view('livewire.storefront.support.index', [
             'tickets' => $tickets->paginateForCustomer($user, 10, $this->statusFilter),
             'statusCounts' => $tickets->customerStatusCounts($user),
+            'realtimeChannel' => SupportMessagePosted::customerListChannel((int) $user->customerProfile->id),
         ])->layout('storefrontend.layouts.app', [
             'title' => 'My Support — '.brand()->name(),
             'description' => 'View and manage your support tickets.',
@@ -59,6 +69,7 @@ class Index extends Component
                 6 => 'support',
             ],
             'robots' => 'noindex',
+            'realtime' => true,
         ]);
     }
 }

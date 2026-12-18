@@ -5,6 +5,7 @@ namespace App\Livewire\Admin\SupportTickets;
 use App\Enums\AccountStatus;
 use App\Enums\SupportTicketPriority;
 use App\Enums\SupportTicketStatus;
+use App\Events\SupportMessagePosted;
 use App\Models\SupportTicket;
 use App\Models\User;
 use App\Services\SupportTicketService;
@@ -57,6 +58,14 @@ class Index extends Component
         $this->resetPage();
     }
 
+    /**
+     * Realtime pointer from support-realtime.js: re-render from the database, nothing else.
+     */
+    public function receiveRealtime(): void
+    {
+        abort_unless(auth()->user()?->can('support.view'), 403);
+    }
+
     public function render(SupportTicketService $tickets): View
     {
         $assignees = User::query()
@@ -80,6 +89,7 @@ class Index extends Component
             'statusOptions' => SupportTicketStatus::options(),
             'priorityOptions' => SupportTicketPriority::options(),
             'assignedOptions' => $assignedOptions,
+            'realtimeChannel' => SupportMessagePosted::staffListChannel(),
         ])->layout('layouts.admin', [
             'title' => 'Support Tickets',
             'breadcrumbs' => [

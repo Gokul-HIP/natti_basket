@@ -29,7 +29,7 @@
     @include('storefrontend.partials.header')
 
     <main id="main" data-testid="support-show">
-        <div class="nb-chat-shell nb-chat-shell--storefront" data-support-chat-workspace>
+        <div class="nb-chat-shell nb-chat-shell--storefront" data-support-chat-workspace data-support-realtime-channels="{{ $customerChannel }}">
             <header class="nb-chat-head">
                 <div class="nb-chat-head__top">
                     <div class="nb-chat-head__title-wrap">
@@ -64,6 +64,8 @@
                     @endif
                     <span>Opened {{ $ticket->created_at?->timezone(config('app.timezone'))->format('d M Y') }}</span>
                 </div>
+
+                <x-support.session-bar :session="$session" />
             </header>
 
             <div class="nb-chat-thread-wrap" data-chat-drop-target>
@@ -94,6 +96,7 @@
                                 wire:key="msg-{{ $message->id }}"
                                 class="nb-support-bubble {{ $isCustomer ? 'nb-support-bubble--customer' : 'nb-support-bubble--staff' }}"
                                 data-support-message
+                                data-message-id="{{ $message->id }}"
                                 data-testid="support-message-{{ $message->id }}"
                                 @if ($loop->parent->last && $loop->last) id="support-latest" @endif
                             >
@@ -175,6 +178,10 @@
                     </form>
                     <p class="nb-chat-composer__hint">Enter to send, Shift+Enter for a new line</p>
                 </div>
+            @elseif ($ticket->status->allowsCustomerReply())
+                <p class="nb-chat-closed-note" data-testid="support-session-expired-note">
+                    This chat session has expired. Replies are paused until our support team reopens it.
+                </p>
             @else
                 <p class="nb-chat-closed-note" data-testid="support-closed-note">This ticket is closed and cannot accept new replies.</p>
             @endif

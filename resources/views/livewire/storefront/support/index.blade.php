@@ -1,7 +1,7 @@
 <div>
     @include('storefrontend.partials.header')
 
-    <main id="main" data-testid="support-index">
+    <main id="main" data-testid="support-index" data-support-realtime-channels="{{ $realtimeChannel }}">
         <div class="wrap page-pad">
             <div class="page-head">
                 <div>
@@ -54,6 +54,13 @@
                                         <span class="nb-support-ticket-card__code">{{ $ticket->ticket_code }}</span>
                                         <span class="nb-support-chip">{{ $ticket->category->label() }}</span>
                                         <x-support.status-pill :status="$ticket->status" skin="storefront" />
+                                        @if (
+                                            $ticket->status->value !== 'closed'
+                                            && $ticket->last_staff_reply_at !== null
+                                            && ($ticket->last_customer_reply_at === null || $ticket->last_staff_reply_at->gt($ticket->last_customer_reply_at))
+                                        )
+                                            <span class="nb-support-chip" data-testid="support-new-reply">New reply</span>
+                                        @endif
                                     </div>
                                 </div>
                                 <div class="nb-support-ticket-card__aside">
