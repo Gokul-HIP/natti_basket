@@ -233,16 +233,21 @@ class CartService
             if ($existing !== null) {
                 $existing->quantity = $currentQty + $quantity;
                 $existing->save();
+                $this->invalidateCheckoutAttempts($user);
 
                 return $existing->fresh(['product.category', 'product.primaryImage', 'product.storeInventories', 'package']) ?? $existing;
             }
 
-            return CartItem::query()->create([
+            $created = CartItem::query()->create([
                 'cart_id' => $cart->id,
                 'product_id' => $product->id,
                 'product_package_id' => $package->id,
                 'quantity' => $quantity,
             ])->load(['product.category', 'product.primaryImage', 'product.storeInventories', 'package']);
+
+            $this->invalidateCheckoutAttempts($user);
+
+            return $created;
         });
     }
 
@@ -297,17 +302,20 @@ class CartService
         }
 
         if ($result['clamped']) {
+            $this->invalidateCheckoutAttempts($user);
             throw ValidationException::withMessages([
                 'quantity' => 'Only '.$result['max_units'].' units are available.',
             ]);
         }
+
+        $this->invalidateCheckoutAttempts($user);
 
         return $result['item'];
     }
 
     public function remove(User $user, int $cartItemId): bool
     {
-        return DB::transaction(function () use ($user, $cartItemId): bool {
+        $removed = DB::transaction(function () use ($user, $cartItemId): bool {
             $item = $this->findOwnedItemForUpdate($user, $cartItemId);
             if ($item === null) {
                 return false;
@@ -317,6 +325,17 @@ class CartService
 
             return true;
         });
+
+        if ($removed) {
+            $this->invalidateCheckoutAttempts($user);
+        }
+
+        return $removed;
+    }
+
+    private function invalidateCheckoutAttempts(User $user): void
+    {
+        app(CheckoutPaymentAttemptService::class)->supersedeOpenAttemptsForUser($user);
     }
 
     /**

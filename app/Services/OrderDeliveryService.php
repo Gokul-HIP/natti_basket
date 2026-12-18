@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AdminNotificationType;
 use App\Enums\DeliveryFailureReason;
 use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentStatus;
@@ -9,6 +10,7 @@ use App\Enums\OrderRefundStatus;
 use App\Enums\OrderReturnStatus;
 use App\Enums\OrderStatus;
 use App\Enums\StorePartnerAssignmentMode;
+use App\Events\AdminOperationalAlertOccurred;
 use App\Models\DeliveryPartner;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
@@ -162,6 +164,8 @@ class OrderDeliveryService
                 newState: ['assigned_delivery_partner_id' => $updated['order']->assigned_delivery_partner_id, 'mode' => $mode],
                 reason: $reason,
             );
+
+            $this->notifyPartnerAssignment($updated['order'], $targetPartner, $mode);
         }
 
         return $updated['order'];
@@ -297,7 +301,7 @@ class OrderDeliveryService
     ): Order {
         $this->authorizeDeliveryExecution($actor, $order);
 
-        $updated = DB::transaction(function () use ($actor, $order, $failureReason, $notes): Order {
+        $result = DB::transaction(function () use ($actor, $order, $failureReason, $notes): array {
             $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedOrder->delivery_status !== OrderDeliveryStatus::OutForDelivery) {
@@ -331,8 +335,15 @@ class OrderDeliveryService
                 'actor_user_id' => $actor->id,
             ]);
 
-            return $lockedOrder->fresh();
+            return [
+                'order' => $lockedOrder->fresh(),
+                'attempt' => $attempt,
+            ];
         }, 5);
+
+        /** @var Order $updated */
+        $updated = $result['order'];
+        $attempt = (int) $result['attempt'];
 
         $this->auditLogger->log(
             action: 'orders.delivery_failed',
@@ -340,6 +351,20 @@ class OrderDeliveryService
             targetLabel: $updated->order_code,
             newState: ['delivery_status' => $updated->delivery_status->value, 'failure_reason' => $failureReason->value],
             reason: $notes,
+        );
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::DeliveryFailed,
+            title: 'Delivery failed',
+            message: "Delivery failed for order {$updated->order_code}: {$failureReason->label()}",
+            actionUrl: route('admin.orders.show', $updated),
+            relatedType: Order::class,
+            relatedId: $updated->id,
+            meta: [
+                'failure_reason' => $failureReason->value,
+                'notes' => $notes,
+            ],
+            dedupeKey: 'delivery.failed:'.$updated->id.':'.$attempt,
         );
 
         return $updated;
@@ -536,6 +561,33 @@ class OrderDeliveryService
         }
 
         return $result['return'];
+    }
+
+    private function notifyPartnerAssignment(Order $order, DeliveryPartner $partner, string $mode): void
+    {
+        $userId = (int) ($partner->user_id ?? $partner->user?->id ?? 0);
+        if ($userId <= 0) {
+            return;
+        }
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::DeliveryAssigned,
+            title: 'Delivery assigned to you',
+            message: "Order {$order->order_code} was assigned for delivery.",
+            actionUrl: route('admin.partner.deliveries.show', $order),
+            relatedType: Order::class,
+            relatedId: $order->id,
+            meta: [
+                'order_code' => $order->order_code,
+                'partner_id' => $partner->id,
+                'assignment_mode' => $mode,
+                'assigned_at' => now()->toIso8601String(),
+                'delivery_slot' => $order->delivery_slot?->value ?? null,
+                'scheduled_delivery_date' => $order->scheduled_delivery_date?->toDateString(),
+            ],
+            dedupeKey: 'delivery.assigned:'.$order->id.':'.$partner->id,
+            recipientUserIds: [$userId],
+        );
     }
 
     private function authorizeDeliveryExecution(User $actor, Order $order): void

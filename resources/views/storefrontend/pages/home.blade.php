@@ -37,14 +37,25 @@
           </div>
           <p class="section-lede">Explore our daily selection of native Indian varieties, crisp leafy greens, and curated family baskets.</p>
         </div>
-        <div
-          class="cat-row"
-          data-testid="catalogue-categories"
-          data-cat-row
-          data-open-id="{{ $initialOpenCategoryId ?? '' }}"
-          data-category="{{ $category }}"
-        >
-          @forelse ($catalogueCategories as $mainCategory)
+        <div class="cat-carousel" data-cat-carousel>
+          <button
+            type="button"
+            class="cat-carousel__btn cat-carousel__btn--prev"
+            data-cat-prev
+            aria-label="Scroll categories left"
+            hidden
+          >
+            <span data-icon="chevron-right" data-icon-class="icon-5"></span>
+          </button>
+          <div
+            class="cat-row"
+            data-testid="catalogue-categories"
+            data-cat-row
+            data-open-id="{{ $initialOpenCategoryId ?? '' }}"
+            data-category="{{ $category }}"
+            tabindex="0"
+          >
+            @forelse ($catalogueCategories as $mainCategory)
             @php
               $children = $mainCategory['children'] ?? [];
               $expandable = ! empty($mainCategory['expandable']);
@@ -74,37 +85,47 @@
                   @if ($isMainActive) aria-current="true" @endif
                 >
                   <span class="cat-chevron" aria-hidden="true"><span data-icon="chevron-right" data-icon-class="icon-3"></span></span>
-                  <img src="{{ $mainCategory['img'] }}" alt="" loading="lazy" width="512" height="512">
+                  <span class="cat-card__media">
+                    <img src="{{ $mainCategory['img'] }}" alt="" loading="lazy" width="512" height="512">
+                  </span>
                   <span class="cat-card__text">
                     <h3>{{ $mainCategory['name'] }}</h3>
-                    <p>{{ $mainCategory['countLabel'] }}</p>
+                    @if (count($children) > 0)
+                      <p>{{ $mainCategory['countLabel'] }}</p>
+                    @endif
                   </span>
                 </button>
-                <div
-                  id="cat-subs-{{ $mainId }}"
-                  class="subs"
-                  role="group"
-                  aria-label="{{ $mainCategory['name'] }} sub-categories"
-                  data-cat-subs
-                  @if (! $isGroupOpen) inert @endif
-                >
-                  @foreach ($children as $index => $child)
-                    @php $isChildActive = $category === ($child['slug'] ?? ''); @endphp
-                    <button
-                      type="button"
-                      class="category-card{{ $isChildActive ? ' is-active' : '' }}"
-                      style="--i: {{ $index }}"
-                      wire:click="selectSubCategory('{{ $mainSlug }}', '{{ $child['slug'] }}')"
-                      data-testid="category-card-{{ $child['slug'] }}"
-                      @if ($isChildActive) aria-current="true" @endif
-                    >
-                      <img src="{{ $child['img'] }}" alt="" loading="lazy" width="512" height="512">
-                      <span class="cat-card__text">
-                        <h3>{{ $child['name'] }}</h3>
-                        <p>{{ $child['countLabel'] }}</p>
-                      </span>
-                    </button>
-                  @endforeach
+                <div class="subs-wrap" data-cat-subs-wrap>
+                  <div
+                    id="cat-subs-{{ $mainId }}"
+                    class="subs"
+                    role="group"
+                    aria-label="{{ $mainCategory['name'] }} sub-categories"
+                    data-cat-subs
+                    @if (! $isGroupOpen) aria-hidden="true" inert @endif
+                  >
+                    <div class="subs__inner">
+                      @foreach ($children as $index => $child)
+                        @php $isChildActive = $category === ($child['slug'] ?? ''); @endphp
+                        <button
+                          type="button"
+                          class="category-card{{ $isChildActive ? ' is-active' : '' }}"
+                          style="--i: {{ $index }}"
+                          wire:click="selectSubCategory('{{ $mainSlug }}', '{{ $child['slug'] }}')"
+                          data-testid="category-card-{{ $child['slug'] }}"
+                          @if ($isChildActive) aria-current="true" @endif
+                        >
+                          <span class="cat-card__media">
+                            <img src="{{ $child['img'] }}" alt="" loading="lazy" width="512" height="512">
+                          </span>
+                          <span class="cat-card__text">
+                            <h3>{{ $child['name'] }}</h3>
+                            <p>{{ $child['countLabel'] }}</p>
+                          </span>
+                        </button>
+                      @endforeach
+                    </div>
+                  </div>
                 </div>
               @else
                 <button
@@ -114,10 +135,11 @@
                   data-testid="category-card-{{ $mainSlug }}"
                   @if ($isMainActive) aria-current="true" @endif
                 >
-                  <img src="{{ $mainCategory['img'] }}" alt="" loading="lazy" width="512" height="512">
+                  <span class="cat-card__media">
+                    <img src="{{ $mainCategory['img'] }}" alt="" loading="lazy" width="512" height="512">
+                  </span>
                   <span class="cat-card__text">
                     <h3>{{ $mainCategory['name'] }}</h3>
-                    <p>{{ $mainCategory['countLabel'] }}</p>
                   </span>
                 </button>
               @endif
@@ -125,6 +147,16 @@
           @empty
             <p class="muted" data-testid="catalogue-categories-empty">Categories will appear here once the catalogue is published.</p>
           @endforelse
+          </div>
+          <button
+            type="button"
+            class="cat-carousel__btn cat-carousel__btn--next"
+            data-cat-next
+            aria-label="Scroll categories right"
+            hidden
+          >
+            <span data-icon="chevron-right" data-icon-class="icon-5"></span>
+          </button>
         </div>
       </section>
 
@@ -135,10 +167,12 @@
             <h2 id="product-heading" class="section-title">Popular Products</h2>
           </div>
           <div class="product-tools" role="group" aria-label="Product filters">
-            <button type="button" wire:click="clearCatalogueFilters" data-filter="all" data-testid="catalogue-filter-all" aria-pressed="{{ ! empty($allFiltersCleared) ? 'true' : 'false' }}">All</button>
-            <button type="button" wire:click="setFilter('naati')" data-filter="naati" aria-pressed="{{ $filter === 'naati' ? 'true' : 'false' }}">Naati Specials</button>
-            <button type="button" wire:click="setFilter('under50')" data-filter="under50" aria-pressed="{{ $filter === 'under50' ? 'true' : 'false' }}">Under ₹50</button>
-            <button type="button" wire:click="setFilter('leafy')" data-filter="leafy" aria-pressed="{{ $filter === 'leafy' ? 'true' : 'false' }}">Leafy</button>
+            <div class="product-tools__chips">
+              <button type="button" wire:click="clearCatalogueFilters" data-filter="all" data-testid="catalogue-filter-all" aria-pressed="{{ ! empty($allFiltersCleared) ? 'true' : 'false' }}">All</button>
+              <button type="button" wire:click="setFilter('naati')" data-filter="naati" aria-pressed="{{ $filter === 'naati' ? 'true' : 'false' }}">Naati Specials</button>
+              <button type="button" wire:click="setFilter('under50')" data-filter="under50" aria-pressed="{{ $filter === 'under50' ? 'true' : 'false' }}">Under ₹50</button>
+              <button type="button" wire:click="setFilter('leafy')" data-filter="leafy" aria-pressed="{{ $filter === 'leafy' ? 'true' : 'false' }}">Leafy</button>
+            </div>
             <label class="product-tools__search">
               <span class="sr-only">Search products</span>
               <input type="search" wire:model.live.debounce.300ms="search" placeholder="Search produce…" value="{{ $search }}" data-testid="catalogue-search">
@@ -184,7 +218,7 @@
                 @endforeach
               </ul>
               {{-- Keep Livewire wiring on a visually hidden native select for the same property. --}}
-              <select wire:model.live="sort" class="sr-only" tabindex="-1" aria-hidden="true" data-sort-native>
+              <select wire:model.live="sort" class="sr-only" tabindex="-1" aria-hidden="true" data-sort-native data-native>
                 <option value="featured">Featured</option>
                 <option value="name_asc">Name A–Z</option>
                 <option value="name_desc">Name Z–A</option>

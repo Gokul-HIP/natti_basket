@@ -10,3 +10,4 @@ Artisan::command('inspire', function () {
 
 Schedule::command('deals:sweep-guards')->everyMinute()->withoutOverlapping();
 Schedule::command('coupons:sweep-expired')->everyMinute()->withoutOverlapping();
+Schedule::command('support:expire-chat-sessions')->everyMinute()->withoutOverlapping();

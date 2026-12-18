@@ -394,7 +394,7 @@ class S5StorefrontFulfillmentTest extends TestCase
             ->assertDontSee('Gate code 9')
             ->call('placeOrder')
             ->assertHasNoErrors()
-            ->assertRedirect(route('storefront.order-confirmation', ['order' => Order::query()->where('customer_profile_id', $profile->id)->value('order_code')]));
+            ->assertRedirect(route('storefront.order-confirmation'));
 
         $order = Order::query()->where('customer_profile_id', $profile->id)->firstOrFail();
         $this->assertSame('storefront', $order->source_channel);

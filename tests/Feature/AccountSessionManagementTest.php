@@ -69,7 +69,7 @@ class AccountSessionManagementTest extends TestCase
         Livewire::actingAs($user)
             ->test(Profile::class)
             ->assertSee('Manage Devices')
-            ->assertSee('Current device')
+            ->assertSee('This device')
             ->assertSee('Android')
             ->assertDontSee('sess-foreign')
             ->assertDontSee('sess-other-device');
@@ -325,6 +325,63 @@ class AccountSessionManagementTest extends TestCase
         $this->actingAs($user)
             ->get(route('storefront.profile'))
             ->assertRedirect(route('login'));
+    }
+
+    public function test_profile_manage_devices_renders_single_device_state_without_sign_out_all(): void
+    {
+        $user = $this->makeCustomer();
+        $this->actingAs($user);
+
+        $currentId = session()->getId();
+        $this->insertSession($user->id, $currentId, [
+            'ip_address' => '127.0.0.1',
+            'user_agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+            'last_activity' => now()->timestamp,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(Profile::class)
+            ->assertSee('1 active session')
+            ->assertSee('Chrome on Windows')
+            ->assertSee('127.0.0.1 • Active now')
+            ->assertSee('This device')
+            ->assertSee('No other devices are signed in.')
+            ->assertSee('Sign out of this device')
+            ->assertDontSee('Sign out from all devices');
+    }
+
+    public function test_profile_manage_devices_renders_multi_device_cards_and_unknown_fallback(): void
+    {
+        $user = $this->makeCustomer();
+        $this->actingAs($user);
+
+        $currentId = session()->getId();
+        $this->insertSession($user->id, $currentId, [
+            'ip_address' => '127.0.0.1',
+            'user_agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0',
+            'last_activity' => now()->subMinutes(10)->timestamp,
+        ]);
+        $this->insertSession($user->id, 'phone-device', [
+            'ip_address' => '10.0.0.2',
+            'user_agent' => 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/122.0.0.0 Mobile',
+            'last_activity' => now()->subMinutes(2)->timestamp,
+        ]);
+        $this->insertSession($user->id, 'unknown-device', [
+            'ip_address' => '10.0.0.3',
+            'user_agent' => 'CustomAgent/1.0',
+            'last_activity' => now()->subMinutes(30)->timestamp,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(Profile::class)
+            ->assertSee('3 active sessions')
+            ->assertSee('Chrome on Windows')
+            ->assertSee('Chrome on Android')
+            ->assertSee('Unknown device')
+            ->assertSeeHtml('aria-label="Sign out Chrome on Android, 10.0.0.2"')
+            ->assertSee('Sign out from all devices')
+            ->assertDontSee('No other devices are signed in.')
+            ->assertSeeInOrder(['Chrome on Windows', 'Chrome on Android', 'Unknown device']);
     }
 
     /**

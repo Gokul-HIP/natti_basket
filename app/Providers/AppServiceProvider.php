@@ -16,6 +16,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\ServiceArea;
 use App\Models\StoreInventory;
+use App\Models\SupportTicket;
 use App\Models\User;
 use App\Policies\AreaPolicy;
 use App\Policies\CategoryPolicy;
@@ -31,8 +32,10 @@ use App\Policies\RolePolicy;
 use App\Policies\ServiceAreaPolicy;
 use App\Policies\StaffPolicy;
 use App\Policies\StoreInventoryPolicy;
+use App\Policies\SupportTicketPolicy;
 use App\Services\RazorpayPaymentGateway;
 use App\Services\SandboxPaymentGateway;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use RuntimeException;
@@ -69,6 +72,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Paginator::defaultView('vendor.pagination.default');
+        Paginator::defaultSimpleView('vendor.pagination.default-simple');
+
         if ($this->app->environment('production')) {
             $this->app->make(PaymentGatewayInterface::class);
         }
@@ -97,6 +103,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(StoreInventory::class, StoreInventoryPolicy::class);
         Gate::policy(InventoryTransfer::class, InventoryTransferPolicy::class);
         Gate::policy(Order::class, OrderPolicy::class);
+        Gate::policy(SupportTicket::class, SupportTicketPolicy::class);
 
         Gate::before(function ($user, string $ability): ?bool {
             if (! method_exists($user, 'hasRole')) {

@@ -1,0 +1,857 @@
+<?php
+
+namespace App\Services;
+
+use App\Contracts\PaymentGatewayInterface;
+use App\Enums\AdminNotificationType;
+use App\Enums\CheckoutPaymentAttemptStatus;
+use App\Enums\DeliverySlot;
+use App\Enums\OrderPaymentMethod;
+use App\Enums\OrderPaymentRecordStatus;
+use App\Enums\OrderPaymentStatus;
+use App\Enums\OrderStatus;
+use App\Enums\RazorpayPaymentStatus;
+use App\Events\AdminOperationalAlertOccurred;
+use App\Models\Cart;
+use App\Models\CartGiftClaim;
+use App\Models\CartItem;
+use App\Models\CartWeeklyBasketLine;
+use App\Models\CheckoutPaymentAttempt;
+use App\Models\CustomerAddress;
+use App\Models\CustomerProfile;
+use App\Models\Order;
+use App\Models\OrderPayment;
+use App\Models\OrderPaymentEvent;
+use App\Models\RazorpayPayment;
+use App\Models\User;
+use App\Support\ServiceabilityQuery;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class CheckoutPaymentAttemptService
+{
+    public function __construct(
+        private readonly CartService $carts,
+        private readonly CartGiftService $gifts,
+        private readonly StorefrontCartPromotionService $promotions,
+        private readonly SystemSettingService $settings,
+        private readonly CodeSequenceService $sequences,
+        private readonly PaymentGatewayInterface $gateway,
+        private readonly StorefrontCheckoutService $checkout,
+        private readonly OrderPaymentService $payments,
+        private readonly OrderLifecycleService $lifecycle,
+        private readonly AuditLogger $auditLogger,
+    ) {}
+
+    private function razorpay(): RazorpayPaymentGateway
+    {
+        return app(RazorpayPaymentGateway::class);
+    }
+
+    /**
+     * Validate checkout and open a pre-order Razorpay attempt. Never creates an orders row.
+     *
+     * @param  array{
+     *     customer_address_id: int,
+     *     scheduled_delivery_date: string,
+     *     delivery_slot: string,
+     *     delivery_instructions?: ?string,
+     *     payment_method: string,
+     *     idempotency_key: string,
+     *     coupon_code?: string|null
+     * }  $data
+     * @return array{attempt: CheckoutPaymentAttempt, key_id: string}
+     */
+    public function initiate(User $customerUser, array $data): array
+    {
+        $prepared = $this->prepareCheckout($customerUser, $data);
+        $cleanKey = $prepared['idempotency_key'];
+
+        $existing = CheckoutPaymentAttempt::query()
+            ->where('cart_id', $prepared['cart']->id)
+            ->where('idempotency_key', $cleanKey)
+            ->first();
+
+        if ($existing !== null) {
+            if ((int) $existing->amount_paise !== (int) $prepared['payable_amount_paise']
+                || $existing->cart_fingerprint !== $prepared['cart_fingerprint']) {
+                throw ValidationException::withMessages([
+                    'idempotency_key' => 'Idempotency key already used with a different checkout.',
+                ]);
+            }
+
+            if ($existing->status === CheckoutPaymentAttemptStatus::Completed && $existing->order_id !== null) {
+                throw ValidationException::withMessages([
+                    'payment' => 'This checkout payment was already completed.',
+                ]);
+            }
+
+            return [
+                'attempt' => $existing,
+                'key_id' => $this->publishableKeyId(),
+            ];
+        }
+
+        $this->supersedeOpenAttemptsForCart((int) $prepared['cart']->id, exceptIdempotencyKey: $cleanKey);
+
+        $publicReference = $this->sequences->nextCode('checkout_payment_attempt', 'NB-PAYATT-', 5);
+        $receipt = substr($publicReference, 0, 40);
+
+        $remoteOrderId = null;
+        $gatewaySnapshot = null;
+
+        if ($this->gateway->isSandbox()) {
+            $remoteOrderId = 'sandbox_order_'.substr(hash('sha256', $publicReference.'|'.$cleanKey), 0, 24);
+            $gatewaySnapshot = [
+                'id' => $remoteOrderId,
+                'amount' => $prepared['payable_amount_paise'],
+                'currency' => 'INR',
+                'sandbox' => true,
+            ];
+        } else {
+            $remote = $this->razorpay()->createRemoteOrderByAmount(
+                $prepared['payable_amount_paise'],
+                $receipt,
+                [
+                    'public_reference' => $publicReference,
+                    'cart_id' => (string) $prepared['cart']->id,
+                ],
+            );
+            $remoteOrderId = $remote['id'];
+            $gatewaySnapshot = $remote;
+        }
+
+        try {
+            $attempt = CheckoutPaymentAttempt::query()->create([
+                'public_reference' => $publicReference,
+                'customer_profile_id' => $prepared['profile']->id,
+                'cart_id' => $prepared['cart']->id,
+                'customer_address_id' => $prepared['address']->id,
+                'scheduled_delivery_date' => $prepared['delivery_date']->toDateString(),
+                'delivery_slot' => $prepared['slot']->value,
+                'delivery_instructions' => $prepared['instructions'],
+                'payment_method' => $prepared['method']->value,
+                'entered_coupon_code' => $prepared['entered_coupon_code'],
+                'cart_fingerprint' => $prepared['cart_fingerprint'],
+                'pricing_snapshot' => $prepared['pricing_snapshot'],
+                'checkout_snapshot' => $prepared['checkout_snapshot'],
+                'razorpay_order_id' => $remoteOrderId,
+                'amount_paise' => $prepared['payable_amount_paise'],
+                'currency' => 'INR',
+                'status' => CheckoutPaymentAttemptStatus::Initiated,
+                'idempotency_key' => $cleanKey,
+                'gateway_response_snapshot' => $gatewaySnapshot,
+            ]);
+        } catch (UniqueConstraintViolationException $exception) {
+            $replay = CheckoutPaymentAttempt::query()
+                ->where('cart_id', $prepared['cart']->id)
+                ->where('idempotency_key', $cleanKey)
+                ->first();
+
+            if ($replay !== null) {
+                return [
+                    'attempt' => $replay,
+                    'key_id' => $this->publishableKeyId(),
+                ];
+            }
+
+            throw $exception;
+        }
+
+        return [
+            'attempt' => $attempt,
+            'key_id' => $this->publishableKeyId(),
+        ];
+    }
+
+    /**
+     * Sandbox / immediate settle: create attempt then create the real order after a synthetic capture.
+     *
+     * @param  array{
+     *     customer_address_id: int,
+     *     scheduled_delivery_date: string,
+     *     delivery_slot: string,
+     *     delivery_instructions?: ?string,
+     *     payment_method: string,
+     *     idempotency_key: string,
+     *     coupon_code?: string|null
+     * }  $data
+     */
+    public function initiateAndCompleteSandbox(User $customerUser, array $data): Order
+    {
+        $started = $this->initiate($customerUser, $data);
+        $attempt = $started['attempt'];
+        $paymentId = 'sandbox_pay_'.substr(hash('sha256', $attempt->public_reference.'|pay'), 0, 24);
+
+        $outcome = $this->acceptVerifiedCapture(
+            $customerUser,
+            $attempt,
+            $paymentId,
+            (int) $attempt->amount_paise,
+            'INR',
+            ['id' => $paymentId, 'status' => 'captured', 'sandbox' => true],
+            'signature',
+        );
+
+        if ($outcome['order'] === null) {
+            throw ValidationException::withMessages([
+                'payment' => 'Sandbox payment could not complete the order.',
+            ]);
+        }
+
+        return $outcome['order'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $snapshot
+     * @return array{outcome: string, order: ?Order}
+     */
+    public function acceptVerifiedCapture(
+        User $actor,
+        CheckoutPaymentAttempt $attempt,
+        string $razorpayPaymentId,
+        int $capturedPaise,
+        string $currency,
+        array $snapshot,
+        string $verifiedVia,
+    ): array {
+        $razorpayPaymentId = trim($razorpayPaymentId);
+        if ($razorpayPaymentId === '') {
+            throw ValidationException::withMessages([
+                'payment' => 'A Razorpay payment id is required.',
+            ]);
+        }
+
+        try {
+            $result = DB::transaction(function () use (
+                $actor,
+                $attempt,
+                $razorpayPaymentId,
+                $capturedPaise,
+                $currency,
+                $snapshot,
+                $verifiedVia,
+            ): array {
+                $locked = CheckoutPaymentAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+
+                if ($locked->status === CheckoutPaymentAttemptStatus::Completed && $locked->order_id !== null) {
+                    $order = Order::query()->whereKey($locked->order_id)->first();
+
+                    return ['outcome' => 'duplicate', 'order' => $order, 'auto_refund' => false, 'payment' => null];
+                }
+
+                if (in_array($locked->status, [
+                    CheckoutPaymentAttemptStatus::Superseded,
+                    CheckoutPaymentAttemptStatus::Abandoned,
+                ], true)) {
+                    return ['outcome' => 'superseded', 'order' => null, 'auto_refund' => false, 'payment' => null];
+                }
+
+                if (strtoupper($currency) !== 'INR' || $capturedPaise !== (int) $locked->amount_paise) {
+                    $locked->update([
+                        'status' => CheckoutPaymentAttemptStatus::Failed,
+                        'failed_at' => now(),
+                        'failure_code' => 'amount_mismatch',
+                        'failure_message' => 'Captured amount did not match checkout attempt.',
+                        'razorpay_payment_id' => $razorpayPaymentId,
+                        'gateway_response_snapshot' => $snapshot,
+                    ]);
+
+                    return ['outcome' => 'mismatch', 'order' => null, 'auto_refund' => false, 'payment' => null];
+                }
+
+                $customerUser = $this->customerUserFor($locked);
+                $order = $this->checkout->placeStorefrontOrder($customerUser, [
+                    'customer_address_id' => (int) $locked->customer_address_id,
+                    'scheduled_delivery_date' => $locked->scheduled_delivery_date?->toDateString() ?? (string) $locked->scheduled_delivery_date,
+                    'delivery_slot' => $locked->delivery_slot instanceof DeliverySlot
+                        ? $locked->delivery_slot->value
+                        : (string) $locked->delivery_slot,
+                    'delivery_instructions' => $locked->delivery_instructions,
+                    'idempotency_key' => 'paid-'.$locked->public_reference,
+                    'coupon_code' => $locked->entered_coupon_code,
+                ]);
+
+                $method = $locked->payment_method instanceof OrderPaymentMethod
+                    ? $locked->payment_method
+                    : OrderPaymentMethod::from((string) $locked->payment_method);
+
+                $payloadHash = hash('sha256', (string) json_encode([
+                    'checkout_payment_attempt_id' => $locked->id,
+                    'order_id' => $order->id,
+                    'amount_paise' => (int) $locked->amount_paise,
+                ]));
+
+                $payment = OrderPayment::query()->create([
+                    'payment_reference' => $this->sequences->nextCode('payment_reference', 'NB-PAY-', 5),
+                    'order_id' => $order->id,
+                    'payment_method' => $method,
+                    'gateway' => $this->gateway->isSandbox() ? 'sandbox' : 'razorpay',
+                    'is_sandbox' => $this->gateway->isSandbox(),
+                    'status' => OrderPaymentRecordStatus::Paid,
+                    'expected_amount_paise' => $locked->amount_paise,
+                    'captured_amount_paise' => $capturedPaise,
+                    'gateway_order_id' => $locked->razorpay_order_id,
+                    'gateway_payment_id' => $razorpayPaymentId,
+                    'paid_at' => now(),
+                    'idempotency_key' => 'capture-'.$locked->public_reference,
+                    'payload_hash' => $payloadHash,
+                    'created_by' => $actor->id,
+                ]);
+
+                $razorpayRow = RazorpayPayment::query()->create([
+                    'order_id' => $order->id,
+                    'order_payment_id' => $payment->id,
+                    'attempt_no' => 1,
+                    'attempt_reference' => 'checkout-'.$locked->public_reference,
+                    'razorpay_order_id' => $locked->razorpay_order_id,
+                    'razorpay_payment_id' => $razorpayPaymentId,
+                    'amount_paise' => (int) $locked->amount_paise,
+                    'currency' => 'INR',
+                    'status' => RazorpayPaymentStatus::Captured,
+                    'is_winning_capture' => true,
+                    'signature_verified_at' => $verifiedVia === 'signature' ? now() : null,
+                    'webhook_verified_at' => $verifiedVia === 'webhook' ? now() : null,
+                    'captured_at' => now(),
+                    'idempotency_key' => 'capture-'.$locked->public_reference,
+                    'gateway_response_snapshot' => $snapshot,
+                ]);
+
+                OrderPaymentEvent::query()->create([
+                    'order_payment_id' => $payment->id,
+                    'razorpay_payment_id' => $razorpayRow->id,
+                    'event_type' => 'captured',
+                    'from_status' => OrderPaymentRecordStatus::Initiated->value,
+                    'to_status' => OrderPaymentRecordStatus::Paid->value,
+                    'raw_payload' => $snapshot,
+                    'notes' => 'Server-verified pre-order Razorpay capture.',
+                    'actor_user_id' => $actor->id,
+                    'processing_status' => 'processed',
+                    'processed_at' => now(),
+                ]);
+
+                $previousOrderPaymentStatus = $order->payment_status->value;
+                $previousOrderStatus = $order->order_status->value;
+
+                $order->update([
+                    'payment_status' => OrderPaymentStatus::Paid,
+                    'order_status' => OrderStatus::Placed,
+                    'placed_at' => $order->placed_at ?? now(),
+                    'updated_by' => $actor->id,
+                ]);
+
+                $this->lifecycle->recordTransition($order, 'payment', $previousOrderPaymentStatus, OrderPaymentStatus::Paid->value, $actor, 'Payment captured');
+                $this->lifecycle->recordTransition($order, 'order', $previousOrderStatus, OrderStatus::Placed->value, $actor, 'Payment captured');
+
+                $locked->update([
+                    'status' => CheckoutPaymentAttemptStatus::Completed,
+                    'order_id' => $order->id,
+                    'razorpay_payment_id' => $razorpayPaymentId,
+                    'signature_verified_at' => $verifiedVia === 'signature' ? now() : $locked->signature_verified_at,
+                    'webhook_verified_at' => $verifiedVia === 'webhook' ? now() : $locked->webhook_verified_at,
+                    'gateway_response_snapshot' => $snapshot,
+                ]);
+
+                $needsAutoRefund = $this->payments->runPostPaymentFulfillmentForOrder($actor, $order->fresh() ?? $order);
+
+                return [
+                    'outcome' => 'won',
+                    'order' => $order->fresh() ?? $order,
+                    'auto_refund' => $needsAutoRefund,
+                    'payment' => $payment->fresh() ?? $payment,
+                ];
+            }, 5);
+        } catch (UniqueConstraintViolationException) {
+            $fresh = $attempt->fresh();
+            if ($fresh?->order_id !== null) {
+                return [
+                    'outcome' => 'duplicate',
+                    'order' => Order::query()->find($fresh->order_id),
+                ];
+            }
+
+            return ['outcome' => 'superseded', 'order' => null];
+        }
+
+        if (($result['auto_refund'] ?? false) && ($result['payment'] ?? null) instanceof OrderPayment && ($result['order'] ?? null) instanceof Order) {
+            app(OrderRefundService::class)->createSystemReservationFailureRefund($actor, $result['order'], $result['payment']);
+        }
+
+        if (($result['outcome'] ?? null) === 'won' && ($result['order'] ?? null) instanceof Order) {
+            AdminOperationalAlertOccurred::dispatch(
+                type: AdminNotificationType::OrderPlaced,
+                title: 'New storefront order',
+                message: "Order {$result['order']->order_code} was placed after successful payment.",
+                actionUrl: route('admin.orders.show', $result['order']),
+                relatedType: Order::class,
+                relatedId: $result['order']->id,
+                meta: [
+                    'order_code' => $result['order']->order_code,
+                    'payable_amount_paise' => $result['order']->payable_amount_paise,
+                ],
+                dedupeKey: 'order.placed:'.$result['order']->id,
+            );
+
+            AdminOperationalAlertOccurred::dispatch(
+                type: AdminNotificationType::PaymentCaptured,
+                title: 'Payment captured',
+                message: "Payment captured for order {$result['order']->order_code}.",
+                actionUrl: route('admin.orders.show', $result['order']),
+                relatedType: Order::class,
+                relatedId: $result['order']->id,
+                meta: ['razorpay_payment_id' => $razorpayPaymentId],
+                dedupeKey: 'payment.captured:'.$result['order']->id.':'.$razorpayPaymentId,
+            );
+        }
+
+        if (($result['outcome'] ?? null) === 'mismatch') {
+            AdminOperationalAlertOccurred::dispatch(
+                type: AdminNotificationType::PaymentAmountMismatch,
+                title: 'Payment amount mismatch',
+                message: "Captured amount did not match checkout attempt {$attempt->public_reference}.",
+                actionUrl: route('admin.notifications.index'),
+                relatedType: CheckoutPaymentAttempt::class,
+                relatedId: $attempt->id,
+                meta: [
+                    'razorpay_payment_id' => $razorpayPaymentId,
+                    'captured_paise' => $capturedPaise,
+                    'expected_paise' => $attempt->amount_paise,
+                ],
+                dedupeKey: 'payment.amount_mismatch:attempt:'.$attempt->id.':'.$razorpayPaymentId,
+            );
+        }
+
+        $this->auditLogger->log(
+            action: 'checkout.payment_attempt_capture_processed',
+            subject: $attempt->fresh() ?? $attempt,
+            targetLabel: $attempt->public_reference,
+            newState: [
+                'outcome' => $result['outcome'] ?? null,
+                'order_id' => $result['order']?->id,
+                'razorpay_payment_id' => $razorpayPaymentId,
+            ],
+        );
+
+        return [
+            'outcome' => (string) ($result['outcome'] ?? 'ignored'),
+            'order' => $result['order'] ?? null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $snapshot
+     */
+    public function recordFailedAttempt(CheckoutPaymentAttempt $attempt, string $razorpayPaymentId, array $snapshot): string
+    {
+        $locked = DB::transaction(function () use ($attempt, $razorpayPaymentId, $snapshot): CheckoutPaymentAttempt {
+            $row = CheckoutPaymentAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+            if ($row->status === CheckoutPaymentAttemptStatus::Completed) {
+                return $row;
+            }
+
+            $row->update([
+                'status' => CheckoutPaymentAttemptStatus::Failed,
+                'failed_at' => now(),
+                'failure_message' => 'Payment failed at the provider.',
+                'razorpay_payment_id' => $razorpayPaymentId !== '' ? $razorpayPaymentId : $row->razorpay_payment_id,
+                'gateway_response_snapshot' => $snapshot,
+            ]);
+
+            return $row->fresh() ?? $row;
+        }, 5);
+
+        return $locked->status === CheckoutPaymentAttemptStatus::Failed ? 'failed' : 'ignored';
+    }
+
+    public function markAbandoned(CheckoutPaymentAttempt $attempt): void
+    {
+        if (! $attempt->status->isOpen()) {
+            return;
+        }
+
+        $attempt->update([
+            'status' => CheckoutPaymentAttemptStatus::Abandoned,
+        ]);
+    }
+
+    public function supersedeOpenAttemptsForCart(int $cartId, ?string $exceptIdempotencyKey = null): int
+    {
+        $query = CheckoutPaymentAttempt::query()
+            ->where('cart_id', $cartId)
+            ->whereIn('status', [
+                CheckoutPaymentAttemptStatus::Initiated->value,
+                CheckoutPaymentAttemptStatus::Failed->value,
+                CheckoutPaymentAttemptStatus::Abandoned->value,
+            ]);
+
+        if ($exceptIdempotencyKey !== null) {
+            $query->where('idempotency_key', '!=', $exceptIdempotencyKey);
+        }
+
+        return $query->update([
+            'status' => CheckoutPaymentAttemptStatus::Superseded->value,
+        ]);
+    }
+
+    public function supersedeOpenAttemptsForUser(User $user): int
+    {
+        $cart = Cart::query()->where('user_id', $user->id)->first();
+        if ($cart === null) {
+            return 0;
+        }
+
+        return $this->supersedeOpenAttemptsForCart((int) $cart->id);
+    }
+
+    /**
+     * Recoverable attempts for My Orders, tied to a non-empty current cart.
+     *
+     * @return Collection<int, CheckoutPaymentAttempt>
+     */
+    public function recoverableAttemptsFor(User $user): Collection
+    {
+        $profile = $user->customerProfile;
+        $cart = Cart::query()->where('user_id', $user->id)->first();
+        if ($profile === null || $cart === null) {
+            return collect();
+        }
+
+        $hasLines = CartItem::query()->where('cart_id', $cart->id)->whereNull('committed_order_id')->exists()
+            || CartWeeklyBasketLine::query()->where('cart_id', $cart->id)->whereNull('committed_order_id')->exists();
+
+        if (! $hasLines) {
+            return collect();
+        }
+
+        return CheckoutPaymentAttempt::query()
+            ->where('customer_profile_id', $profile->id)
+            ->where('cart_id', $cart->id)
+            ->whereIn('status', [
+                CheckoutPaymentAttemptStatus::Initiated->value,
+                CheckoutPaymentAttemptStatus::Failed->value,
+                CheckoutPaymentAttemptStatus::Abandoned->value,
+            ])
+            ->orderByDesc('id')
+            ->get()
+            ->filter(function (CheckoutPaymentAttempt $attempt) use ($user): bool {
+                $current = $this->cartFingerprintForUser($user, $attempt->entered_coupon_code);
+
+                return hash_equals($attempt->cart_fingerprint, $current);
+            })
+            ->values();
+    }
+
+    public function confirmSignature(
+        User $customer,
+        string $razorpayOrderId,
+        string $razorpayPaymentId,
+        string $signature,
+    ): array {
+        $attempt = CheckoutPaymentAttempt::query()
+            ->where('razorpay_order_id', $razorpayOrderId)
+            ->first();
+
+        if ($attempt === null) {
+            throw ValidationException::withMessages([
+                'payment' => 'Payment attempt was not found for this checkout.',
+            ]);
+        }
+
+        $this->assertOwnsAttempt($customer, $attempt);
+
+        if (! $this->razorpay()->verifyPaymentSignature($razorpayOrderId, $razorpayPaymentId, $signature)) {
+            throw ValidationException::withMessages([
+                'payment' => 'Payment signature could not be verified.',
+            ]);
+        }
+
+        $remote = $this->razorpay()->fetchPayment($razorpayPaymentId);
+        if ($remote['order_id'] !== $razorpayOrderId || $remote['id'] !== $razorpayPaymentId) {
+            throw ValidationException::withMessages([
+                'payment' => 'Payment does not belong to this checkout attempt.',
+            ]);
+        }
+
+        if ($remote['status'] !== 'captured') {
+            throw ValidationException::withMessages([
+                'payment' => 'Payment is not captured yet.',
+            ]);
+        }
+
+        return $this->acceptVerifiedCapture(
+            $customer,
+            $attempt,
+            $razorpayPaymentId,
+            $remote['amount'],
+            $remote['currency'],
+            $remote,
+            'signature',
+        );
+    }
+
+    public function cartFingerprintForUser(User $user, ?string $enteredCouponCode): string
+    {
+        $cart = Cart::query()->where('user_id', $user->id)->first();
+        if ($cart === null) {
+            return hash('sha256', 'empty');
+        }
+
+        $items = CartItem::query()
+            ->where('cart_id', $cart->id)
+            ->whereNull('committed_order_id')
+            ->orderBy('id')
+            ->get(['id', 'product_package_id', 'quantity']);
+
+        $baskets = CartWeeklyBasketLine::query()
+            ->where('cart_id', $cart->id)
+            ->whereNull('committed_order_id')
+            ->orderBy('id')
+            ->get(['id', 'weekly_basket_id', 'quantity']);
+
+        $gifts = CartGiftClaim::query()
+            ->where('cart_id', $cart->id)
+            ->whereNull('committed_order_id')
+            ->orderBy('id')
+            ->get(['id', 'cart_gift_rule_id', 'product_package_id']);
+
+        $normalizedCoupon = $this->promotions->normalizeEnteredCode($enteredCouponCode);
+
+        return hash('sha256', (string) json_encode([
+            'items' => $items->map(fn (CartItem $item): array => [
+                'id' => $item->id,
+                'package_id' => $item->product_package_id,
+                'qty' => (int) $item->quantity,
+            ])->all(),
+            'baskets' => $baskets->map(fn (CartWeeklyBasketLine $line): array => [
+                'id' => $line->id,
+                'basket_id' => $line->weekly_basket_id,
+                'qty' => (int) $line->quantity,
+            ])->all(),
+            'gifts' => $gifts->map(fn (CartGiftClaim $claim): array => [
+                'id' => $claim->id,
+                'rule_id' => $claim->cart_gift_rule_id,
+                'package_id' => $claim->product_package_id,
+            ])->all(),
+            'coupon' => $normalizedCoupon,
+        ]));
+    }
+
+    /**
+     * @param  array{
+     *     customer_address_id: int,
+     *     scheduled_delivery_date: string,
+     *     delivery_slot: string,
+     *     delivery_instructions?: ?string,
+     *     payment_method: string,
+     *     idempotency_key: string,
+     *     coupon_code?: string|null
+     * }  $data
+     * @return array{
+     *     profile: CustomerProfile,
+     *     cart: Cart,
+     *     address: CustomerAddress,
+     *     slot: DeliverySlot,
+     *     delivery_date: Carbon,
+     *     instructions: ?string,
+     *     method: OrderPaymentMethod,
+     *     entered_coupon_code: ?string,
+     *     cart_fingerprint: string,
+     *     payable_amount_paise: int,
+     *     pricing_snapshot: array<string, mixed>,
+     *     checkout_snapshot: array<string, mixed>,
+     *     idempotency_key: string
+     * }
+     */
+    private function prepareCheckout(User $customerUser, array $data): array
+    {
+        $profile = CustomerProfile::query()->where('user_id', $customerUser->id)->first();
+        if ($profile === null) {
+            throw ValidationException::withMessages([
+                'customer' => 'Only customers can start checkout payment.',
+            ]);
+        }
+
+        $idempotencyKey = trim((string) ($data['idempotency_key'] ?? ''));
+        if ($idempotencyKey === '' || strlen($idempotencyKey) > 64) {
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'A valid checkout idempotency key is required.',
+            ]);
+        }
+
+        $method = OrderPaymentMethod::tryFrom((string) ($data['payment_method'] ?? ''));
+        if ($method === null) {
+            throw ValidationException::withMessages([
+                'payment_method' => 'Choose a valid payment method.',
+            ]);
+        }
+
+        // Reuse checkout service validation by attempting a dry run through placeStorefrontOrder
+        // prerequisites — call the same public validators via a light place that we mirror here.
+        $addressId = (int) ($data['customer_address_id'] ?? 0);
+        $address = CustomerAddress::query()
+            ->with(['serviceArea.area.city'])
+            ->where('customer_profile_id', $profile->id)
+            ->whereKey($addressId)
+            ->first();
+
+        if ($address === null) {
+            throw ValidationException::withMessages([
+                'customer_address_id' => 'Please select a delivery address.',
+            ]);
+        }
+
+        $serviceArea = $address->serviceArea;
+        if ($serviceArea === null || ! ServiceabilityQuery::isServiceAreaServiceable($serviceArea)) {
+            throw ValidationException::withMessages([
+                'customer_address_id' => 'The selected address is not currently serviceable.',
+            ]);
+        }
+
+        $delivery = ServiceabilityQuery::resolveDeliveryCharge($serviceArea);
+        if (! $delivery['is_configured'] || $delivery['amount_paise'] === null) {
+            throw ValidationException::withMessages([
+                'customer_address_id' => 'Delivery charge is not configured for this service area.',
+            ]);
+        }
+        $deliveryChargePaise = max(0, (int) $delivery['amount_paise']);
+
+        $slot = DeliverySlot::tryFrom(strtolower(trim((string) ($data['delivery_slot'] ?? ''))));
+        if ($slot === null) {
+            throw ValidationException::withMessages([
+                'delivery_slot' => 'Choose Morning, Afternoon, or Evening.',
+            ]);
+        }
+
+        try {
+            $deliveryDate = Carbon::parse((string) ($data['scheduled_delivery_date'] ?? ''), 'Asia/Kolkata')->startOfDay();
+        } catch (\Throwable) {
+            throw ValidationException::withMessages([
+                'scheduled_delivery_date' => 'Enter a valid delivery date.',
+            ]);
+        }
+
+        $min = Carbon::now('Asia/Kolkata')->startOfDay()->addDay();
+        if ($deliveryDate->lt($min)) {
+            throw ValidationException::withMessages([
+                'scheduled_delivery_date' => 'Delivery date must be tomorrow or later.',
+            ]);
+        }
+
+        $instructions = null;
+        if (array_key_exists('delivery_instructions', $data) && $data['delivery_instructions'] !== null) {
+            $text = trim((string) $data['delivery_instructions']);
+            if ($text !== '') {
+                if (mb_strlen($text) > 500) {
+                    throw ValidationException::withMessages([
+                        'delivery_instructions' => 'Delivery instructions may not exceed 500 characters.',
+                    ]);
+                }
+                $instructions = $text;
+            }
+        }
+
+        $summary = $this->carts->summarizeForUser($customerUser);
+        if ($summary['has_unavailable']) {
+            throw ValidationException::withMessages([
+                'cart' => 'Remove unavailable items before placing your order.',
+            ]);
+        }
+
+        $giftPresentation = $this->gifts->presentForUser($customerUser, (int) $summary['purchasable_subtotal_paise']);
+        if ($giftPresentation['has_ineligible_claims']) {
+            throw ValidationException::withMessages([
+                'gifts' => 'Resolve ineligible free-gift claims before placing your order.',
+            ]);
+        }
+
+        $enteredCouponCode = $this->promotions->normalizeEnteredCode(
+            isset($data['coupon_code']) ? (string) $data['coupon_code'] : null,
+        );
+        $priced = $this->promotions->priceForUser($customerUser, $enteredCouponCode);
+        $merchandisePaise = (int) $priced['merchandise_subtotal_paise'];
+        $promoDiscountPaise = (int) $priced['discount_paise'];
+        $this->settings->validateMinimumOrderSubtotal($merchandisePaise, $promoDiscountPaise, 'cart');
+
+        if ($merchandisePaise <= 0) {
+            throw ValidationException::withMessages([
+                'cart' => 'Your cart is empty.',
+            ]);
+        }
+
+        $cart = Cart::query()->where('user_id', $customerUser->id)->first();
+        if ($cart === null) {
+            throw ValidationException::withMessages([
+                'cart' => 'Your cart is empty.',
+            ]);
+        }
+
+        $payable = $merchandisePaise - $promoDiscountPaise + $deliveryChargePaise;
+        $fingerprint = $this->cartFingerprintForUser($customerUser, $enteredCouponCode);
+
+        return [
+            'profile' => $profile,
+            'cart' => $cart,
+            'address' => $address,
+            'slot' => $slot,
+            'delivery_date' => $deliveryDate,
+            'instructions' => $instructions,
+            'method' => $method,
+            'entered_coupon_code' => $enteredCouponCode,
+            'cart_fingerprint' => $fingerprint,
+            'payable_amount_paise' => $payable,
+            'pricing_snapshot' => [
+                'merchandise_subtotal_paise' => $merchandisePaise,
+                'discount_paise' => $promoDiscountPaise,
+                'coupon_discount_paise' => (int) $priced['coupon_discount_paise'],
+                'delivery_charge_paise' => $deliveryChargePaise,
+                'payable_amount_paise' => $payable,
+                'applied_coupon_code' => $priced['coupon']?->code,
+                'promotion_snapshot' => $priced['promotion_snapshot'] ?? null,
+            ],
+            'checkout_snapshot' => [
+                'customer_address_id' => $address->id,
+                'service_area_id' => $serviceArea->id,
+                'scheduled_delivery_date' => $deliveryDate->toDateString(),
+                'delivery_slot' => $slot->value,
+                'delivery_instructions' => $instructions,
+                'payment_method' => $method->value,
+            ],
+            'idempotency_key' => $idempotencyKey,
+        ];
+    }
+
+    private function assertOwnsAttempt(User $customer, CheckoutPaymentAttempt $attempt): void
+    {
+        $profileId = $customer->customerProfile?->id;
+        if ($profileId === null || (int) $attempt->customer_profile_id !== (int) $profileId) {
+            throw ValidationException::withMessages([
+                'payment' => 'You can only pay for your own checkout.',
+            ]);
+        }
+    }
+
+    private function customerUserFor(CheckoutPaymentAttempt $attempt): User
+    {
+        $attempt->loadMissing('customerProfile.user');
+        $user = $attempt->customerProfile?->user;
+        if ($user === null) {
+            throw ValidationException::withMessages([
+                'customer' => 'Checkout customer was not found.',
+            ]);
+        }
+
+        return $user;
+    }
+
+    private function publishableKeyId(): string
+    {
+        if ($this->gateway->isSandbox()) {
+            return 'sandbox_key';
+        }
+
+        return $this->razorpay()->publishableKeyId();
+    }
+}

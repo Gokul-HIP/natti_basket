@@ -3,30 +3,26 @@
     'summary' => null,
 ])
 
-<div {{ $attributes->merge(['class' => 'px-4 py-3 bg-card border-t border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-body-sm text-text-muted']) }}>
-    <div>
-        @if ($paginator && method_exists($paginator, 'total'))
-            Showing
-            <span class="font-data-mono font-semibold text-primary">{{ $paginator->firstItem() ?? 0 }}</span>
-            to
-            <span class="font-data-mono font-semibold text-primary">{{ $paginator->lastItem() ?? 0 }}</span>
-            of
-            <span class="font-data-mono font-semibold text-primary">{{ $paginator->total() }}</span>
-            records
-        @elseif ($summary)
-            {{ $summary }}
-        @else
-            Showing 0 records
-        @endif
-    </div>
-
-    @if ($paginator && method_exists($paginator, 'links'))
-        <div>
+@if ($paginator && method_exists($paginator, 'hasPages'))
+    @if ($paginator->hasPages())
+        <div {{ $attributes->merge(['class' => 'px-4.5 py-3.5 bg-card border-t border-border-subtle']) }}>
             {{ $paginator->links() }}
         </div>
-    @elseif ($slot->isNotEmpty())
-        <div class="flex items-center gap-1.5">
-            {{ $slot }}
-        </div>
     @endif
-</div>
+@else
+    <div {{ $attributes->merge(['class' => 'px-4.5 py-3.5 bg-card border-t border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-body-sm text-text-muted']) }}>
+        <div>
+            @if ($summary)
+                {{ $summary }}
+            @else
+                Showing 0 records
+            @endif
+        </div>
+
+        @if ($slot->isNotEmpty())
+            <div class="flex items-center gap-1.5">
+                {{ $slot }}
+            </div>
+        @endif
+    </div>
+@endif

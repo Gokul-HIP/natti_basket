@@ -73,6 +73,16 @@
 
         <x-admin.toast />
 
+        {{-- Echo must initialize before Livewire/Alpine boots the notification bell. --}}
+        <script data-navigate-once src="{{ asset('admin/js/notifications-realtime.js') }}?v={{ @filemtime(public_path('admin/js/notifications-realtime.js')) ?: 1 }}"></script>
+        <script data-navigate-once src="{{ asset('admin/js/notification-bell.js') }}?v={{ @filemtime(public_path('admin/js/notification-bell.js')) ?: 1 }}"></script>
+        <script data-navigate-once src="{{ asset('admin/js/ui-select.js') }}?v={{ @filemtime(public_path('admin/js/ui-select.js')) ?: 1 }}"></script>
+        <link rel="stylesheet" href="{{ asset('admin/css/support.css') }}?v={{ @filemtime(public_path('admin/css/support.css')) ?: 1 }}" />
+        <script data-navigate-once src="{{ asset('admin/js/support-uploader.js') }}?v={{ @filemtime(public_path('admin/js/support-uploader.js')) ?: 1 }}"></script>
+        <script data-navigate-once src="{{ asset('admin/js/support-chat.js') }}?v={{ @filemtime(public_path('admin/js/support-chat.js')) ?: 1 }}"></script>
+        <script data-navigate-once src="{{ asset('admin/js/ui-lightbox.js') }}?v={{ @filemtime(public_path('admin/js/ui-lightbox.js')) ?: 1 }}"></script>
+        <script data-navigate-once src="{{ asset('admin/js/support-realtime.js') }}?v={{ @filemtime(public_path('admin/js/support-realtime.js')) ?: 1 }}"></script>
+        @include('partials.echo-bootstrap')
         @livewireScripts
     </body>
 </html>

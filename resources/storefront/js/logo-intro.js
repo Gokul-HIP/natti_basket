@@ -69,7 +69,7 @@
             sessionStorage.setItem(STORAGE_KEY, '1');
             cleanup();
         }
-    }, 12000);
+    }, 8000);
     timers.push(hardTimeout);
 
     const waitForTarget = (maxWaitMs = 1500) => {
@@ -202,18 +202,115 @@
         timers.push(doneTimer);
     };
 
+    const configureIntroArtwork = () => {
+        if (!firstImg || !firstImg.naturalWidth || !firstImg.naturalHeight) {
+            overlay.dataset.introMode = 'full';
+            return;
+        }
+
+        stage.style.aspectRatio = `${firstImg.naturalWidth} / ${firstImg.naturalHeight}`;
+        const ratio = firstImg.naturalWidth / firstImg.naturalHeight;
+
+        try {
+            const sampleW = Math.min(firstImg.naturalWidth, 400);
+            const sampleH = Math.max(1, Math.round(sampleW / ratio));
+            const canvas = document.createElement('canvas');
+            canvas.width = sampleW;
+            canvas.height = sampleH;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (!ctx) {
+                overlay.dataset.introMode = 'full';
+                return;
+            }
+
+            ctx.drawImage(firstImg, 0, 0, sampleW, sampleH);
+            const data = ctx.getImageData(0, 0, sampleW, sampleH).data;
+
+            const rowHasFg = new Uint8Array(sampleH);
+            const rowSpan = new Int32Array(sampleH);
+
+            for (let y = 0; y < sampleH; y += 1) {
+                let minX = sampleW;
+                let maxX = -1;
+                for (let x = 0; x < sampleW; x += 1) {
+                    const idx = (y * sampleW + x) * 4;
+                    const r = data[idx];
+                    const g = data[idx + 1];
+                    const b = data[idx + 2];
+                    const a = data[idx + 3];
+                    if (a > 10 && !(r > 245 && g > 245 && b > 245)) {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                    }
+                }
+                if (maxX >= minX) {
+                    rowHasFg[y] = 1;
+                    rowSpan[y] = maxX - minX + 1;
+                }
+            }
+
+            // 1. leavesBottomRow: last row BEFORE the first row whose foreground width > 55% of image width
+            let firstWideRow = -1;
+            const wideThreshold = sampleW * 0.55;
+            for (let y = 0; y < sampleH; y += 1) {
+                if (rowSpan[y] > wideThreshold) {
+                    firstWideRow = y;
+                    break;
+                }
+            }
+
+            if (firstWideRow <= 0) {
+                overlay.classList.add('nf-intro--simple');
+                overlay.dataset.introMode = 'simple';
+                console.info(`[logo-intro] Fallback to simple mode: no wide row > 55% after leaves (firstWideRow=${firstWideRow})`);
+                return;
+            }
+            const leavesBottomRow = firstWideRow - 1;
+
+            // 2. freshTopRow: first foreground row after the LAST completely empty row gap near the bottom
+            let lastFgRow = -1;
+            for (let y = sampleH - 1; y > leavesBottomRow; y -= 1) {
+                if (rowHasFg[y]) {
+                    lastFgRow = y;
+                    break;
+                }
+            }
+
+            let freshTopRow = -1;
+            if (lastFgRow > leavesBottomRow) {
+                for (let y = lastFgRow - 1; y > leavesBottomRow; y -= 1) {
+                    if (!rowHasFg[y]) {
+                        freshTopRow = y + 1;
+                        break;
+                    }
+                }
+            }
+
+            if (freshTopRow <= leavesBottomRow + 1 || !rowHasFg[freshTopRow]) {
+                overlay.classList.add('nf-intro--simple');
+                overlay.dataset.introMode = 'simple';
+                console.info(`[logo-intro] Fallback to simple mode: no bottom empty row gap found (leavesBottomRow=${leavesBottomRow}, freshTopRow=${freshTopRow})`);
+                return;
+            }
+
+            const leavesBottomPct = ((leavesBottomRow + 1) / sampleH) * 100;
+            const freshTopPct = (freshTopRow / sampleH) * 100;
+
+            overlay.dataset.introMode = 'full';
+            overlay.style.setProperty('--nf-leaves-bottom', `${leavesBottomPct.toFixed(2)}%`);
+            overlay.style.setProperty('--nf-fresh-top', `${freshTopPct.toFixed(2)}%`);
+            console.info(`[logo-intro] Staged full mode: leavesBottomRow=${leavesBottomRow} (${leavesBottomPct.toFixed(2)}%), freshTopRow=${freshTopRow} (${freshTopPct.toFixed(2)}%) on ${sampleW}x${sampleH}`);
+        } catch (err) {
+            overlay.dataset.introMode = 'full';
+            console.info('[logo-intro] Canvas unavailable, using CSS defaults in full mode', err);
+        }
+    };
+
     const startTimeline = () => {
         if (finished || started) return;
         started = true;
 
-        // Match stage aspect ratio to natural image dimensions so scale maps 1:1 to header <img>
-        if (firstImg && firstImg.naturalWidth && firstImg.naturalHeight) {
-            stage.style.aspectRatio = `${firstImg.naturalWidth} / ${firstImg.naturalHeight}`;
-            const ratio = firstImg.naturalWidth / firstImg.naturalHeight;
-            if (ratio < 1.25 || ratio > 4.0) {
-                overlay.classList.add('nf-intro--simple');
-            }
-        }
+        configureIntroArtwork();
 
         window.requestAnimationFrame(() => {
             if (!finished) {
@@ -224,6 +321,10 @@
         timers.push(window.setTimeout(() => {
             if (!finished) overlay.classList.add('is-skippable');
         }, 800));
+
+        timers.push(window.setTimeout(() => {
+            if (!finished) overlay.classList.add('is-revealing');
+        }, 3400));
 
         timers.push(window.setTimeout(() => {
             flyToHeader();

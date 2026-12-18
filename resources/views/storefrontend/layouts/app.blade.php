@@ -39,9 +39,21 @@
 
     {{ $slot }}
 
+    <script type="module" src="{{ asset('storefront/js/ui-dialog.js') }}"></script>
+    <script type="module" src="{{ asset('storefront/js/ui-select.js') }}?v={{ @filemtime(public_path('storefront/js/ui-select.js')) ?: 1 }}"></script>
+    <script type="module" src="{{ asset('storefront/js/support-uploader.js') }}?v={{ @filemtime(public_path('storefront/js/support-uploader.js')) ?: 1 }}"></script>
+    <script type="module" src="{{ asset('storefront/js/support-chat.js') }}?v={{ @filemtime(public_path('storefront/js/support-chat.js')) ?: 1 }}"></script>
+    <script type="module" src="{{ asset('storefront/js/ui-lightbox.js') }}?v={{ @filemtime(public_path('storefront/js/ui-lightbox.js')) ?: 1 }}"></script>
+    @if (! empty($realtime))
+        <script type="module" src="{{ asset('storefront/js/support-realtime.js') }}?v={{ @filemtime(public_path('storefront/js/support-realtime.js')) ?: 1 }}"></script>
+        @include('partials.echo-bootstrap')
+    @endif
     @if (! empty($pageScript))
         {{-- Outstanding requirement: publish resources/storefront/js → public/storefront/js so ES modules resolve. --}}
         <script type="module" src="{{ asset('storefront/js/pages/'.$pageScript.'.js') }}"></script>
+    @endif
+    @if (request()->routeIs('storefront.home'))
+        <script type="module" src="{{ asset('storefront/js/scroll-rise.js') }}"></script>
     @endif
     @livewireScripts
 </body>

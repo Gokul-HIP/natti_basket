@@ -78,12 +78,33 @@
                     class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]"
                 />
             </div>
+            @php
+                $toneForOrder = fn (string $val): ?string => match ($val) {
+                    'completed', 'confirmed', 'ready_for_dispatch' => 'ok',
+                    'pending_payment', 'placed', 'packing', 'return_pending' => 'warn',
+                    'cancelled', 'returned_to_store' => 'bad',
+                    default => null,
+                };
+                $toneForPayment = fn (string $val): ?string => match ($val) {
+                    'paid' => 'ok',
+                    'unpaid', 'pending', 'partially_refunded', 'reconciliation_required' => 'warn',
+                    'failed', 'refunded' => 'bad',
+                    default => null,
+                };
+                $toneForDelivery = fn (string $val): ?string => match ($val) {
+                    'delivered' => 'ok',
+                    'store_assigned', 'partner_assigned', 'assigned', 'out_for_delivery', 'in_transit' => 'warn',
+                    'failed', 'delivery_failed', 'returned' => 'bad',
+                    default => null,
+                };
+            @endphp
             <div>
                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Order Status</label>
                 <select wire:model.live="orderStatus" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]">
                     <option value="">All Order Statuses</option>
                     @foreach ($orderStatusOptions as $value => $label)
-                        <option value="{{ $value }}">{{ $label }}</option>
+                        @php $tone = $toneForOrder((string) $value); @endphp
+                        <option value="{{ $value }}" @if($tone) data-tone="{{ $tone }}" @endif>{{ $label }}</option>
                     @endforeach
                 </select>
             </div>
@@ -92,7 +113,8 @@
                 <select wire:model.live="paymentStatus" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]">
                     <option value="">All Payment Statuses</option>
                     @foreach ($paymentStatusOptions as $value => $label)
-                        <option value="{{ $value }}">{{ $label }}</option>
+                        @php $tone = $toneForPayment((string) $value); @endphp
+                        <option value="{{ $value }}" @if($tone) data-tone="{{ $tone }}" @endif>{{ $label }}</option>
                     @endforeach
                 </select>
             </div>
@@ -101,7 +123,8 @@
                 <select wire:model.live="deliveryStatus" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]">
                     <option value="">All Delivery Statuses</option>
                     @foreach ($deliveryStatusOptions as $value => $label)
-                        <option value="{{ $value }}">{{ $label }}</option>
+                        @php $tone = $toneForDelivery((string) $value); @endphp
+                        <option value="{{ $value }}" @if($tone) data-tone="{{ $tone }}" @endif>{{ $label }}</option>
                     @endforeach
                 </select>
             </div>
@@ -240,9 +263,11 @@
                     </tbody>
                 </table>
             </div>
-            <div class="border-t border-[var(--nb-border)] px-4 py-3">
-                {{ $orders->links() }}
-            </div>
+            @if ($orders->hasPages())
+                <div class="border-t border-[var(--nb-border)] px-[18px] py-[14px]">
+                    {{ $orders->links() }}
+                </div>
+            @endif
         @endif
     </x-admin.card>
 

@@ -329,6 +329,9 @@ class StorefrontCheckoutService
                         ],
                     );
 
+                    // Admin OrderPlaced is dispatched only after verified payment capture
+                    // (see CheckoutPaymentAttemptService / OrderPaymentService).
+
                     return $order->load(['items', 'customerAddress']);
                 });
             });

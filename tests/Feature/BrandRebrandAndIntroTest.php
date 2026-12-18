@@ -70,7 +70,7 @@ class BrandRebrandAndIntroTest extends TestCase
         $this->get(route('login'))
             ->assertOk()
             ->assertSee('Naati Fresh')
-            ->assertSee(basename((string) brand()->logoPath()));
+            ->assertSee((string) brand()->logoUrl(), false);
 
         $this->actingAs($admin)
             ->get(route('admin.dashboard'))

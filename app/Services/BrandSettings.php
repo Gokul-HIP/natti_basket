@@ -85,9 +85,11 @@ class BrandSettings
         }
 
         $path = (string) $this->logoPath();
+        $trimmed = $this->ensureTrimmedLogo($path);
+        $servePath = ($trimmed !== null && Storage::disk('public')->exists($trimmed)) ? $trimmed : $path;
         $version = $this->all()['version'];
 
-        return asset('storage/'.$path).'?v='.$version;
+        return asset('storage/'.$servePath).'?v='.$version;
     }
 
     public function introEnabled(): bool
@@ -140,6 +142,7 @@ class BrandSettings
 
         if ($logoUpload instanceof UploadedFile) {
             $newLogoPath = Storage::disk('public')->putFile('branding', $logoUpload);
+            $this->ensureTrimmedLogo($newLogoPath);
         }
 
         try {
@@ -155,14 +158,14 @@ class BrandSettings
             }, 5);
         } catch (\Throwable $e) {
             if ($newLogoPath !== null) {
-                Storage::disk('public')->delete($newLogoPath);
+                $this->deleteLogoFiles($newLogoPath);
             }
 
             throw $e;
         }
 
         if ($oldLogoPath !== null && ($newLogoPath !== null || $removeLogo) && $oldLogoPath !== $newLogoPath) {
-            Storage::disk('public')->delete($oldLogoPath);
+            $this->deleteLogoFiles($oldLogoPath);
         }
 
         $this->clearCache();
@@ -198,6 +201,155 @@ class BrandSettings
                 previousState: ['logo_path' => $oldLogoPath],
                 newState: ['logo_path' => null],
             );
+        }
+    }
+
+    public function trimmedPath(string $logoPath): string
+    {
+        $dir = pathinfo($logoPath, PATHINFO_DIRNAME);
+        $name = pathinfo($logoPath, PATHINFO_FILENAME);
+        $prefix = ($dir === '' || $dir === '.') ? '' : $dir.'/';
+
+        return $prefix.$name.'-trim.png';
+    }
+
+    public function ensureTrimmedLogo(string $logoPath): ?string
+    {
+        $trimmed = $this->trimmedPath($logoPath);
+        $disk = Storage::disk('public');
+
+        if ($disk->exists($trimmed)) {
+            return $trimmed;
+        }
+
+        if (! $disk->exists($logoPath) || ! function_exists('imagecreatefromstring')) {
+            return null;
+        }
+
+        try {
+            $raw = $disk->get($logoPath);
+            if ($raw === null || $raw === '') {
+                return null;
+            }
+
+            $src = @imagecreatefromstring($raw);
+            if (! $src) {
+                return null;
+            }
+
+            $w = imagesx($src);
+            $h = imagesy($src);
+            if ($w < 1 || $h < 1) {
+                imagedestroy($src);
+
+                return null;
+            }
+
+            $step = ($w > 2500 || $h > 2500) ? 2 : 1;
+            $minX = $w;
+            $minY = $h;
+            $maxX = -1;
+            $maxY = -1;
+
+            $isForeground = static function (int $rgba): bool {
+                $gdAlpha = ($rgba >> 24) & 0x7F;
+                $opacity = 127 - $gdAlpha; // 0 = transparent, 127 = opaque
+                // alpha > 10 in 0..255 scale => opacity > 5 in 0..127 scale
+                if ($opacity <= 5) {
+                    return false;
+                }
+                $r = ($rgba >> 16) & 0xFF;
+                $g = ($rgba >> 8) & 0xFF;
+                $b = $rgba & 0xFF;
+
+                return ! ($r > 245 && $g > 245 && $b > 245);
+            };
+
+            for ($y = 0; $y < $h; $y += $step) {
+                for ($x = 0; $x < $w; $x += $step) {
+                    if ($isForeground(imagecolorat($src, $x, $y))) {
+                        if ($x < $minX) {
+                            $minX = $x;
+                        }
+                        if ($x > $maxX) {
+                            $maxX = $x;
+                        }
+                        if ($y < $minY) {
+                            $minY = $y;
+                        }
+                        if ($y > $maxY) {
+                            $maxY = $y;
+                        }
+                    }
+                }
+            }
+
+            if ($maxX < $minX || $maxY < $minY) {
+                imagedestroy($src);
+
+                return null;
+            }
+
+            // Refine +/-1px when stepped
+            if ($step > 1) {
+                $minX = max(0, $minX - 1);
+                $minY = max(0, $minY - 1);
+                $maxX = min($w - 1, $maxX + 1);
+                $maxY = min($h - 1, $maxY + 1);
+            }
+
+            $boxW = $maxX - $minX + 1;
+            $boxH = $maxY - $minY + 1;
+            $padX = (int) ceil($boxW * 0.02);
+            $padY = (int) ceil($boxH * 0.02);
+
+            $cropX = max(0, $minX - $padX);
+            $cropY = max(0, $minY - $padY);
+            $cropMaxX = min($w - 1, $maxX + $padX);
+            $cropMaxY = min($h - 1, $maxY + $padY);
+            $cropW = max(1, $cropMaxX - $cropX + 1);
+            $cropH = max(1, $cropMaxY - $cropY + 1);
+
+            $dst = imagecreatetruecolor($cropW, $cropH);
+            if (! $dst) {
+                imagedestroy($src);
+
+                return null;
+            }
+
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+            $transparent = imagecolorallocatealpha($dst, 0, 0, 0, 127);
+            imagefilledrectangle($dst, 0, 0, $cropW, $cropH, $transparent);
+            imagecopy($dst, $src, 0, 0, $cropX, $cropY, $cropW, $cropH);
+
+            ob_start();
+            imagepng($dst);
+            $pngBytes = ob_get_clean();
+
+            imagedestroy($dst);
+            imagedestroy($src);
+
+            if (! is_string($pngBytes) || $pngBytes === '') {
+                return null;
+            }
+
+            $disk->put($trimmed, $pngBytes);
+
+            return $trimmed;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function deleteLogoFiles(string $logoPath): void
+    {
+        $disk = Storage::disk('public');
+        $disk->delete($logoPath);
+
+        $trimmed = $this->trimmedPath($logoPath);
+        if ($disk->exists($trimmed)) {
+            $disk->delete($trimmed);
         }
     }
 

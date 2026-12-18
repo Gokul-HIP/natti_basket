@@ -35,7 +35,7 @@
 
 .logo__img {
   display: block;
-  height: 44px;
+  height: 46px;
   width: auto;
   max-width: none;
   object-fit: contain;
@@ -265,7 +265,7 @@
   }
 
   .logo__img {
-    height: 52px;
+    height: 54px;
   }
 
   .search {

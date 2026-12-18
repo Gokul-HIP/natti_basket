@@ -326,7 +326,7 @@ class StorefrontCouponIntegrationTest extends TestCase
             ->test(StorefrontOrders::class, ['orderCode' => $order->order_code])
             ->assertSee('Coupon Discount')
             ->assertSeeHtml('data-testid="order-detail-coupon-icon"')
-            ->assertSee('-₹120.00')
+            ->assertSee('−₹120')
             ->assertDontSee('HISTORIC12')
             ->assertDontSee('CHANGED99')
             ->assertDontSee('coupon_redemptions')

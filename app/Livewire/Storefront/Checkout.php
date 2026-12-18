@@ -5,15 +5,13 @@ namespace App\Livewire\Storefront;
 use App\Contracts\PaymentGatewayInterface;
 use App\Enums\DeliverySlot;
 use App\Enums\OrderPaymentMethod;
+use App\Models\CheckoutPaymentAttempt;
 use App\Models\CustomerAddress;
-use App\Models\Order;
 use App\Models\User;
 use App\Services\CartGiftService;
 use App\Services\CartService;
-use App\Services\OrderPaymentService;
+use App\Services\CheckoutPaymentAttemptService;
 use App\Services\StorefrontCartPromotionService;
-use App\Services\StorefrontCheckoutService;
-use App\Services\StorefrontPaymentService;
 use App\Support\ServiceabilityQuery;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
@@ -52,6 +50,10 @@ class Checkout extends Component
     public string $razorpayKeyId = '';
 
     public string $placedOrderCode = '';
+
+    public string $checkoutAttemptReference = '';
+
+    public int $checkoutAttemptAmountPaise = 0;
 
     public string $paymentMessage = '';
 
@@ -92,6 +94,7 @@ class Checkout extends Component
         if (DeliverySlot::tryFrom($this->deliverySlot) === null) {
             $this->deliverySlot = DeliverySlot::Morning->value;
         }
+        $this->rotateIdempotencyKey();
     }
 
     public function updatedCustomerAddressId(): void
@@ -99,6 +102,7 @@ class Checkout extends Component
         if (DeliverySlot::tryFrom($this->deliverySlot) === null) {
             $this->deliverySlot = DeliverySlot::Morning->value;
         }
+        $this->rotateIdempotencyKey();
     }
 
     public function selectDeliverySlot(string $slot): void
@@ -109,6 +113,7 @@ class Checkout extends Component
 
         $this->deliverySlot = $slot;
         $this->resetErrorBag('deliverySlot');
+        $this->rotateIdempotencyKey();
     }
 
     public function applyCoupon(StorefrontCartPromotionService $promotions): void
@@ -138,6 +143,7 @@ class Checkout extends Component
             return;
         }
 
+        $this->rotateIdempotencyKey();
         $this->selectCouponCode($user, $promotions, $nextCode, fromAutomaticOffer: false);
     }
 
@@ -175,6 +181,7 @@ class Checkout extends Component
             return;
         }
 
+        $this->rotateIdempotencyKey();
         $this->selectCouponCode($user, $promotions, $nextCode, fromAutomaticOffer: true);
     }
 
@@ -184,6 +191,11 @@ class Checkout extends Component
         $this->couponCodeInput = '';
         $this->couponMessage = 'Coupon removed.';
         $this->resetErrorBag('couponCodeInput');
+        $this->rotateIdempotencyKey();
+        $user = Auth::user();
+        if ($user !== null) {
+            app(CheckoutPaymentAttemptService::class)->supersedeOpenAttemptsForUser($user);
+        }
     }
 
     private function selectCouponCode(
@@ -217,8 +229,7 @@ class Checkout extends Component
     }
 
     public function placeOrder(
-        StorefrontCheckoutService $checkout,
-        OrderPaymentService $payments,
+        CheckoutPaymentAttemptService $attempts,
         PaymentGatewayInterface $gateway,
     ): void {
         $user = Auth::user();
@@ -229,27 +240,34 @@ class Checkout extends Component
         }
 
         $this->paymentMessage = '';
+        $this->resetErrorBag();
 
-        $this->validate([
-            'customerAddressId' => ['required', 'integer', 'min:1'],
-            'scheduledDeliveryDate' => ['required', 'date'],
-            'deliverySlot' => ['required', Rule::in(array_keys(DeliverySlot::options()))],
-            'deliveryInstructions' => ['nullable', 'string', 'max:500'],
-            'paymentMethod' => ['required', Rule::in(array_keys(OrderPaymentMethod::options()))],
-        ]);
+        try {
+            $this->validate([
+                'customerAddressId' => ['required', 'integer', 'min:1'],
+                'scheduledDeliveryDate' => ['required', 'date'],
+                'deliverySlot' => ['required', Rule::in(array_keys(DeliverySlot::options()))],
+                'deliveryInstructions' => ['nullable', 'string', 'max:500'],
+                'paymentMethod' => ['required', Rule::in(array_keys(OrderPaymentMethod::options()))],
+            ]);
+        } catch (ValidationException $exception) {
+            $this->mapCheckoutErrors($exception);
 
-        // Reopening the already-initiated Razorpay attempt (idempotent place + pay key).
-        if ($this->awaitingGateway && $this->razorpayOrderId !== '' && $this->placedOrderCode !== '') {
-            $existing = Order::query()
-                ->where('order_code', $this->placedOrderCode)
+            throw $exception;
+        }
+
+        // Re-open the same gateway attempt while fingerprint/idempotency still match.
+        if ($this->awaitingGateway && $this->razorpayOrderId !== '' && $this->checkoutAttemptReference !== '') {
+            $existing = CheckoutPaymentAttempt::query()
+                ->where('public_reference', $this->checkoutAttemptReference)
                 ->where('customer_profile_id', $user->customerProfile->id)
                 ->first();
 
-            if ($existing !== null) {
+            if ($existing !== null && $existing->razorpay_order_id === $this->razorpayOrderId) {
                 $this->openRazorpayCheckoutModal($user, $existing);
-            }
 
-            return;
+                return;
+            }
         }
 
         $couponCodeForPlacement = app(StorefrontCartPromotionService::class)->storefrontCouponsEnabled()
@@ -257,106 +275,157 @@ class Checkout extends Component
             ? $this->appliedCouponCode
             : null;
 
-        $order = $checkout->placeStorefrontOrder($user, [
+        $payload = [
             'customer_address_id' => $this->customerAddressId,
             'scheduled_delivery_date' => $this->scheduledDeliveryDate,
             'delivery_slot' => $this->deliverySlot,
             'delivery_instructions' => $this->deliveryInstructions,
-            'idempotency_key' => $this->idempotencyKey,
+            'payment_method' => $this->paymentMethod,
+            'idempotency_key' => 'pay-'.$this->idempotencyKey,
             'coupon_code' => $couponCodeForPlacement,
-        ]);
+        ];
 
-        $method = OrderPaymentMethod::from($this->paymentMethod);
+        try {
+            if ($gateway->isSandbox()) {
+                $order = $attempts->initiateAndCompleteSandbox($user, $payload);
+                session()->put('storefront.confirmed_order_code', $order->order_code);
+                $this->redirect(route('storefront.order-confirmation'), navigate: false);
 
-        if ($gateway->isSandbox()) {
-            $payments->processOwnedCheckoutPayment(
-                $user,
-                $order,
-                $method,
-                'pay-'.$this->idempotencyKey,
-            );
+                return;
+            }
 
-            $this->redirect(route('storefront.order-confirmation', ['order' => $order->order_code]), navigate: false);
+            $started = $attempts->initiate($user, $payload);
+            $attempt = $started['attempt'];
 
-            return;
+            $this->checkoutAttemptReference = $attempt->public_reference;
+            $this->checkoutAttemptAmountPaise = (int) $attempt->amount_paise;
+            $this->placedOrderCode = '';
+            $this->razorpayOrderId = (string) $attempt->razorpay_order_id;
+            $this->razorpayKeyId = $started['key_id'];
+            $this->awaitingGateway = true;
+
+            $this->openRazorpayCheckoutModal($user, $attempt);
+        } catch (ValidationException $exception) {
+            $this->mapCheckoutErrors($exception);
+            $this->awaitingGateway = false;
+
+            throw $exception;
+        } catch (Throwable $exception) {
+            report($exception);
+            $this->awaitingGateway = false;
+            $this->paymentMessage = 'Unable to start the payment. Please try again.';
+            $this->addError('payment', $this->paymentMessage);
         }
-
-        $started = app(StorefrontPaymentService::class)->initiate(
-            $user,
-            $order,
-            $method,
-            'pay-'.$this->idempotencyKey,
-        );
-
-        $this->placedOrderCode = $order->order_code;
-        $this->razorpayOrderId = (string) $started['attempt']->razorpay_order_id;
-        $this->razorpayKeyId = $started['key_id'];
-        $this->awaitingGateway = true;
-
-        $this->openRazorpayCheckoutModal($user, $order->loadMissing('customerAddress'));
     }
 
     public function confirmRazorpayPayment(string $razorpayPaymentId, string $signature): void
     {
         $user = Auth::user();
-        if ($user === null || $this->placedOrderCode === '' || $this->razorpayOrderId === '') {
+        if ($user === null || $this->razorpayOrderId === '') {
             return;
         }
 
         $this->paymentMessage = '';
 
-        $order = Order::query()
-            ->where('order_code', $this->placedOrderCode)
-            ->where('customer_profile_id', $user->customerProfile?->id)
-            ->firstOrFail();
-
         try {
-            app(StorefrontPaymentService::class)->confirmSignature(
+            $result = app(CheckoutPaymentAttemptService::class)->confirmSignature(
                 $user,
-                $order,
                 $this->razorpayOrderId,
                 $razorpayPaymentId,
                 $signature,
             );
         } catch (Throwable $exception) {
             report($exception);
-            $this->paymentMessage = 'We could not verify that payment. If money was deducted, it will be reconciled automatically. You can try Pay with Razorpay again.';
+            $this->paymentMessage = 'We could not verify that payment. If money was deducted, it will be reconciled automatically. You can try Pay again.';
             $this->addError('payment', $this->paymentMessage);
 
             return;
         }
 
-        $this->redirect(route('storefront.order-confirmation', ['order' => $order->order_code]), navigate: false);
+        $order = $result['order'] ?? null;
+        if ($order === null) {
+            $this->paymentMessage = 'Payment was received but the order could not be confirmed yet. Support has been notified.';
+            $this->addError('payment', $this->paymentMessage);
+
+            return;
+        }
+
+        session()->put('storefront.confirmed_order_code', $order->order_code);
+        $this->redirect(route('storefront.order-confirmation'), navigate: false);
     }
 
     public function paymentDismissed(): void
     {
-        $this->paymentMessage = 'Payment was cancelled. Your unpaid order is saved — click Place Order & Pay again to resume.';
+        if ($this->checkoutAttemptReference !== '') {
+            $attempt = CheckoutPaymentAttempt::query()
+                ->where('public_reference', $this->checkoutAttemptReference)
+                ->first();
+            if ($attempt !== null) {
+                app(CheckoutPaymentAttemptService::class)->markAbandoned($attempt);
+            }
+        }
+
+        $this->awaitingGateway = false;
+        $this->paymentMessage = 'Payment was not completed. Your cart is unchanged — you can retry from Checkout or My Orders.';
     }
 
-    /**
-     * @param  User  $user
-     */
-    private function openRazorpayCheckoutModal($user, Order $order): void
+    private function openRazorpayCheckoutModal(User $user, CheckoutPaymentAttempt $attempt): void
     {
         $profile = $user->customerProfile;
-        $addressPhone = $order->customerAddress?->recipient_mobile
-            ?? (is_array($order->delivery_address_snapshot) ? ($order->delivery_address_snapshot['phone'] ?? null) : null);
+        $attempt->loadMissing('customerAddress');
+        $addressPhone = $attempt->customerAddress?->recipient_mobile;
 
         $payload = [
             'keyId' => $this->razorpayKeyId,
             'orderId' => $this->razorpayOrderId,
-            'amount' => (int) $order->payable_amount_paise,
+            'amount' => (int) $attempt->amount_paise,
             'currency' => 'INR',
-            'orderCode' => $order->order_code,
-            'name' => (string) ($order->customerAddress?->recipient_name ?? $user->name ?? ''),
+            'orderCode' => $attempt->public_reference,
+            'name' => (string) ($attempt->customerAddress?->recipient_name ?? $user->name ?? ''),
             'email' => (string) ($user->email ?? ''),
             'contact' => (string) ($addressPhone ?? $profile?->alternate_mobile_number ?? ''),
             'method' => $this->paymentMethod,
         ];
 
-        // Prefer direct JS invocation over Livewire events (more reliable across Livewire versions).
         $this->js('window.naatiOpenRazorpayCheckout('.Js::from($payload).')');
+    }
+
+    private function rotateIdempotencyKey(): void
+    {
+        $this->idempotencyKey = (string) Str::uuid();
+        $this->awaitingGateway = false;
+        $this->razorpayOrderId = '';
+        $this->checkoutAttemptReference = '';
+        $this->checkoutAttemptAmountPaise = 0;
+        $this->placedOrderCode = '';
+    }
+
+    private function mapCheckoutErrors(ValidationException $exception): void
+    {
+        $map = [
+            'coupon' => 'couponCodeInput',
+            'customer_address_id' => 'customerAddressId',
+            'delivery_slot' => 'deliverySlot',
+            'scheduled_delivery_date' => 'scheduledDeliveryDate',
+            'delivery_instructions' => 'deliveryInstructions',
+            'gifts' => 'payment',
+            'cart' => 'cart',
+            'payment' => 'payment',
+            'payment_method' => 'paymentMethod',
+            'idempotency_key' => 'payment',
+            'customer' => 'payment',
+            'order' => 'payment',
+        ];
+
+        foreach ($exception->errors() as $key => $messages) {
+            $target = $map[$key] ?? $key;
+            foreach ($messages as $message) {
+                $this->addError($target, $message);
+                if (in_array($target, ['payment', 'cart', 'couponCodeInput'], true)) {
+                    $this->paymentMessage = $message;
+                }
+            }
+        }
     }
 
     public function render(CartService $carts, CartGiftService $gifts, StorefrontCartPromotionService $promotions): View

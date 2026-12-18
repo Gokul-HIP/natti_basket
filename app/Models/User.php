@@ -29,6 +29,7 @@ use Spatie\Permission\Traits\HasRoles;
     'password_changed_at',
     'terms_accepted_at',
     'terms_version',
+    'notification_sound_enabled',
 ])]
 #[Hidden([
     'password',
@@ -56,6 +57,7 @@ class User extends Authenticatable
             'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
             'account_status' => AccountStatus::class,
+            'notification_sound_enabled' => 'boolean',
         ];
     }
 

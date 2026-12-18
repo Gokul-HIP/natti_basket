@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Enums;
+
+enum AdminNotificationType: string
+{
+    case OrderPlaced = 'order.placed';
+    case PaymentCaptured = 'payment.captured';
+    case PaymentFailed = 'payment.failed';
+    case PaymentAmountMismatch = 'payment.amount_mismatch';
+    case RefundReservationFailure = 'refund.reservation_failure';
+    case RefundUncertain = 'refund.uncertain';
+    case OrderCancelled = 'order.cancelled';
+    case DeliveryFailed = 'delivery.failed';
+    case AgronomistDecisionSubmitted = 'agronomist.decision_submitted';
+    case StoreOrderAssigned = 'store.order_assigned';
+    case DeliveryAssigned = 'delivery.assigned';
+    case TicketCreated = 'ticket.created';
+    case TicketCustomerReplied = 'ticket.customer_replied';
+    case TicketAssigned = 'ticket.assigned';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::OrderPlaced => 'New Order Placed',
+            self::PaymentCaptured => 'Payment Captured',
+            self::PaymentFailed => 'Payment Failed',
+            self::PaymentAmountMismatch => 'Payment Amount Mismatch',
+            self::RefundReservationFailure => 'Reservation Failure Refund',
+            self::RefundUncertain => 'Uncertain Refund Status',
+            self::OrderCancelled => 'Order Cancelled',
+            self::DeliveryFailed => 'Delivery Failed',
+            self::AgronomistDecisionSubmitted => 'Agronomist Decision Submitted',
+            self::StoreOrderAssigned => 'Order Assigned to Local Store',
+            self::DeliveryAssigned => 'Delivery Assigned',
+            self::TicketCreated => 'Support Ticket Created',
+            self::TicketCustomerReplied => 'Customer Replied to Ticket',
+            self::TicketAssigned => 'Support Ticket Assigned',
+        };
+    }
+
+    public function description(): string
+    {
+        return match ($this) {
+            self::OrderPlaced => 'A new storefront order has been placed. This notification is for operational order visibility and is not a store or delivery assignment notification.',
+            self::PaymentCaptured => 'A Razorpay or sandbox capture was verified for an order.',
+            self::PaymentFailed => 'A payment attempt failed at the provider.',
+            self::PaymentAmountMismatch => 'Captured amount did not match the order payable.',
+            self::RefundReservationFailure => 'Automatic refund requested after post-payment inventory reservation failure.',
+            self::RefundUncertain => 'Gateway refund status is uncertain and needs reconciliation.',
+            self::OrderCancelled => 'An order was cancelled by staff.',
+            self::DeliveryFailed => 'A delivery attempt was marked failed.',
+            self::AgronomistDecisionSubmitted => 'An agronomist submitted a verification decision for admin review.',
+            self::StoreOrderAssigned => 'Sent only to the manager/users of the specific local store assigned to this order. Other stores do not receive this notification.',
+            self::DeliveryAssigned => 'Sent only to the delivery partner specifically assigned to this order. Other delivery partners do not receive this notification.',
+            self::TicketCreated => 'A customer opened a new support ticket.',
+            self::TicketCustomerReplied => 'A customer replied on a support ticket. Targets the assignee when set; otherwise Support Staff and Admin roles.',
+            self::TicketAssigned => 'Sent only to the staff member assigned to the ticket.',
+        };
+    }
+
+    public function usesAssignmentRecipients(): bool
+    {
+        return match ($this) {
+            self::StoreOrderAssigned, self::DeliveryAssigned, self::TicketAssigned => true,
+            default => false,
+        };
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function defaultChannels(): array
+    {
+        return match ($this) {
+            self::PaymentFailed,
+            self::PaymentAmountMismatch,
+            self::RefundReservationFailure,
+            self::RefundUncertain,
+            self::AgronomistDecisionSubmitted,
+            self::TicketCreated,
+            self::TicketCustomerReplied => ['database', 'mail'],
+            default => ['database'],
+        };
+    }
+
+    /**
+     * Role defaults for non-assignment types. Assignment types ignore role fan-out.
+     *
+     * @return list<AdminRole>
+     */
+    public function defaultRecipientRoles(): array
+    {
+        return match ($this) {
+            self::OrderPlaced => [AdminRole::OrderManager, AdminRole::Admin],
+            self::PaymentCaptured => [AdminRole::OrderManager],
+            self::PaymentFailed => [AdminRole::AccountsStaff, AdminRole::OrderManager],
+            self::PaymentAmountMismatch => [AdminRole::AccountsStaff],
+            self::RefundReservationFailure => [AdminRole::AccountsStaff, AdminRole::OrderManager, AdminRole::LocalStoreManager],
+            self::RefundUncertain => [AdminRole::AccountsStaff, AdminRole::Admin],
+            self::OrderCancelled => [AdminRole::OrderManager, AdminRole::AccountsStaff],
+            self::DeliveryFailed => [AdminRole::DeliveryManager, AdminRole::OrderManager, AdminRole::SupportStaff],
+            self::AgronomistDecisionSubmitted => [AdminRole::Admin],
+            self::StoreOrderAssigned => [AdminRole::LocalStoreManager],
+            self::DeliveryAssigned => [AdminRole::DeliveryPartner],
+            self::TicketCreated => [AdminRole::SupportStaff, AdminRole::Admin],
+            self::TicketCustomerReplied => [AdminRole::SupportStaff, AdminRole::Admin],
+            self::TicketAssigned => [AdminRole::SupportStaff],
+        };
+    }
+}

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\PaymentGatewayInterface;
+use App\Enums\AdminNotificationType;
 use App\Enums\CouponRedemptionStatus;
 use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentRecordStatus;
@@ -10,6 +11,7 @@ use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderRefundStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
+use App\Events\AdminOperationalAlertOccurred;
 use App\Models\CouponRedemption;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
@@ -63,7 +65,7 @@ class OrderRefundService
 
     public function createSystemReservationFailureRefund(User $actor, Order $order, OrderPayment $payment): OrderRefund
     {
-        return $this->createRefundRecord(
+        $refund = $this->createRefundRecord(
             actor: $actor,
             order: $order,
             payment: $payment,
@@ -72,6 +74,23 @@ class OrderRefundService
             triggerType: 'reservation_failure',
             idempotencyKey: 'auto-res-fail-'.$order->id.'-'.$payment->id,
         );
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::RefundReservationFailure,
+            title: 'Reservation failure refund',
+            message: "Automatic refund {$refund->refund_reference} requested for order {$order->order_code} after inventory reservation failure.",
+            actionUrl: route('admin.refunds.index'),
+            relatedType: OrderRefund::class,
+            relatedId: $refund->id,
+            meta: [
+                'order_id' => $order->id,
+                'order_code' => $order->order_code,
+                'refund_reference' => $refund->refund_reference,
+            ],
+            dedupeKey: 'refund.reservation_failure:'.$refund->id,
+        );
+
+        return $refund;
     }
 
     public function createMismatchRefundRequest(User $actor, Order $order, OrderPayment $payment, string $notes): OrderRefund
@@ -341,6 +360,22 @@ class OrderRefundService
             ],
             reason: $updated->failure_reason,
         );
+
+        if ($updated->status === OrderRefundStatus::ReconciliationRequired) {
+            AdminOperationalAlertOccurred::dispatch(
+                type: AdminNotificationType::RefundUncertain,
+                title: 'Uncertain refund status',
+                message: "Refund {$updated->refund_reference} needs gateway reconciliation.",
+                actionUrl: route('admin.refunds.index'),
+                relatedType: OrderRefund::class,
+                relatedId: $updated->id,
+                meta: [
+                    'order_id' => $updated->order_id,
+                    'failure_reason' => $updated->failure_reason,
+                ],
+                dedupeKey: 'refund.uncertain:'.$updated->id.':'.$updated->retry_count,
+            );
+        }
 
         return $updated;
     }

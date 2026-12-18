@@ -30,7 +30,6 @@ const HUB = "Ramanagara";
 
 const unavailable = {
   invoices: "Farm Invoices & Ledger",
-  contact: "Contact Us",
   privacy: "Privacy & Produce Terms",
   certificate: "The hub inspection certificate",
   map: "The harvest traceability map",
@@ -117,7 +116,7 @@ function accountNav(activeOrders, addressCount, saved) {
       ${navItem("wallet", "wallet", "My Wallet")}
       ${navItem("referral", "user-plus", "Invite a Friend")}
       ${navItem("invoices", "file-text", "Farm Invoices & Ledger")}
-      ${navItem("contact", "phone", "Contact Us")}
+      ${navItem("contact", "phone", "Contact Us / Support")}
       ${navItem("privacy", "shield-check", "Privacy & Produce Terms")}
     </ul>
     <div class="account-nav__foot">
@@ -349,6 +348,7 @@ function init() {
       else if (id === "wishlist") window.location.href = "/wishlist";
       else if (id === "wallet") window.location.href = "/wallet";
       else if (id === "referral") window.location.href = "/referral";
+      else if (id === "contact") window.location.href = "/support";
       else comingSoon(unavailable[id]);
       return;
     }
