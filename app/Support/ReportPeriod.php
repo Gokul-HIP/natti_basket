@@ -48,7 +48,7 @@ final readonly class ReportPeriod
             self::PRESET_TODAY => new self(
                 preset: self::PRESET_TODAY,
                 start: $anchor->copy()->startOfDay(),
-                end: $anchor->copy()->endOfDay(),
+                end: $anchor->copy()->addDay()->startOfDay(),
                 label: 'Today ('.$anchor->format('d M').')',
             ),
             self::PRESET_YESTERDAY => (static function () use ($anchor): self {
@@ -57,26 +57,26 @@ final readonly class ReportPeriod
                 return new self(
                     preset: self::PRESET_YESTERDAY,
                     start: $yesterday->copy()->startOfDay(),
-                    end: $yesterday->copy()->endOfDay(),
+                    end: $anchor->copy()->startOfDay(),
                     label: 'Yesterday ('.$yesterday->format('d M').')',
                 );
             })(),
             self::PRESET_LAST_7_DAYS, 'last_7_days' => new self(
                 preset: self::PRESET_LAST_7_DAYS,
                 start: $anchor->copy()->subDays(6)->startOfDay(),
-                end: $anchor->copy()->endOfDay(),
+                end: $anchor->copy()->addDay()->startOfDay(),
                 label: 'Last 7 Days',
             ),
             self::PRESET_LAST_30_DAYS, 'last_30_days' => new self(
                 preset: self::PRESET_LAST_30_DAYS,
                 start: $anchor->copy()->subDays(29)->startOfDay(),
-                end: $anchor->copy()->endOfDay(),
+                end: $anchor->copy()->addDay()->startOfDay(),
                 label: 'Last 30 Days',
             ),
             self::PRESET_THIS_MONTH, 'this_month' => new self(
                 preset: self::PRESET_THIS_MONTH,
                 start: $anchor->copy()->startOfMonth(),
-                end: $anchor->copy()->endOfMonth(),
+                end: $anchor->copy()->startOfMonth()->addMonthNoOverflow(),
                 label: 'This Month ('.$anchor->format('M Y').')',
             ),
             self::PRESET_PREVIOUS_MONTH => (static function () use ($anchor): self {
@@ -85,7 +85,7 @@ final readonly class ReportPeriod
                 return new self(
                     preset: self::PRESET_PREVIOUS_MONTH,
                     start: $prev->copy()->startOfMonth(),
-                    end: $prev->copy()->endOfMonth(),
+                    end: $anchor->copy()->startOfMonth(),
                     label: 'Previous Month ('.$prev->format('M Y').')',
                 );
             })(),
@@ -121,13 +121,14 @@ final readonly class ReportPeriod
         }
 
         $start = $start->startOfDay();
-        $end = $end->endOfDay();
+        $endInclusive = $end->startOfDay();
 
-        if ($start->gt($end)) {
+        if ($start->gt($endInclusive)) {
             throw new InvalidArgumentException('Custom reporting start date must be on or before end date.');
         }
 
-        $days = (int) $start->copy()->startOfDay()->diffInDays($end->copy()->startOfDay()) + 1;
+        $end = $endInclusive->copy()->addDay()->startOfDay();
+        $days = (int) $start->diffInDays($end);
         if ($days > self::MAX_CUSTOM_DAYS) {
             throw new InvalidArgumentException('Custom reporting range cannot exceed '.self::MAX_CUSTOM_DAYS.' days.');
         }
@@ -136,7 +137,7 @@ final readonly class ReportPeriod
             preset: self::PRESET_CUSTOM,
             start: $start,
             end: $end,
-            label: $start->format('d M Y').' – '.$end->format('d M Y'),
+            label: $start->format('d M Y').' – '.$endInclusive->format('d M Y'),
         );
     }
 
@@ -151,7 +152,7 @@ final readonly class ReportPeriod
 
         $startYear = (int) $matches[1];
         $start = Carbon::create($startYear, 4, 1, 0, 0, 0, self::TIMEZONE)->startOfDay();
-        $end = Carbon::create($startYear + 1, 3, 31, 23, 59, 59, self::TIMEZONE)->endOfDay();
+        $end = Carbon::create($startYear + 1, 4, 1, 0, 0, 0, self::TIMEZONE)->startOfDay();
 
         return new self(
             preset: $financialYear === self::financialYearKey($anchor) ? self::PRESET_CURRENT_FY : self::PRESET_PREVIOUS_FY,
@@ -187,6 +188,6 @@ final readonly class ReportPeriod
 
     public function daysCount(): int
     {
-        return (int) $this->start->copy()->startOfDay()->diffInDays($this->end->copy()->startOfDay()) + 1;
+        return (int) $this->start->copy()->startOfDay()->diffInDays($this->end->copy()->startOfDay());
     }
 }

@@ -123,8 +123,9 @@ class AdminDashboardMetricsService
             'upcoming_waves' => $this->upcomingWaves($now),
             'definitions' => [
                 'revenue' => 'Net = SUM(paid non-sandbox order_payments.captured_amount_paise by paid_at) − SUM(processed non-sandbox order_refunds.amount_paise by processed_at) in Asia/Kolkata. Orphan gateway auto-refunds are tracked separately.',
-                'orders' => 'Orders with placed_at in the selected period (includes unpaid and later-cancelled checkouts).',
-                'delivered' => 'Orders with delivery_status=delivered and delivered_at in the selected period.',
+                'product_line_sales' => 'Product/package/basket line totals after line discounts and admin line adjustments on paid non-sandbox orders (excludes free gifts, delivery charges, and order-level refunds).',
+                'orders' => 'Orders with placed_at in the selected half-open [start, end) period (includes unpaid and later-cancelled checkouts).',
+                'delivered' => 'Orders with delivery_status=delivered and delivered_at in the selected half-open [start, end) period.',
                 'pending' => 'Current backlog: order_status in pending_payment, placed, confirmed, packing.',
                 'ready' => 'Ready for dispatch and not yet out for delivery.',
                 'in_transit' => 'delivery_status = out_for_delivery.',
@@ -164,7 +165,8 @@ class AdminDashboardMetricsService
     {
         return Order::query()
             ->whereNotNull('placed_at')
-            ->whereBetween('placed_at', [$start, $end])
+            ->where('placed_at', '>=', $start)
+            ->where('placed_at', '<', $end)
             ->count();
     }
 
@@ -173,7 +175,8 @@ class AdminDashboardMetricsService
         return Order::query()
             ->where('delivery_status', OrderDeliveryStatus::Delivered->value)
             ->whereNotNull('delivered_at')
-            ->whereBetween('delivered_at', [$start, $end])
+            ->where('delivered_at', '>=', $start)
+            ->where('delivered_at', '<', $end)
             ->count();
     }
 
@@ -227,10 +230,11 @@ class AdminDashboardMetricsService
     private function chartSeries(string $chartView, Carbon $periodStart, Carbon $periodEnd, Carbon $now, bool $canViewFinancial): array
     {
         if ($chartView === 'hourly') {
-            $day = $periodEnd->copy()->startOfDay();
-            if ($periodStart->isSameDay($periodEnd)) {
+            $lastIncludedDay = $periodEnd->copy()->subSecond()->startOfDay();
+            $day = $lastIncludedDay;
+            if ($periodStart->isSameDay($lastIncludedDay)) {
                 $day = $periodStart->copy()->startOfDay();
-            } elseif ($now->betweenIncluded($periodStart, $periodEnd)) {
+            } elseif ($now->gte($periodStart) && $now->lt($periodEnd)) {
                 $day = $now->copy()->startOfDay();
             }
 
@@ -240,7 +244,7 @@ class AdminDashboardMetricsService
 
             for ($hour = 0; $hour < 24; $hour++) {
                 $start = $day->copy()->setTime($hour, 0, 0);
-                $end = $day->copy()->setTime($hour, 59, 59);
+                $end = $start->copy()->addHour();
                 $labels[] = sprintf('%02d:00', $hour);
                 if ($canViewFinancial) {
                     $bucket = new ReportPeriod('bucket', $start, $end, $labels[count($labels) - 1]);
@@ -254,18 +258,17 @@ class AdminDashboardMetricsService
 
         if ($chartView === 'weekly') {
             $periodStart = $now->copy()->subDays(6)->startOfDay();
-            $periodEnd = $now->copy()->endOfDay();
+            $periodEnd = $now->copy()->addDay()->startOfDay();
         }
 
         $labels = [];
         $revenue = [];
         $orders = [];
         $cursor = $periodStart->copy()->startOfDay();
-        $last = $periodEnd->copy()->startOfDay();
 
-        while ($cursor->lte($last)) {
+        while ($cursor->lt($periodEnd)) {
             $start = $cursor->copy()->startOfDay();
-            $end = $cursor->copy()->endOfDay();
+            $end = $cursor->copy()->addDay()->startOfDay();
             $labels[] = $cursor->format('d M');
             if ($canViewFinancial) {
                 $bucket = new ReportPeriod('bucket', $start, $end, $labels[count($labels) - 1]);

@@ -12,12 +12,21 @@ use App\Models\OrderPayment;
 use App\Models\OrderRefund;
 use App\Models\RazorpayPayment;
 use App\Support\ReportPeriod;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class ReportingMetrics
 {
+    public function formatPaise(int $paise): string
+    {
+        $sign = $paise < 0 ? '-' : '';
+
+        return $sign.'₹'.number_format(abs($paise) / 100, 2);
+    }
+
     public function resolvePeriod(
         string $preset,
         ?string $fromDate = null,
@@ -36,7 +45,8 @@ class ReportingMetrics
             ->where('status', OrderPaymentRecordStatus::Paid->value)
             ->where('is_sandbox', false)
             ->whereNotNull('paid_at')
-            ->whereBetween('paid_at', [$period->start, $period->end])
+            ->where('paid_at', '>=', $period->start)
+            ->where('paid_at', '<', $period->end)
             ->sum('captured_amount_paise');
     }
 
@@ -49,7 +59,8 @@ class ReportingMetrics
             ->where('status', OrderPaymentRecordStatus::Paid->value)
             ->where('is_sandbox', false)
             ->whereNotNull('paid_at')
-            ->whereBetween('paid_at', [$period->start, $period->end])
+            ->where('paid_at', '>=', $period->start)
+            ->where('paid_at', '<', $period->end)
             ->count();
     }
 
@@ -62,8 +73,23 @@ class ReportingMetrics
             ->where('status', OrderRefundStatus::Processed->value)
             ->where('is_sandbox', false)
             ->whereNotNull('processed_at')
-            ->whereBetween('processed_at', [$period->start, $period->end])
+            ->where('processed_at', '>=', $period->start)
+            ->where('processed_at', '<', $period->end)
             ->sum('amount_paise');
+    }
+
+    /**
+     * Count of processed, non-sandbox order refunds by processed_at event date.
+     */
+    public function processedRefundsCount(ReportPeriod $period): int
+    {
+        return (int) OrderRefund::query()
+            ->where('status', OrderRefundStatus::Processed->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('processed_at')
+            ->where('processed_at', '>=', $period->start)
+            ->where('processed_at', '<', $period->end)
+            ->count();
     }
 
     /**
@@ -78,8 +104,24 @@ class ReportingMetrics
             ->where('refund_status', 'processed')
             ->where('refunded_amount_paise', '>', 0)
             ->whereNotNull('refunded_at')
-            ->whereBetween('refunded_at', [$period->start, $period->end])
+            ->where('refunded_at', '>=', $period->start)
+            ->where('refunded_at', '<', $period->end)
             ->sum('refunded_amount_paise');
+    }
+
+    /**
+     * Count of orphan / duplicate-capture Razorpay gateway refunds by refunded_at event date.
+     */
+    public function orphanGatewayRefundsCount(ReportPeriod $period): int
+    {
+        return (int) RazorpayPayment::query()
+            ->where('is_winning_capture', false)
+            ->where('refund_status', 'processed')
+            ->where('refunded_amount_paise', '>', 0)
+            ->whereNotNull('refunded_at')
+            ->where('refunded_at', '>=', $period->start)
+            ->where('refunded_at', '<', $period->end)
+            ->count();
     }
 
     /**
@@ -129,7 +171,8 @@ class ReportingMetrics
             ->where('order_payments.status', OrderPaymentRecordStatus::Paid->value)
             ->where('order_payments.is_sandbox', false)
             ->whereNotNull('order_payments.paid_at')
-            ->whereBetween('order_payments.paid_at', [$period->start, $period->end])
+            ->where('order_payments.paid_at', '>=', $period->start)
+            ->where('order_payments.paid_at', '<', $period->end)
             ->groupBy('channel')
             ->get()
             ->keyBy('channel');
@@ -143,45 +186,325 @@ class ReportingMetrics
      */
     public function paidOrderLineSales(ReportPeriod $period, int $limit = 5): Collection
     {
-        return OrderItem::query()
+        return $this->paidOrderLinesBaseQuery($period, includeFinancial: true)
+            ->orderByDesc('sales_paise')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
+     * @return array{
+     *     captured_paise: int,
+     *     captured_count: int,
+     *     distinct_paid_orders_count: int,
+     *     processed_refunds_paise: int,
+     *     processed_refunds_count: int,
+     *     net_revenue_paise: int,
+     *     orphan_gateway_refunds_paise: int,
+     *     orphan_gateway_refunds_count: int,
+     *     has_orphan_gateway_refunds: bool
+     * }
+     */
+    public function revenueSummary(ReportPeriod $period): array
+    {
+        $captured = $this->capturedPaymentsPaise($period);
+        $refunded = $this->processedRefundsPaise($period);
+        $orphan = $this->orphanGatewayRefundsPaise($period);
+
+        return [
+            'captured_paise' => $captured,
+            'captured_count' => $this->capturedPaymentsCount($period),
+            'distinct_paid_orders_count' => $this->distinctPaidOrdersCount($period),
+            'processed_refunds_paise' => $refunded,
+            'processed_refunds_count' => $this->processedRefundsCount($period),
+            'net_revenue_paise' => $captured - $refunded,
+            'orphan_gateway_refunds_paise' => $orphan,
+            'orphan_gateway_refunds_count' => $this->orphanGatewayRefundsCount($period),
+            'has_orphan_gateway_refunds' => $orphan > 0,
+        ];
+    }
+
+    public function distinctPaidOrdersCount(ReportPeriod $period): int
+    {
+        return (int) OrderPayment::query()
+            ->where('status', OrderPaymentRecordStatus::Paid->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('paid_at')
+            ->where('paid_at', '>=', $period->start)
+            ->where('paid_at', '<', $period->end)
+            ->distinct('order_id')
+            ->count('order_id');
+    }
+
+    /**
+     * Daily financial breakdown aggregated in SQL by Asia/Kolkata event date.
+     *
+     * @return Collection<int, array{day: string, captured_paise: int, payment_count: int, refunded_paise: int, refund_count: int, net_paise: int, orphan_paise: int}>
+     */
+    public function dailyRevenueBreakdown(ReportPeriod $period): Collection
+    {
+        $captures = OrderPayment::query()
             ->select([
-                'order_items.line_type',
-                'order_items.product_id',
-                'order_items.product_package_id',
-                'order_items.weekly_basket_id',
-                'order_items.product_name_snapshot as product_name',
-                'order_items.package_label_snapshot as package_label',
-                'order_items.unit_of_measure_snapshot as unit_label',
-                DB::raw('COALESCE(SUM(order_items.quantity), 0) as qty_sum'),
-                DB::raw('COALESCE(SUM(GREATEST(0, COALESCE(order_items.net_line_paise, order_items.line_subtotal_paise) - COALESCE(order_items.admin_adjustment_paise, 0))), 0) as sales_paise'),
+                DB::raw('DATE(paid_at) as day'),
+                DB::raw('COALESCE(SUM(captured_amount_paise), 0) as captured_paise'),
+                DB::raw('COUNT(*) as payment_count'),
             ])
+            ->where('status', OrderPaymentRecordStatus::Paid->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('paid_at')
+            ->where('paid_at', '>=', $period->start)
+            ->where('paid_at', '<', $period->end)
+            ->groupBy('day')
+            ->get()
+            ->keyBy('day');
+
+        $refunds = OrderRefund::query()
+            ->select([
+                DB::raw('DATE(processed_at) as day'),
+                DB::raw('COALESCE(SUM(amount_paise), 0) as refunded_paise'),
+                DB::raw('COUNT(*) as refund_count'),
+            ])
+            ->where('status', OrderRefundStatus::Processed->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('processed_at')
+            ->where('processed_at', '>=', $period->start)
+            ->where('processed_at', '<', $period->end)
+            ->groupBy('day')
+            ->get()
+            ->keyBy('day');
+
+        $orphans = RazorpayPayment::query()
+            ->select([
+                DB::raw('DATE(refunded_at) as day'),
+                DB::raw('COALESCE(SUM(refunded_amount_paise), 0) as orphan_paise'),
+            ])
+            ->where('is_winning_capture', false)
+            ->where('refund_status', 'processed')
+            ->where('refunded_amount_paise', '>', 0)
+            ->whereNotNull('refunded_at')
+            ->where('refunded_at', '>=', $period->start)
+            ->where('refunded_at', '<', $period->end)
+            ->groupBy('day')
+            ->get()
+            ->keyBy('day');
+
+        $days = $captures->keys()
+            ->merge($refunds->keys())
+            ->merge($orphans->keys())
+            ->unique()
+            ->sort()
+            ->values();
+
+        return $days->map(function (string $day) use ($captures, $refunds, $orphans): array {
+            $cap = (int) ($captures[$day]->captured_paise ?? 0);
+            $ref = (int) ($refunds[$day]->refunded_paise ?? 0);
+
+            return [
+                'day' => $day,
+                'captured_paise' => $cap,
+                'payment_count' => (int) ($captures[$day]->payment_count ?? 0),
+                'refunded_paise' => $ref,
+                'refund_count' => (int) ($refunds[$day]->refund_count ?? 0),
+                'net_paise' => $cap - $ref,
+                'orphan_paise' => (int) ($orphans[$day]->orphan_paise ?? 0),
+            ];
+        });
+    }
+
+    /**
+     * Captured non-sandbox payments grouped by payment_method and gateway.
+     *
+     * @return Collection<int, object{payment_method: mixed, gateway: ?string, payment_count: int|string, order_count: int|string, captured_paise: int|string}>
+     */
+    public function paymentCollectionsBreakdown(ReportPeriod $period): Collection
+    {
+        return OrderPayment::query()
+            ->select([
+                'payment_method',
+                'gateway',
+                DB::raw('COUNT(*) as payment_count'),
+                DB::raw('COUNT(DISTINCT order_id) as order_count'),
+                DB::raw('COALESCE(SUM(captured_amount_paise), 0) as captured_paise'),
+            ])
+            ->where('status', OrderPaymentRecordStatus::Paid->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('paid_at')
+            ->where('paid_at', '>=', $period->start)
+            ->where('paid_at', '<', $period->end)
+            ->groupBy(['payment_method', 'gateway'])
+            ->orderByDesc('captured_paise')
+            ->get();
+    }
+
+    public function paginatedPaymentCollections(ReportPeriod $period, ?string $methodFilter = null, int $perPage = 15): LengthAwarePaginator
+    {
+        return OrderPayment::query()
+            ->with(['order:id,order_code,source_channel'])
+            ->where('status', OrderPaymentRecordStatus::Paid->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('paid_at')
+            ->where('paid_at', '>=', $period->start)
+            ->where('paid_at', '<', $period->end)
+            ->when($methodFilter !== null && $methodFilter !== '', fn (Builder $q) => $q->where('payment_method', $methodFilter))
+            ->orderByDesc('paid_at')
+            ->orderByDesc('id')
+            ->paginate($perPage);
+    }
+
+    public function paginatedProcessedRefunds(ReportPeriod $period, int $perPage = 15): LengthAwarePaginator
+    {
+        return OrderRefund::query()
+            ->with(['order:id,order_code', 'payment:id,payment_reference,payment_method'])
+            ->where('status', OrderRefundStatus::Processed->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('processed_at')
+            ->where('processed_at', '>=', $period->start)
+            ->where('processed_at', '<', $period->end)
+            ->orderByDesc('processed_at')
+            ->orderByDesc('id')
+            ->paginate($perPage);
+    }
+
+    public function paginatedOrphanGatewayRefunds(ReportPeriod $period, int $perPage = 10): LengthAwarePaginator
+    {
+        return RazorpayPayment::query()
+            ->with(['order:id,order_code'])
+            ->where('is_winning_capture', false)
+            ->where('refund_status', 'processed')
+            ->where('refunded_amount_paise', '>', 0)
+            ->whereNotNull('refunded_at')
+            ->where('refunded_at', '>=', $period->start)
+            ->where('refunded_at', '<', $period->end)
+            ->orderByDesc('refunded_at')
+            ->orderByDesc('id')
+            ->paginate($perPage, ['*'], 'orphanPage');
+    }
+
+    public function paginatedProductSales(
+        ReportPeriod $period,
+        bool $includeFinancial,
+        ?string $search = null,
+        int $perPage = 15,
+    ): LengthAwarePaginator {
+        $query = $this->paidOrderLinesBaseQuery($period, $includeFinancial, null, $search, includeCategory: true);
+
+        return ($includeFinancial ? $query->orderByDesc('sales_paise') : $query->orderByDesc('qty_sum'))
+            ->orderBy('order_items.product_name_snapshot')
+            ->paginate($perPage);
+    }
+
+    public function paginatedPackageSales(
+        ReportPeriod $period,
+        bool $includeFinancial,
+        ?string $search = null,
+        int $perPage = 15,
+    ): LengthAwarePaginator {
+        $query = $this->paidOrderLinesBaseQuery(
+            $period,
+            $includeFinancial,
+            [OrderItemLineType::ProductPackage->value],
+            $search,
+            includeCategory: true,
+        );
+
+        return ($includeFinancial ? $query->orderByDesc('sales_paise') : $query->orderByDesc('qty_sum'))
+            ->orderBy('order_items.product_name_snapshot')
+            ->paginate($perPage);
+    }
+
+    public function paginatedWeeklyBasketSales(
+        ReportPeriod $period,
+        bool $includeFinancial,
+        ?string $search = null,
+        int $perPage = 15,
+    ): LengthAwarePaginator {
+        $query = $this->paidOrderLinesBaseQuery(
+            $period,
+            $includeFinancial,
+            [OrderItemLineType::WeeklyBasket->value],
+            $search,
+            includeCategory: false,
+        );
+
+        return ($includeFinancial ? $query->orderByDesc('sales_paise') : $query->orderByDesc('qty_sum'))
+            ->orderBy('order_items.product_name_snapshot')
+            ->paginate($perPage);
+    }
+
+    /**
+     * @param  list<string>|null  $lineTypes
+     */
+    private function paidOrderLinesBaseQuery(
+        ReportPeriod $period,
+        bool $includeFinancial,
+        ?array $lineTypes = null,
+        ?string $search = null,
+        bool $includeCategory = false,
+    ): Builder {
+        $select = [
+            'order_items.line_type',
+            'order_items.product_id',
+            'order_items.product_package_id',
+            'order_items.weekly_basket_id',
+            'order_items.product_name_snapshot as product_name',
+            'order_items.package_label_snapshot as package_label',
+            'order_items.unit_of_measure_snapshot as unit_label',
+            DB::raw('COALESCE(SUM(order_items.quantity), 0) as qty_sum'),
+            DB::raw('COUNT(DISTINCT order_items.order_id) as order_count'),
+        ];
+
+        $groupBy = [
+            'order_items.line_type',
+            'order_items.product_id',
+            'order_items.product_package_id',
+            'order_items.weekly_basket_id',
+            'order_items.product_name_snapshot',
+            'order_items.package_label_snapshot',
+            'order_items.unit_of_measure_snapshot',
+        ];
+
+        if ($includeCategory) {
+            $select[] = DB::raw("COALESCE(categories.name, CASE WHEN order_items.line_type = 'weekly_basket' THEN 'Weekly Baskets' ELSE 'Uncategorized' END) as category_name");
+            $groupBy[] = 'categories.name';
+        }
+
+        if ($includeFinancial) {
+            $select[] = DB::raw('COALESCE(SUM(GREATEST(0, COALESCE(order_items.net_line_paise, order_items.line_subtotal_paise) - COALESCE(order_items.admin_adjustment_paise, 0))), 0) as sales_paise');
+        }
+
+        $query = OrderItem::query()
+            ->select($select)
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->when($includeCategory, function (Builder $q): void {
+                $q->leftJoin('products', 'products.id', '=', 'order_items.product_id')
+                    ->leftJoin('categories', 'categories.id', '=', 'products.category_id');
+            })
             ->where('order_items.line_type', '!=', OrderItemLineType::FreeGift->value)
+            ->when($lineTypes !== null && $lineTypes !== [], fn (Builder $q) => $q->whereIn('order_items.line_type', $lineTypes))
             ->where('orders.order_status', '!=', OrderStatus::Cancelled->value)
             ->whereNotIn('orders.payment_status', [
                 OrderPaymentStatus::Unpaid->value,
                 OrderPaymentStatus::Failed->value,
             ])
-            ->whereExists(function ($query) use ($period): void {
-                $query->select(DB::raw(1))
+            ->whereExists(function ($sub) use ($period): void {
+                $sub->select(DB::raw(1))
                     ->from('order_payments')
                     ->whereColumn('order_payments.order_id', 'orders.id')
                     ->where('order_payments.status', OrderPaymentRecordStatus::Paid->value)
                     ->where('order_payments.is_sandbox', false)
                     ->whereNotNull('order_payments.paid_at')
-                    ->whereBetween('order_payments.paid_at', [$period->start, $period->end]);
-            })
-            ->groupBy([
-                'order_items.line_type',
-                'order_items.product_id',
-                'order_items.product_package_id',
-                'order_items.weekly_basket_id',
-                'order_items.product_name_snapshot',
-                'order_items.package_label_snapshot',
-                'order_items.unit_of_measure_snapshot',
-            ])
-            ->orderByDesc('sales_paise')
-            ->limit($limit)
-            ->get();
+                    ->where('order_payments.paid_at', '>=', $period->start)
+                    ->where('order_payments.paid_at', '<', $period->end);
+            });
+
+        $needle = mb_strtolower(trim((string) $search));
+        if ($needle !== '') {
+            $query->where(function (Builder $q) use ($needle): void {
+                $q->whereRaw('LOWER(order_items.product_name_snapshot) LIKE ?', ['%'.$needle.'%'])
+                    ->orWhereRaw('LOWER(COALESCE(order_items.package_label_snapshot, \'\')) LIKE ?', ['%'.$needle.'%']);
+            });
+        }
+
+        return $query->groupBy($groupBy);
     }
 }

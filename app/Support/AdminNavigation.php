@@ -297,11 +297,11 @@ class AdminNavigation
                     [
                         'label' => 'Reports & Analytics',
                         'icon' => 'query_stats',
-                        'route' => null,
+                        'route' => 'admin.reports.index',
                         'active_patterns' => ['admin.reports.*'],
                         'permission' => 'reports.view',
                         'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::AccountsStaff->value],
-                        'badge' => 'Soon',
+                        'badge' => null,
                     ],
                 ],
             ],

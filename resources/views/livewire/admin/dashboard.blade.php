@@ -422,7 +422,7 @@
                     <span class="material-symbols-outlined text-secondary text-[22px]">eco</span>
                     <div>
                         <h2 class="font-headline-md text-primary font-bold">Top-Selling Farm Fresh Produce</h2>
-                        <p class="font-body-sm text-outline">{{ $canViewFinancial ? 'Ranked by paid order-line net sales' : 'Top ordered produce' }} in {{ $metrics['period_label'] }}.</p>
+                        <p class="font-body-sm text-outline">{{ $canViewFinancial ? 'Ranked by paid product/basket line sales' : 'Top ordered produce' }} in {{ $metrics['period_label'] }}.</p>
                     </div>
                 </div>
                 <x-admin.badge :variant="$showDemoPreview ? 'warning' : 'neutral'">

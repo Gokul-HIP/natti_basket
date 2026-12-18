@@ -37,30 +37,31 @@ class ReportingFoundationTest extends TestCase
 
         $today = ReportPeriod::fromPreset(ReportPeriod::PRESET_TODAY, now: $now);
         $this->assertSame('2026-05-15 00:00:00', $today->start->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-05-15 23:59:59', $today->end->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-05-16 00:00:00', $today->end->format('Y-m-d H:i:s'));
         $this->assertSame(ReportPeriod::TIMEZONE, $today->start->timezoneName);
+        $this->assertSame(1, $today->daysCount());
 
         $yesterday = ReportPeriod::fromPreset(ReportPeriod::PRESET_YESTERDAY, now: $now);
         $this->assertSame('2026-05-14 00:00:00', $yesterday->start->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-05-14 23:59:59', $yesterday->end->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-05-15 00:00:00', $yesterday->end->format('Y-m-d H:i:s'));
 
         $last7 = ReportPeriod::fromPreset(ReportPeriod::PRESET_LAST_7_DAYS, now: $now);
         $this->assertSame('2026-05-09 00:00:00', $last7->start->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-05-15 23:59:59', $last7->end->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-05-16 00:00:00', $last7->end->format('Y-m-d H:i:s'));
         $this->assertSame(7, $last7->daysCount());
 
         $last30 = ReportPeriod::fromPreset(ReportPeriod::PRESET_LAST_30_DAYS, now: $now);
         $this->assertSame('2026-04-16 00:00:00', $last30->start->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-05-15 23:59:59', $last30->end->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-05-16 00:00:00', $last30->end->format('Y-m-d H:i:s'));
         $this->assertSame(30, $last30->daysCount());
 
         $month = ReportPeriod::fromPreset(ReportPeriod::PRESET_THIS_MONTH, now: $now);
         $this->assertSame('2026-05-01 00:00:00', $month->start->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-05-31 23:59:59', $month->end->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-06-01 00:00:00', $month->end->format('Y-m-d H:i:s'));
 
         $prevMonth = ReportPeriod::fromPreset(ReportPeriod::PRESET_PREVIOUS_MONTH, now: $now);
         $this->assertSame('2026-04-01 00:00:00', $prevMonth->start->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-04-30 23:59:59', $prevMonth->end->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-05-01 00:00:00', $prevMonth->end->format('Y-m-d H:i:s'));
     }
 
     public function test_financial_year_april_first_and_leap_year_boundaries(): void
@@ -73,16 +74,17 @@ class ReportingFoundationTest extends TestCase
 
         $currentFy = ReportPeriod::fromPreset(ReportPeriod::PRESET_CURRENT_FY, now: $aprilStart);
         $this->assertSame('2026-04-01 00:00:00', $currentFy->start->format('Y-m-d H:i:s'));
-        $this->assertSame('2027-03-31 23:59:59', $currentFy->end->format('Y-m-d H:i:s'));
+        $this->assertSame('2027-04-01 00:00:00', $currentFy->end->format('Y-m-d H:i:s'));
 
         $previousFy = ReportPeriod::fromPreset(ReportPeriod::PRESET_PREVIOUS_FY, now: $aprilStart);
         $this->assertSame('2025-04-01 00:00:00', $previousFy->start->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-03-31 23:59:59', $previousFy->end->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-04-01 00:00:00', $previousFy->end->format('Y-m-d H:i:s'));
 
         // Leap year February check (2024 has Feb 29, 2026 has Feb 28)
         $leapMarch = Carbon::parse('2024-03-10 10:00:00', ReportPeriod::TIMEZONE);
         $leapPrevMonth = ReportPeriod::fromPreset(ReportPeriod::PRESET_PREVIOUS_MONTH, now: $leapMarch);
-        $this->assertSame('2024-02-29 23:59:59', $leapPrevMonth->end->format('Y-m-d H:i:s'));
+        $this->assertSame('2024-03-01 00:00:00', $leapPrevMonth->end->format('Y-m-d H:i:s'));
+        $this->assertSame(29, $leapPrevMonth->daysCount());
 
         $leapMax = ReportPeriod::custom('2024-01-01', '2024-12-31');
         $this->assertSame(366, $leapMax->daysCount());
@@ -343,5 +345,98 @@ class ReportingFoundationTest extends TestCase
 
         $nextDay = ReportPeriod::custom('2026-12-11', '2026-12-11');
         $this->assertSame(-25000, $metrics->netRevenuePaise($nextDay));
+    }
+
+    public function test_half_open_boundary_timestamps_and_fractional_seconds(): void
+    {
+        $user = User::factory()->create();
+        $custUser = User::factory()->create();
+        $profile = CustomerProfile::query()->create([
+            'user_id' => $custUser->id,
+            'customer_code' => 'CUST-RPT-BND',
+            'full_name' => $custUser->name,
+            'mobile_number' => '9876500112',
+            'email' => $custUser->email,
+            'account_status' => 'active',
+            'customer_type' => CustomerType::cases()[0],
+        ]);
+        $city = City::query()->create(['name' => 'Bengaluru', 'state' => 'Karnataka', 'country_code' => 'IN', 'is_active' => true]);
+        $area = Area::query()->create(['city_id' => $city->id, 'name' => 'Boundary Area', 'is_active' => true]);
+        $sa = ServiceArea::query()->create(['area_id' => $area->id, 'pincode' => '560002', 'delivery_charge_paise' => 0, 'is_active' => true]);
+        $addr = CustomerAddress::query()->create([
+            'customer_profile_id' => $profile->id,
+            'address_type' => 'home',
+            'recipient_name' => $custUser->name,
+            'recipient_mobile' => '9876500112',
+            'address_line_1' => '2nd Cross',
+            'city' => 'Bengaluru',
+            'state' => 'Karnataka',
+            'city_id' => $city->id,
+            'area_id' => $area->id,
+            'service_area_id' => $sa->id,
+            'pincode' => '560002',
+            'is_default' => true,
+        ]);
+
+        $timestamps = [
+            // 1. Start of the first day (included)
+            ['code' => 'NB-BND-1', 'ref' => 'PAY-BND-1', 'amount' => 10000, 'at' => Carbon::create(2026, 5, 15, 0, 0, 0, ReportPeriod::TIMEZONE)],
+            // 2. Last whole second of the final day (included)
+            ['code' => 'NB-BND-2', 'ref' => 'PAY-BND-2', 'amount' => 20000, 'at' => Carbon::create(2026, 5, 15, 23, 59, 59, ReportPeriod::TIMEZONE)],
+            // 3. Fractional seconds during the final second (included)
+            ['code' => 'NB-BND-3', 'ref' => 'PAY-BND-3', 'amount' => 30000, 'at' => Carbon::parse('2026-05-15 23:59:59.999999', ReportPeriod::TIMEZONE)],
+            // 4. Exactly midnight of the following day (excluded from May 15, included in May 16)
+            ['code' => 'NB-BND-4', 'ref' => 'PAY-BND-4', 'amount' => 40000, 'at' => Carbon::create(2026, 5, 16, 0, 0, 0, ReportPeriod::TIMEZONE)],
+        ];
+
+        foreach ($timestamps as $idx => $item) {
+            $order = Order::query()->create([
+                'order_code' => $item['code'],
+                'customer_profile_id' => $profile->id,
+                'customer_address_id' => $addr->id,
+                'service_area_id' => $sa->id,
+                'delivery_address_snapshot' => ['recipient_name' => $custUser->name, 'address_line_1' => '2nd Cross', 'city' => 'Bengaluru', 'pincode' => '560002'],
+                'order_status' => OrderStatus::Confirmed,
+                'payment_status' => OrderPaymentStatus::Paid,
+                'subtotal_paise' => $item['amount'],
+                'payable_amount_paise' => $item['amount'],
+                'source_channel' => 'storefront',
+                'placed_at' => $item['at'],
+            ]);
+
+            OrderPayment::query()->create([
+                'payment_reference' => $item['ref'],
+                'order_id' => $order->id,
+                'payment_method' => OrderPaymentMethod::Upi,
+                'gateway' => 'razorpay',
+                'is_sandbox' => false,
+                'status' => OrderPaymentRecordStatus::Paid,
+                'expected_amount_paise' => $item['amount'],
+                'captured_amount_paise' => $item['amount'],
+                'paid_at' => $item['at'],
+                'idempotency_key' => 'bnd-'.($idx + 1),
+                'payload_hash' => hash('sha256', 'bnd-'.($idx + 1)),
+                'created_by' => $user->id,
+            ]);
+        }
+
+        $metrics = app(ReportingMetrics::class);
+        $may15 = ReportPeriod::custom('2026-05-15', '2026-05-15');
+        $may16 = ReportPeriod::custom('2026-05-16', '2026-05-16');
+
+        // Start (00:00:00), last whole second (23:59:59), and fractional second (23:59:59.999999) are all in May 15
+        $this->assertSame(60000, $metrics->capturedPaymentsPaise($may15));
+        $this->assertSame(3, $metrics->capturedPaymentsCount($may15));
+
+        // Midnight of May 16 (00:00:00) is excluded from May 15 and included in May 16
+        $this->assertSame(40000, $metrics->capturedPaymentsPaise($may16));
+        $this->assertSame(1, $metrics->capturedPaymentsCount($may16));
+
+        // Verify Carbon half-open check on fractional second directly in PHP as well
+        $fractionalEnd = Carbon::parse('2026-05-15 23:59:59.999999', ReportPeriod::TIMEZONE);
+        $nextMidnight = Carbon::parse('2026-05-16 00:00:00.000000', ReportPeriod::TIMEZONE);
+        $this->assertTrue($fractionalEnd->gte($may15->start) && $fractionalEnd->lt($may15->end));
+        $this->assertFalse($nextMidnight->gte($may15->start) && $nextMidnight->lt($may15->end));
+        $this->assertTrue($nextMidnight->gte($may16->start) && $nextMidnight->lt($may16->end));
     }
 }

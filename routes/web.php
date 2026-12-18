@@ -61,6 +61,13 @@ use App\Livewire\Admin\Recipes\Form as RecipeForm;
 use App\Livewire\Admin\Recipes\Index as RecipesIndex;
 use App\Livewire\Admin\Recipes\Show as RecipeShow;
 use App\Livewire\Admin\Refunds\Index as RefundsIndex;
+use App\Livewire\Admin\Reports\Index as ReportsIndex;
+use App\Livewire\Admin\Reports\PackageSales as ReportsPackageSales;
+use App\Livewire\Admin\Reports\PaymentCollections as ReportsPaymentCollections;
+use App\Livewire\Admin\Reports\ProductSales as ReportsProductSales;
+use App\Livewire\Admin\Reports\RefundSummary as ReportsRefundSummary;
+use App\Livewire\Admin\Reports\RevenueSummary as ReportsRevenueSummary;
+use App\Livewire\Admin\Reports\WeeklyBasketSales as ReportsWeeklyBasketSales;
 use App\Livewire\Admin\Roles\Index as RolesIndex;
 use App\Livewire\Admin\Roles\Matrix as RolesMatrix;
 use App\Livewire\Admin\Roles\Show as RolesShow;
@@ -385,6 +392,22 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
         Route::livewire('/settings', SettingsIndex::class)
             ->middleware('permission:settings.view')
             ->name('settings.index');
+    });
+
+Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::class, 'permission:reports.view'])
+    ->prefix('admin/reports')
+    ->name('admin.reports.')
+    ->group(function (): void {
+        Route::livewire('/', ReportsIndex::class)->name('index');
+        Route::livewire('/products', ReportsProductSales::class)->name('products');
+        Route::livewire('/packages', ReportsPackageSales::class)->name('packages');
+        Route::livewire('/weekly-baskets', ReportsWeeklyBasketSales::class)->name('weekly-baskets');
+
+        Route::middleware('permission:reports.financial.view')->group(function (): void {
+            Route::livewire('/revenue', ReportsRevenueSummary::class)->name('revenue');
+            Route::livewire('/collections', ReportsPaymentCollections::class)->name('collections');
+            Route::livewire('/refunds', ReportsRefundSummary::class)->name('refunds');
+        });
     });
 
 Route::middleware(['auth', EnsureAccountIsActive::class, EnsureActiveAgronomist::class, 'permission:agronomist.portal'])

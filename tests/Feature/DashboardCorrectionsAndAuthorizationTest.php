@@ -378,6 +378,12 @@ class DashboardCorrectionsAndAuthorizationTest extends TestCase
             AdminRole::DeliveryPartner->value,
         ];
 
+        $this->assertCount(9, AdminRole::cases());
+        $this->assertEqualsCanonicalizing(
+            AdminRole::values(),
+            array_merge($authorizedRoles, $unauthorizedRoles),
+        );
+
         foreach ($authorizedRoles as $roleName) {
             $actor = User::factory()->create();
             $actor->assignRole($roleName);
@@ -408,6 +414,7 @@ class DashboardCorrectionsAndAuthorizationTest extends TestCase
 
             $component = Livewire::actingAs($actor)
                 ->test(Dashboard::class)
+                ->assertSee("Today's Orders")
                 ->assertDontSee('₹4,567.00')
                 ->assertDontSee('4,567.00')
                 ->assertDontSee('Sales Sources')
@@ -416,10 +423,12 @@ class DashboardCorrectionsAndAuthorizationTest extends TestCase
                 ->assertSee('Order Volume Overview')
                 ->call('toggleDemoPreview')
                 ->assertSet('showDemoPreview', false)
+                ->set('showDemoPreview', true)
+                ->assertSet('showDemoPreview', false)
+                ->set('dateRange', '7d')
+                ->assertSee('Period Orders')
+                ->assertDontSee('4,567.00')
                 ->assertDontSee('₹1,48,650');
-
-            // Operational counts remain visible
-            $component->assertSee("Today's Orders");
         }
     }
 }

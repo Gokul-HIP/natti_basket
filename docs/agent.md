@@ -254,3 +254,53 @@ Provide:
 Do not commit, push, deploy, or run production migrations.
 
 Do not claim browser verification succeeded unless it was actually performed.
+
+
+---
+
+# Reports & Analytics (Stages 1–3)
+
+## Routes & Livewire Components
+
+All routes live under `/admin/reports` (`admin.reports.*`) and require `auth`, `EnsureAccountIsActive`, `EnsureNotAgronomist`, and `permission:reports.view` (decoupled from `dashboard.view`):
+
+- `GET /admin/reports` (`admin.reports.index`) → `App\Livewire\Admin\Reports\Index`
+- `GET /admin/reports/products` (`admin.reports.products`) → `App\Livewire\Admin\Reports\ProductSales`
+- `GET /admin/reports/packages` (`admin.reports.packages`) → `App\Livewire\Admin\Reports\PackageSales`
+- `GET /admin/reports/weekly-baskets` (`admin.reports.weekly-baskets`) → `App\Livewire\Admin\Reports\WeeklyBasketSales`
+- Financial routes additionally require `permission:reports.financial.view`:
+  - `GET /admin/reports/revenue` (`admin.reports.revenue`) → `App\Livewire\Admin\Reports\RevenueSummary`
+  - `GET /admin/reports/collections` (`admin.reports.collections`) → `App\Livewire\Admin\Reports\PaymentCollections`
+  - `GET /admin/reports/refunds` (`admin.reports.refunds`) → `App\Livewire\Admin\Reports\RefundSummary`
+
+## Permission Requirements
+
+- `reports.view`: Required for the Reports landing page and non-financial product/package/basket reports (granted by default to `Admin`, `Accounts Staff`; `Super Admin` via `Gate::before`).
+- `reports.financial.view`: Required for Financial Reports (`/revenue`, `/collections`, `/refunds`), financial summary cards on `/admin/reports`, and monetary sales columns on product/package/basket reports.
+- `reports.export`: Reserved for future CSV/Excel export stage.
+
+## Supported Date Filters (`App\Support\ReportPeriod`)
+
+- Timezone: `Asia/Kolkata`, half-open interval `[start, end)` (`>= start` and `< end` where `end` is next-day `00:00:00`).
+- Presets: `today`, `yesterday`, `7d`, `30d`, `month`, `previous_month`, `current_fy` (April 1–March 31), `previous_fy`, `custom` (max 366 days).
+- Shared Livewire trait: `App\Livewire\Admin\Reports\Concerns\WithReportPeriodFilter` with URL query-string preservation (`?preset=...&from=...&to=...`).
+
+## Financial Metric Definitions (`App\Services\ReportingMetrics`)
+
+- **Captured Payments**: `SUM(order_payments.captured_amount_paise)` where `status = 'paid'`, `is_sandbox = 0`, `paid_at` in `[start, end)`.
+- **Processed Refunds**: `SUM(order_refunds.amount_paise)` where `status = 'processed'`, `is_sandbox = 0`, `processed_at` in `[start, end)`.
+- **Orphan / Duplicate-Capture Gateway Refunds**: `SUM(razorpay_payments.refunded_amount_paise)` where `is_winning_capture = 0`, `refund_status = 'processed'`, `refunded_at` in `[start, end)`. Tracked separately; never subtracted from normal order revenue.
+- **Net Revenue**: `Captured Payments − Processed Refunds` (unclamped; negative values preserved; cash-flow based, not accounting profit).
+
+## Product, Package & Weekly Basket Rules
+
+- Uses immutable `order_items` snapshots (`product_name_snapshot`, `package_label_snapshot`, `unit_of_measure_snapshot`, `net_line_paise`, `admin_adjustment_paise`) on paid non-sandbox orders (`order_status != 'cancelled'`, `payment_status NOT IN ('unpaid', 'failed')`).
+- Excludes `free_gift` lines.
+- Package variants are grouped by `product_package_id` and snapshot labels/units without combining incompatible units.
+- Weekly Baskets are counted once per basket line without expanding `components_snapshot`.
+
+## Known Data Limitations
+
+- `order_items` does not snapshot historical category names; Product/Package reports resolve category via `products.category_id` where available.
+- Product/basket line sales exclude delivery charges and order-level refunds, so they do not necessarily equal Net Revenue.
+- CSV/Excel exports are deferred to Stage 4.
