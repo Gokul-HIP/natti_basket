@@ -4,40 +4,45 @@ namespace App\Services;
 
 use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderItemLineType;
-use App\Enums\OrderPaymentRecordStatus;
-use App\Enums\OrderRefundStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PartnerAvailabilityStatus;
 use App\Models\CustomerProfile;
 use App\Models\DeliveryPartner;
 use App\Models\Order;
-use App\Models\OrderItem;
-use App\Models\OrderPayment;
-use App\Models\OrderRefund;
 use App\Models\Product;
 use App\Models\StoreInventory;
 use App\Models\User;
+use App\Support\ReportPeriod;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class AdminDashboardMetricsService
 {
-    public const TIMEZONE = 'Asia/Kolkata';
+    public const TIMEZONE = ReportPeriod::TIMEZONE;
+
+    private readonly ReportingMetrics $reporting;
+
+    public function __construct(?ReportingMetrics $reporting = null)
+    {
+        $this->reporting = $reporting ?? app(ReportingMetrics::class);
+    }
 
     /**
      * @return array{
+     *     can_view_financial: bool,
      *     period_label: string,
      *     period_start: Carbon,
      *     period_end: Carbon,
      *     fy_label: string,
      *     fy_start: Carbon,
      *     fy_end: Carbon,
-     *     revenue_paise: int,
-     *     revenue_captured_paise: int,
-     *     revenue_refunded_paise: int,
-     *     monthly_revenue_paise: int,
-     *     fy_revenue_paise: int,
+     *     revenue_paise: ?int,
+     *     revenue_captured_paise: ?int,
+     *     revenue_refunded_paise: ?int,
+     *     orphan_gateway_refunds_paise: ?int,
+     *     monthly_revenue_paise: ?int,
+     *     fy_revenue_paise: ?int,
      *     orders_count: int,
      *     delivered_count: int,
      *     pending_count: int,
@@ -49,8 +54,8 @@ class AdminDashboardMetricsService
      *     failed_delivery_count: int,
      *     chart: array{labels: list<string>, revenue: list<int>, orders: list<int>},
      *     sales_sources: list<array{key: string, label: string, icon: string, bar: string, supported: bool, orders: int, revenue_paise: int, pct: float}>,
-     *     top_products: list<array{rank: int, name: string, origin: string, vol: string, val: string, pct: int, icon: string}>,
-     *     recent_orders: list<array<string, string>>,
+     *     top_products: list<array{rank: int, name: string, origin: string, vol: string, val: ?string, pct: int, icon: string, image_url: ?string}>,
+     *     recent_orders: list<array<string, ?string>>,
      *     alerts: list<array{type: string, title: string, body: string}>,
      *     upcoming_waves: list<array{slot: string, label: string, count: int}>,
      *     definitions: array<string, string>
@@ -59,45 +64,45 @@ class AdminDashboardMetricsService
     public function snapshot(User $actor, string $dateRange, string $financialYear, string $chartView, string $orderSearch = ''): array
     {
         $now = Carbon::now(self::TIMEZONE);
-        [$periodStart, $periodEnd, $periodLabel] = $this->resolvePeriod($dateRange, $now);
-        [$fyStart, $fyEnd, $fyLabel] = $this->resolveFinancialYear($financialYear, $now);
-        $monthStart = $now->copy()->startOfMonth();
-        $monthEnd = $now->copy()->endOfMonth();
+        $period = ReportPeriod::fromPreset($dateRange, now: $now);
+        $fyPeriod = ReportPeriod::financialYear($financialYear, $now);
+        $monthPeriod = ReportPeriod::fromPreset(ReportPeriod::PRESET_THIS_MONTH, now: $now);
 
-        $capturedPeriod = $this->sumCapturedPaise($periodStart, $periodEnd);
-        $refundedPeriod = $this->sumRefundedPaise($periodStart, $periodEnd);
-        $netPeriod = max(0, $capturedPeriod - $refundedPeriod);
+        $canViewFinancial = $actor->can('reports.financial.view');
+        $canViewOrders = $actor->can('orders.view');
+        $canViewCustomers = $actor->can('customers.view');
 
-        $capturedMonth = $this->sumCapturedPaise($monthStart, $monthEnd);
-        $refundedMonth = $this->sumRefundedPaise($monthStart, $monthEnd);
-        $netMonth = max(0, $capturedMonth - $refundedMonth);
+        $capturedPeriod = $canViewFinancial ? $this->reporting->capturedPaymentsPaise($period) : null;
+        $refundedPeriod = $canViewFinancial ? $this->reporting->processedRefundsPaise($period) : null;
+        $orphanRefundsPeriod = $canViewFinancial ? $this->reporting->orphanGatewayRefundsPaise($period) : null;
+        $netPeriod = $canViewFinancial ? ($capturedPeriod - $refundedPeriod) : null;
+        $netMonth = $canViewFinancial ? $this->reporting->netRevenuePaise($monthPeriod) : null;
+        $netFy = $canViewFinancial ? $this->reporting->netRevenuePaise($fyPeriod) : null;
 
-        $capturedFy = $this->sumCapturedPaise($fyStart, $fyEnd);
-        $refundedFy = $this->sumRefundedPaise($fyStart, $fyEnd);
-        $netFy = max(0, $capturedFy - $refundedFy);
-
-        $salesSources = $this->salesSources($periodStart, $periodEnd);
-        $topProducts = $this->topProducts($periodStart, $periodEnd);
+        $salesSources = $canViewFinancial ? $this->salesSources($period) : [];
+        $topProducts = $this->topProducts($period, $canViewFinancial);
         $lowStockCount = $this->lowStockProductCount($actor);
 
         return [
-            'period_label' => $periodLabel,
-            'period_start' => $periodStart,
-            'period_end' => $periodEnd,
-            'fy_label' => $fyLabel,
-            'fy_start' => $fyStart,
-            'fy_end' => $fyEnd,
+            'can_view_financial' => $canViewFinancial,
+            'period_label' => $period->label,
+            'period_start' => $period->start,
+            'period_end' => $period->end,
+            'fy_label' => $fyPeriod->label,
+            'fy_start' => $fyPeriod->start,
+            'fy_end' => $fyPeriod->end,
             'revenue_paise' => $netPeriod,
             'revenue_captured_paise' => $capturedPeriod,
             'revenue_refunded_paise' => $refundedPeriod,
+            'orphan_gateway_refunds_paise' => $orphanRefundsPeriod,
             'monthly_revenue_paise' => $netMonth,
             'fy_revenue_paise' => $netFy,
-            'orders_count' => $this->ordersPlacedCount($periodStart, $periodEnd),
-            'delivered_count' => $this->deliveredCount($periodStart, $periodEnd),
+            'orders_count' => $this->ordersPlacedCount($period->start, $period->end),
+            'delivered_count' => $this->deliveredCount($period->start, $period->end),
             'pending_count' => $this->pendingOrdersCount(),
             'ready_for_dispatch_count' => $this->readyForDispatchCount(),
             'in_transit_count' => $this->inTransitCount(),
-            'customers_count' => CustomerProfile::query()->count(),
+            'customers_count' => $canViewCustomers ? CustomerProfile::query()->count() : 0,
             'low_stock_count' => $lowStockCount,
             'active_partners_count' => DeliveryPartner::query()
                 ->where('is_active', true)
@@ -110,20 +115,20 @@ class AdminDashboardMetricsService
                     OrderDeliveryStatus::ReturnedToStore->value,
                 ])
                 ->count(),
-            'chart' => $this->chartSeries($chartView, $periodStart, $periodEnd, $now),
+            'chart' => $this->chartSeries($chartView, $period->start, $period->end, $now, $canViewFinancial),
             'sales_sources' => $salesSources,
             'top_products' => $topProducts,
-            'recent_orders' => $this->recentOrders($orderSearch),
+            'recent_orders' => $canViewOrders ? $this->recentOrders($orderSearch, $canViewFinancial) : [],
             'alerts' => $this->alerts($lowStockCount),
             'upcoming_waves' => $this->upcomingWaves($now),
             'definitions' => [
-                'revenue' => 'Net = SUM(paid order_payments.captured_amount_paise) − SUM(processed order_refunds.amount_paise) in the selected period (Asia/Kolkata). Unpaid and failed payments are excluded.',
+                'revenue' => 'Net = SUM(paid non-sandbox order_payments.captured_amount_paise by paid_at) − SUM(processed non-sandbox order_refunds.amount_paise by processed_at) in Asia/Kolkata. Orphan gateway auto-refunds are tracked separately.',
                 'orders' => 'Orders with placed_at in the selected period (includes unpaid and later-cancelled checkouts).',
                 'delivered' => 'Orders with delivery_status=delivered and delivered_at in the selected period.',
                 'pending' => 'Current backlog: order_status in pending_payment, placed, confirmed, packing.',
                 'ready' => 'Ready for dispatch and not yet out for delivery.',
                 'in_transit' => 'delivery_status = out_for_delivery.',
-                'sales_sources' => 'Only storefront and admin source_channel values exist in the schema. WhatsApp and Phone Desk are unsupported.',
+                'sales_sources' => 'Attributed by captured non-sandbox order_payments (paid_at in period) joined to orders.source_channel. Unpaid, failed, and sandbox payments are excluded.',
             ],
         ];
     }
@@ -133,98 +138,26 @@ class AdminDashboardMetricsService
      */
     public function financialYearOptions(?Carbon $now = null): array
     {
-        $now ??= Carbon::now(self::TIMEZONE);
-        $currentKey = $this->financialYearKey($now);
-        $previous = $now->copy()->subYear();
-        $previousKey = $this->financialYearKey($previous);
-
-        return [
-            $currentKey => 'FY '.$currentKey,
-            $previousKey => 'FY '.$previousKey,
-        ];
+        return ReportPeriod::financialYearOptions($now);
     }
 
     public function formatPaise(int $paise): string
     {
-        return '₹'.number_format($paise / 100, 2);
+        $sign = $paise < 0 ? '-' : '';
+
+        return $sign.'₹'.number_format(abs($paise) / 100, 2);
     }
 
     public function formatPaiseCompact(int $paise): string
     {
-        $rupees = $paise / 100;
+        $sign = $paise < 0 ? '-' : '';
+        $rupees = abs($paise) / 100;
 
         if ($rupees >= 100000) {
-            return '₹'.number_format($rupees / 100000, 2).' L';
+            return $sign.'₹'.number_format($rupees / 100000, 2).' L';
         }
 
         return $this->formatPaise($paise);
-    }
-
-    /**
-     * @return array{0: Carbon, 1: Carbon, 2: string}
-     */
-    private function resolvePeriod(string $dateRange, Carbon $now): array
-    {
-        return match ($dateRange) {
-            '7d' => [
-                $now->copy()->subDays(6)->startOfDay(),
-                $now->copy()->endOfDay(),
-                'Last 7 Days',
-            ],
-            'month' => [
-                $now->copy()->startOfMonth(),
-                $now->copy()->endOfMonth(),
-                'This Month ('.$now->format('M Y').')',
-            ],
-            default => [
-                $now->copy()->startOfDay(),
-                $now->copy()->endOfDay(),
-                'Today ('.$now->format('d M').')',
-            ],
-        };
-    }
-
-    /**
-     * @return array{0: Carbon, 1: Carbon, 2: string}
-     */
-    private function resolveFinancialYear(string $financialYear, Carbon $now): array
-    {
-        if (! preg_match('/^(\d{4})-(\d{2})$/', $financialYear, $matches)) {
-            $financialYear = $this->financialYearKey($now);
-            preg_match('/^(\d{4})-(\d{2})$/', $financialYear, $matches);
-        }
-
-        $startYear = (int) $matches[1];
-        $start = Carbon::create($startYear, 4, 1, 0, 0, 0, self::TIMEZONE)->startOfDay();
-        $end = Carbon::create($startYear + 1, 3, 31, 23, 59, 59, self::TIMEZONE)->endOfDay();
-
-        return [$start, $end, 'FY '.$financialYear];
-    }
-
-    private function financialYearKey(Carbon $date): string
-    {
-        $startYear = $date->month >= 4 ? $date->year : $date->year - 1;
-        $endYearShort = substr((string) ($startYear + 1), -2);
-
-        return $startYear.'-'.$endYearShort;
-    }
-
-    private function sumCapturedPaise(Carbon $start, Carbon $end): int
-    {
-        return (int) OrderPayment::query()
-            ->where('status', OrderPaymentRecordStatus::Paid->value)
-            ->whereNotNull('paid_at')
-            ->whereBetween('paid_at', [$start, $end])
-            ->sum('captured_amount_paise');
-    }
-
-    private function sumRefundedPaise(Carbon $start, Carbon $end): int
-    {
-        return (int) OrderRefund::query()
-            ->where('status', OrderRefundStatus::Processed->value)
-            ->whereNotNull('processed_at')
-            ->whereBetween('processed_at', [$start, $end])
-            ->sum('amount_paise');
     }
 
     private function ordersPlacedCount(Carbon $start, Carbon $end): int
@@ -291,7 +224,7 @@ class AdminDashboardMetricsService
     /**
      * @return array{labels: list<string>, revenue: list<int>, orders: list<int>}
      */
-    private function chartSeries(string $chartView, Carbon $periodStart, Carbon $periodEnd, Carbon $now): array
+    private function chartSeries(string $chartView, Carbon $periodStart, Carbon $periodEnd, Carbon $now, bool $canViewFinancial): array
     {
         if ($chartView === 'hourly') {
             $day = $periodEnd->copy()->startOfDay();
@@ -309,18 +242,17 @@ class AdminDashboardMetricsService
                 $start = $day->copy()->setTime($hour, 0, 0);
                 $end = $day->copy()->setTime($hour, 59, 59);
                 $labels[] = sprintf('%02d:00', $hour);
-                $captured = $this->sumCapturedPaise($start, $end);
-                $refunded = $this->sumRefundedPaise($start, $end);
-                $revenue[] = max(0, $captured - $refunded);
+                if ($canViewFinancial) {
+                    $bucket = new ReportPeriod('bucket', $start, $end, $labels[count($labels) - 1]);
+                    $revenue[] = $this->reporting->netRevenuePaise($bucket);
+                }
                 $orders[] = $this->ordersPlacedCount($start, $end);
             }
 
             return compact('labels', 'revenue', 'orders');
         }
 
-        $days = max(1, (int) $periodStart->copy()->startOfDay()->diffInDays($periodEnd->copy()->startOfDay()) + 1);
         if ($chartView === 'weekly') {
-            $days = 7;
             $periodStart = $now->copy()->subDays(6)->startOfDay();
             $periodEnd = $now->copy()->endOfDay();
         }
@@ -335,9 +267,10 @@ class AdminDashboardMetricsService
             $start = $cursor->copy()->startOfDay();
             $end = $cursor->copy()->endOfDay();
             $labels[] = $cursor->format('d M');
-            $captured = $this->sumCapturedPaise($start, $end);
-            $refunded = $this->sumRefundedPaise($start, $end);
-            $revenue[] = max(0, $captured - $refunded);
+            if ($canViewFinancial) {
+                $bucket = new ReportPeriod('bucket', $start, $end, $labels[count($labels) - 1]);
+                $revenue[] = $this->reporting->netRevenuePaise($bucket);
+            }
             $orders[] = $this->ordersPlacedCount($start, $end);
             $cursor->addDay();
         }
@@ -348,20 +281,9 @@ class AdminDashboardMetricsService
     /**
      * @return list<array{key: string, label: string, icon: string, bar: string, supported: bool, orders: int, revenue_paise: int, pct: float}>
      */
-    private function salesSources(Carbon $start, Carbon $end): array
+    private function salesSources(ReportPeriod $period): array
     {
-        $rows = Order::query()
-            ->select([
-                DB::raw("COALESCE(NULLIF(source_channel, ''), 'unknown') as channel"),
-                DB::raw('COUNT(*) as order_count'),
-                DB::raw('COALESCE(SUM(payable_amount_paise), 0) as revenue_paise'),
-            ])
-            ->whereNotNull('placed_at')
-            ->whereBetween('placed_at', [$start, $end])
-            ->where('order_status', '!=', OrderStatus::Cancelled->value)
-            ->groupBy('channel')
-            ->get()
-            ->keyBy('channel');
+        $rows = $this->reporting->capturedPaymentsByChannel($period);
 
         $catalog = [
             'storefront' => ['label' => 'Direct Web Portal', 'icon' => 'language', 'bar' => 'bg-secondary', 'supported' => true],
@@ -371,7 +293,7 @@ class AdminDashboardMetricsService
             'unknown' => ['label' => 'Unattributed / Other', 'icon' => 'help', 'bar' => 'bg-outline-variant', 'supported' => true],
         ];
 
-        $totalOrders = (int) $rows->sum(fn ($row) => (int) $row->order_count);
+        $totalRevenue = (int) $rows->sum(fn ($row) => (int) $row->revenue_paise);
         $result = [];
 
         foreach (['storefront', 'admin', 'whatsapp', 'phone'] as $key) {
@@ -386,7 +308,7 @@ class AdminDashboardMetricsService
                 'supported' => $meta['supported'],
                 'orders' => $orders,
                 'revenue_paise' => $revenue,
-                'pct' => $totalOrders > 0 ? round(($orders / $totalOrders) * 100, 1) : 0.0,
+                'pct' => $totalRevenue > 0 ? round(($revenue / $totalRevenue) * 100, 1) : 0.0,
             ];
         }
 
@@ -410,7 +332,7 @@ class AdminDashboardMetricsService
                 'supported' => true,
                 'orders' => $unknownOrders,
                 'revenue_paise' => $unknownRevenue,
-                'pct' => $totalOrders > 0 ? round(($unknownOrders / $totalOrders) * 100, 1) : 0.0,
+                'pct' => $totalRevenue > 0 ? round(($unknownRevenue / $totalRevenue) * 100, 1) : 0.0,
             ];
         }
 
@@ -418,74 +340,65 @@ class AdminDashboardMetricsService
     }
 
     /**
-     * @return list<array{rank: int, name: string, origin: string, vol: string, val: string, pct: int, icon: string, image_url: ?string}>
+     * @return list<array{rank: int, name: string, origin: string, vol: string, val: ?string, pct: int, icon: string, image_url: ?string}>
      */
-    private function topProducts(Carbon $start, Carbon $end): array
+    private function topProducts(ReportPeriod $period, bool $canViewFinancial): array
     {
-        $rows = OrderItem::query()
-            ->select([
-                'order_items.product_id',
-                DB::raw('MAX(order_items.product_name_snapshot) as product_name'),
-                DB::raw('MAX(order_items.unit_of_measure_snapshot) as unit_label'),
-                DB::raw('MAX(order_items.package_label_snapshot) as package_label'),
-                DB::raw('COALESCE(SUM(order_items.quantity), 0) as qty_sum'),
-                DB::raw('COALESCE(SUM(GREATEST(0, COALESCE(order_items.net_line_paise, order_items.line_subtotal_paise) - COALESCE(order_items.admin_adjustment_paise, 0))), 0) as sales_paise'),
-            ])
-            ->join('orders', 'orders.id', '=', 'order_items.order_id')
-            ->whereNotNull('order_items.product_id')
-            ->where('order_items.line_type', '!=', OrderItemLineType::FreeGift->value)
-            ->where('orders.order_status', '!=', OrderStatus::Cancelled->value)
-            ->whereNotNull('orders.placed_at')
-            ->whereBetween('orders.placed_at', [$start, $end])
-            ->groupBy('order_items.product_id')
-            ->orderByDesc('sales_paise')
-            ->limit(5)
-            ->get();
+        $rows = $this->reporting->paidOrderLineSales($period, 5);
 
         if ($rows->isEmpty()) {
             return [];
         }
 
-        $productIds = $rows->pluck('product_id')->filter()->all();
-        $imagePaths = Product::query()
-            ->with(['primaryImage', 'images'])
-            ->whereIn('id', $productIds)
-            ->get()
-            ->mapWithKeys(function ($product): array {
-                $path = $product->primaryImage?->path ?? $product->images->first()?->path;
+        $productIds = $rows->pluck('product_id')->filter()->unique()->all();
 
-                return [$product->id => $path];
-            });
+        $imagePaths = $productIds !== []
+            ? Product::query()
+                ->with(['primaryImage', 'images'])
+                ->whereIn('id', $productIds)
+                ->get()
+                ->mapWithKeys(function ($product): array {
+                    $path = $product->primaryImage?->path ?? $product->images->first()?->path;
+
+                    return [$product->id => $path];
+                })
+            : collect();
 
         $max = max(1, (int) $rows->max('sales_paise'));
         $icons = ['nutrition', 'grocery', 'grass', 'grain', 'spa'];
         $media = app(CatalogueMediaService::class);
 
-        return $rows->values()->map(function ($row, int $index) use ($max, $icons, $imagePaths, $media): array {
+        return $rows->values()->map(function ($row, int $index) use ($max, $icons, $imagePaths, $media, $canViewFinancial): array {
             $sales = (int) $row->sales_paise;
             $qty = (float) $row->qty_sum;
-            $unit = trim((string) ($row->unit_label ?: 'units'));
-            $origin = trim((string) ($row->package_label ?: ''));
-            $path = $imagePaths[$row->product_id] ?? null;
+            $lineTypeValue = $row->line_type instanceof OrderItemLineType ? $row->line_type->value : (string) $row->line_type;
+            $isBasket = $lineTypeValue === OrderItemLineType::WeeklyBasket->value;
+            $unit = trim((string) ($row->unit_label ?: ($isBasket ? 'baskets' : 'units')));
+            $packageLabel = trim((string) ($row->package_label ?: ''));
+            $origin = $isBasket
+                ? ($packageLabel !== '' ? 'Weekly Basket · '.$packageLabel : 'Weekly Basket')
+                : ($packageLabel !== '' ? $packageLabel : 'Order-line snapshot');
+
+            $path = $isBasket ? null : ($imagePaths[$row->product_id] ?? null);
             $imageUrl = is_string($path) && $path !== '' ? $media->urlFor($path) : null;
 
             return [
                 'rank' => $index + 1,
-                'name' => (string) ($row->product_name ?: 'Product #'.$row->product_id),
-                'origin' => $origin !== '' ? $origin : 'Order-line snapshot',
+                'name' => (string) ($row->product_name ?: ($isBasket ? 'Weekly Basket #'.$row->weekly_basket_id : 'Product #'.$row->product_id)),
+                'origin' => $origin,
                 'vol' => rtrim(rtrim(number_format($qty, 3, '.', ''), '0'), '.').' '.$unit,
-                'val' => $this->formatPaise($sales),
-                'pct' => (int) round(($sales / $max) * 100),
-                'icon' => $icons[$index] ?? 'spa',
+                'val' => $canViewFinancial ? $this->formatPaise($sales) : null,
+                'pct' => $canViewFinancial ? (int) round(($sales / $max) * 100) : 0,
+                'icon' => $isBasket ? 'shopping_basket' : ($icons[$index] ?? 'spa'),
                 'image_url' => $imageUrl,
             ];
         })->all();
     }
 
     /**
-     * @return list<array<string, string>>
+     * @return list<array<string, ?string>>
      */
-    private function recentOrders(string $orderSearch): array
+    private function recentOrders(string $orderSearch, bool $canViewFinancial): array
     {
         $query = Order::query()
             ->with(['customerProfile.user'])
@@ -506,7 +419,7 @@ class AdminDashboardMetricsService
             });
         }
 
-        return $query->get()->map(function (Order $order): array {
+        return $query->get()->map(function (Order $order) use ($canViewFinancial): array {
             $channel = (string) ($order->source_channel ?: 'unknown');
             [$sourceLabel, $sourceIcon] = match ($channel) {
                 'storefront' => ['Web Store', 'language'],
@@ -537,7 +450,7 @@ class AdminDashboardMetricsService
                 'phone' => (string) ($order->customerProfile?->user?->mobile_number ?? '—'),
                 'source' => $sourceLabel,
                 'source_icon' => $sourceIcon,
-                'amount' => $this->formatPaise((int) $order->payable_amount_paise),
+                'amount' => $canViewFinancial ? $this->formatPaise((int) $order->payable_amount_paise) : null,
                 'payment' => $order->payment_status->label(),
                 'payment_ok' => $paymentOk ? '1' : '0',
                 'status' => $status,

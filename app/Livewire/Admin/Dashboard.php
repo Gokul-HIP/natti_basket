@@ -42,6 +42,12 @@ class Dashboard extends Component
 
     public function toggleDemoPreview(): void
     {
+        if (! auth()->user()?->can('reports.financial.view')) {
+            $this->showDemoPreview = false;
+
+            return;
+        }
+
         $this->showDemoPreview = ! $this->showDemoPreview;
 
         $this->dispatch('naati-toast',
@@ -100,8 +106,16 @@ class Dashboard extends Component
             $this->financialYear = array_key_first($financialYearOptions) ?: $this->financialYear;
         }
 
+        $user = auth()->user();
+        abort_unless($user !== null, 403);
+
+        $canViewFinancial = $user->can('reports.financial.view');
+        if (! $canViewFinancial) {
+            $this->showDemoPreview = false;
+        }
+
         $snapshot = $metrics->snapshot(
-            auth()->user(),
+            $user,
             $this->dateRange,
             $this->financialYear,
             $this->chartView,
@@ -116,11 +130,12 @@ class Dashboard extends Component
                 '7d' => 'Last 7 Days',
                 'month' => 'This Month',
             ],
-            'financialYearOptions' => $financialYearOptions,
+            'financialYearOptions' => $canViewFinancial ? $financialYearOptions : [],
+            'canViewFinancial' => $canViewFinancial,
             'metrics' => $snapshot,
             'money' => $metrics,
-            'demoOrders' => $this->filteredDemoOrders(),
-            'liveChart' => $this->liveChartGeometry($snapshot['chart']),
+            'demoOrders' => $canViewFinancial ? $this->filteredDemoOrders() : [],
+            'liveChart' => $this->liveChartGeometry($snapshot['chart'], $canViewFinancial),
             'revenueCardLabel' => $this->dateRange === 'today' ? "Today's Revenue" : 'Period Revenue',
             'ordersCardLabel' => $this->dateRange === 'today' ? "Today's Orders" : 'Period Orders',
         ])->layout('layouts.admin', [
@@ -151,9 +166,9 @@ class Dashboard extends Component
      *     axis_labels: list<array{x: float, text: string}>
      * }
      */
-    private function liveChartGeometry(array $chart): array
+    private function liveChartGeometry(array $chart, bool $canViewFinancial = true): array
     {
-        $revenue = array_map('intval', $chart['revenue'] ?? []);
+        $revenue = $canViewFinancial ? array_map('intval', $chart['revenue'] ?? []) : [];
         $orders = array_map('intval', $chart['orders'] ?? []);
         $labels = array_values(array_map('strval', $chart['labels'] ?? []));
         $count = count($labels);
@@ -218,7 +233,7 @@ class Dashboard extends Component
             ];
         }
 
-        [$areaPath, $linePath] = $this->smoothRevenuePaths($points, $baseline);
+        [$areaPath, $linePath] = $canViewFinancial ? $this->smoothRevenuePaths($points, $baseline) : ['', ''];
 
         $axisLabels = [];
         $labelEvery = match (true) {

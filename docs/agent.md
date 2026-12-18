@@ -89,3 +89,19 @@ Not performed (no live browser pass claimed).
 ```
 
 No commit / push / deploy / migrate / seed / `.env` change.
+
+
+## Reports & Analytics Foundation (Stage 1 & Stage 2)
+
+- **`App\Support\ReportPeriod`**: Immutable `Asia/Kolkata` period resolver supporting `today`, `yesterday`, `7d`, `30d`, `month`, `previous_month`, `current_fy`, `previous_fy`, and `custom` (max 366 days, `YYYY-MM-DD`, reversed/invalid dates rejected). Financial years run April 1 through March 31.
+- **`App\Services\ReportingMetrics`**: Shared integer-paise financial calculations:
+  - **Captured payments**: `order_payments` where `status = 'paid'`, `is_sandbox = 0`, and `paid_at` is in period (avoids duplicate counting across `order_payment_events` / `razorpay_payments`).
+  - **Processed refunds**: `order_refunds` where `status = 'processed'`, `is_sandbox = 0`, and `processed_at` is in period.
+  - **Orphan / duplicate-capture gateway refunds**: `razorpay_payments` where `is_winning_capture = 0`, `refund_status = 'processed'`, `refunded_amount_paise > 0`, and `refunded_at` is in period — tracked separately via `orphanGatewayRefundsPaise()` / `refundSummary()` and never subtracted from or double-counted against normal order revenue.
+  - **Net revenue**: `capturedPaymentsPaise($period) - processedRefundsPaise($period)` (signed integer paise; negative values are preserved, not clamped to zero).
+- **Dashboard Metric Corrections (`AdminDashboardMetricsService`)**:
+  - **Sales Sources**: Attributed from `order_payments` (`status = 'paid'`, `is_sandbox = 0`, `paid_at` in period) joined to `orders.source_channel` (`storefront`, `admin`). Unpaid, failed, and sandbox payments are excluded.
+  - **Top Products**: Ranked from `order_items` on orders with a paid non-sandbox payment in period, excluding `free_gift` lines, grouping by `(line_type, product_id, product_package_id, weekly_basket_id, snapshots)` so incompatible package units are never combined, weekly baskets count once as their own line, and immutable snapshot amounts/names are preserved.
+  - **Other Operational Metrics**: `orders_count` (`orders.placed_at` in period, includes unpaid/cancelled checkouts), `delivered_count` (`delivery_status = 'delivered'` by `delivered_at`), `pending_count` / `ready_for_dispatch_count` / `in_transit_count` (current operational queue counts), `customers_count` (all profiles).
+- **Financial Visibility (`reports.financial.view`)**: Granted by default to `Admin` and `Accounts Staff` (`Super Admin` via `Gate::before`). Users without `reports.financial.view` receive `null`/`[]` financial fields in `AdminDashboardMetricsService` and `Dashboard` (no revenue cards, revenue chart series, sales sources, product revenue, order amounts, or demo financial preview in DOM or Livewire state).
+- **Known Limitations**: `order_payments` holds one winning capture per order while `razorpay_payments` stores duplicate-capture auto-refunds separately; only `storefront` and `admin` `source_channel` values are populated in the current schema.

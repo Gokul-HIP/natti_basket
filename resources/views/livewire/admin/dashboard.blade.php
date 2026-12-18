@@ -28,23 +28,25 @@
                 />
             </div>
 
-            <div class="w-36">
-                <x-admin.select
-                    wire:model.live="financialYear"
-                    :options="$financialYearOptions"
-                    icon="account_balance"
-                    aria-label="Financial year filter"
-                />
-            </div>
+            @if ($canViewFinancial)
+                <div class="w-36">
+                    <x-admin.select
+                        wire:model.live="financialYear"
+                        :options="$financialYearOptions"
+                        icon="account_balance"
+                        aria-label="Financial year filter"
+                    />
+                </div>
 
-            <x-admin.button
-                variant="{{ $showDemoPreview ? 'accent' : 'outline' }}"
-                size="sm"
-                icon="{{ $showDemoPreview ? 'visibility_off' : 'preview' }}"
-                wire:click="toggleDemoPreview"
-            >
-                {{ $showDemoPreview ? 'Exit Demo Preview' : 'Demo Layout Preview' }}
-            </x-admin.button>
+                <x-admin.button
+                    variant="{{ $showDemoPreview ? 'accent' : 'outline' }}"
+                    size="sm"
+                    icon="{{ $showDemoPreview ? 'visibility_off' : 'preview' }}"
+                    wire:click="toggleDemoPreview"
+                >
+                    {{ $showDemoPreview ? 'Exit Demo Preview' : 'Demo Layout Preview' }}
+                </x-admin.button>
+            @endif
 
             <x-admin.button
                 variant="primary"
@@ -72,17 +74,22 @@
     @else
         <x-admin.alert type="info" title="Live Metrics — Asia/Kolkata Business Day">
             Period: <strong>{{ $metrics['period_label'] }}</strong>.
-            Revenue is net of processed refunds from paid captures only.
-            Sales sources only attribute <strong>storefront</strong> and <strong>admin</strong> channels present in the schema.
+            @if ($canViewFinancial)
+                Revenue is net of processed refunds from paid non-sandbox captures only.
+                Sales sources attribute paid non-sandbox captures to <strong>storefront</strong> and <strong>admin</strong> channels.
+            @else
+                Showing operational metrics for your authorized role.
+            @endif
         </x-admin.alert>
     @endif
 
-    <!-- 8-Metric Executive KPI Grid (4 Primary Cards + 4 Operational Cards) -->
-    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 lg:gap-5">
+    <!-- 8-Metric Executive KPI Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 {{ $canViewFinancial ? 'xl:grid-cols-4' : 'xl:grid-cols-3' }} gap-4 lg:gap-5">
+        @if ($canViewFinancial)
         <!-- 1. Today's Revenue -->
         <x-admin.stat-card
             :label="$revenueCardLabel"
-            :value="$showDemoPreview ? '₹1,48,650' : $money->formatPaise($metrics['revenue_paise'])"
+            :value="$showDemoPreview ? '₹1,48,650' : $money->formatPaise($metrics['revenue_paise'] ?? 0)"
             :caption="$showDemoPreview ? 'Sample comparison vs yesterday' : 'Net of paid captures after processed refunds'"
             :badge="$showDemoPreview ? 'Demo Sample' : $metrics['period_label']"
             :badge-variant="$showDemoPreview ? 'warning' : 'new'"
@@ -91,16 +98,17 @@
             <div class="flex justify-between items-center text-body-sm">
                 <span class="text-on-surface-variant">Monthly Revenue</span>
                 <span class="font-data-mono font-semibold text-primary">
-                    {{ $showDemoPreview ? '₹38,42,800' : $money->formatPaiseCompact($metrics['monthly_revenue_paise']) }}
+                    {{ $showDemoPreview ? '₹38,42,800' : $money->formatPaiseCompact($metrics['monthly_revenue_paise'] ?? 0) }}
                 </span>
             </div>
             <div class="flex justify-between items-center text-body-sm">
                 <span class="text-on-surface-variant">{{ $metrics['fy_label'] }}</span>
                 <span class="font-data-mono text-secondary font-semibold">
-                    {{ $showDemoPreview ? '₹'.number_format(3842800) : $money->formatPaiseCompact($metrics['fy_revenue_paise']) }}
+                    {{ $showDemoPreview ? '₹'.number_format(3842800) : $money->formatPaiseCompact($metrics['fy_revenue_paise'] ?? 0) }}
                 </span>
             </div>
         </x-admin.stat-card>
+        @endif
 
         <!-- 2. Today's Orders & Pending Orders -->
         <x-admin.stat-card
@@ -167,28 +175,37 @@
                     {{ $showDemoPreview ? '4 Alerts (Demo)' : $metrics['low_stock_count'].' Alerts' }}
                 </x-admin.badge>
             </div>
-            <div class="flex justify-between items-center text-body-sm">
-                <span class="text-on-surface-variant">Monthly Revenue</span>
-                <span class="font-data-mono font-semibold text-primary">
-                    {{ $showDemoPreview ? '₹38.42 L' : $money->formatPaiseCompact($metrics['monthly_revenue_paise']) }}
-                </span>
-            </div>
+            @if ($canViewFinancial)
+                <div class="flex justify-between items-center text-body-sm">
+                    <span class="text-on-surface-variant">Monthly Revenue</span>
+                    <span class="font-data-mono font-semibold text-primary">
+                        {{ $showDemoPreview ? '₹38.42 L' : $money->formatPaiseCompact($metrics['monthly_revenue_paise'] ?? 0) }}
+                    </span>
+                </div>
+            @else
+                <div class="flex justify-between items-center text-body-sm">
+                    <span class="text-on-surface-variant">Active Riders</span>
+                    <span class="font-data-mono font-semibold text-primary">
+                        {{ $metrics['active_partners_count'] }}
+                    </span>
+                </div>
+            @endif
         </x-admin.stat-card>
     </div>
 
     <!-- Analytics Row 1: Revenue Overview + Sales Source -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div class="lg:col-span-8 bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card flex flex-col justify-between space-y-4">
+        <div class="{{ $canViewFinancial ? 'lg:col-span-8' : 'lg:col-span-12' }} bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card flex flex-col justify-between space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                     <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-secondary text-[22px]">bar_chart</span>
                         <h2 class="font-headline-md text-primary font-bold">
-                            Revenue &amp; Order Overview
+                            {{ $canViewFinancial ? 'Revenue & Order Overview' : 'Order Volume Overview' }}
                         </h2>
                     </div>
                     <p class="font-body-sm text-outline mt-0.5">
-                        {{ $metrics['period_label'] }} — revenue (net) and order volume.
+                        {{ $metrics['period_label'] }} — {{ $canViewFinancial ? 'revenue (net) and order volume.' : 'order volume.' }}
                     </p>
                 </div>
 
@@ -304,21 +321,26 @@
 
             <div class="pt-1 flex flex-col sm:flex-row sm:items-center justify-between text-body-sm text-outline gap-2 border-t border-border-subtle/60">
                 <div class="flex items-center flex-wrap gap-4">
-                    <span class="inline-flex items-center gap-1.5">
-                        <span class="w-3 h-3 rounded" style="background: var(--nb-brand-secondary);"></span>
-                        <span class="text-on-surface font-medium">Revenue Trend</span>
-                    </span>
+                    @if ($canViewFinancial)
+                        <span class="inline-flex items-center gap-1.5">
+                            <span class="w-3 h-3 rounded" style="background: var(--nb-brand-secondary);"></span>
+                            <span class="text-on-surface font-medium">Revenue Trend</span>
+                        </span>
+                    @endif
                     <span class="inline-flex items-center gap-1.5">
                         <span class="w-3 h-3 rounded" style="background: var(--nb-brand-primary-container); opacity: 0.28;"></span>
                         <span class="text-on-surface font-medium">Order Volume</span>
                     </span>
                 </div>
-                <span class="font-data-mono text-label-sm text-secondary font-semibold">
-                    Scope: {{ $metrics['fy_label'] }}
-                </span>
+                @if ($canViewFinancial)
+                    <span class="font-data-mono text-label-sm text-secondary font-semibold">
+                        Scope: {{ $metrics['fy_label'] }}
+                    </span>
+                @endif
             </div>
         </div>
 
+        @if ($canViewFinancial)
         <!-- Sales Source Distribution -->
         <div class="lg:col-span-4 bg-card rounded-card border border-card-border p-5 sm:p-6 shadow-card flex flex-col justify-between space-y-4">
             <div>
@@ -389,6 +411,7 @@
                 </span>
             </div>
         </div>
+        @endif
     </div>
 
     <!-- Analytics Row 2: Top-Selling Products & Delivery Performance -->
@@ -399,7 +422,7 @@
                     <span class="material-symbols-outlined text-secondary text-[22px]">eco</span>
                     <div>
                         <h2 class="font-headline-md text-primary font-bold">Top-Selling Farm Fresh Produce</h2>
-                        <p class="font-body-sm text-outline">Ranked by order-line net sales in {{ $metrics['period_label'] }}.</p>
+                        <p class="font-body-sm text-outline">{{ $canViewFinancial ? 'Ranked by paid order-line net sales' : 'Top ordered produce' }} in {{ $metrics['period_label'] }}.</p>
                     </div>
                 </div>
                 <x-admin.badge :variant="$showDemoPreview ? 'warning' : 'neutral'">
@@ -464,11 +487,15 @@
                             <div class="space-y-1">
                                 <div class="flex items-baseline justify-between font-data-mono text-body-sm gap-2">
                                     <span class="text-on-surface-variant">{{ $product['vol'] }}</span>
-                                    <span class="font-bold text-primary">{{ $product['val'] }}</span>
+                                    @if ($canViewFinancial && $product['val'] !== null)
+                                        <span class="font-bold text-primary">{{ $product['val'] }}</span>
+                                    @endif
                                 </div>
-                                <div class="w-full bg-surface-container-highest rounded-full h-1.5">
-                                    <div class="bg-secondary h-1.5 rounded-full" style="width: {{ $product['pct'] }}%"></div>
-                                </div>
+                                @if ($canViewFinancial)
+                                    <div class="w-full bg-surface-container-highest rounded-full h-1.5">
+                                        <div class="bg-secondary h-1.5 rounded-full" style="width: {{ $product['pct'] }}%"></div>
+                                    </div>
+                                @endif
                             </div>
                         </div>
                     @endforeach
@@ -549,11 +576,18 @@
             @endphp
 
             @if (count($liveOrders) > 0)
-                <x-admin.table :headers="[
+                <x-admin.table :headers="$canViewFinancial ? [
                     'Order ID',
                     'Customer',
                     'Source',
                     ['label' => 'Amount', 'class' => 'text-right'],
+                    'Payment',
+                    'Fulfillment',
+                    ['label' => 'Action', 'class' => 'text-center'],
+                ] : [
+                    'Order ID',
+                    'Customer',
+                    'Source',
                     'Payment',
                     'Fulfillment',
                     ['label' => 'Action', 'class' => 'text-center'],
@@ -573,9 +607,11 @@
                                     {{ $order['source'] }}
                                 </span>
                             </td>
-                            <td class="py-2.5 px-3 text-right font-data-mono font-bold text-primary whitespace-nowrap">
-                                {{ $order['amount'] }}
-                            </td>
+                            @if ($canViewFinancial)
+                                <td class="py-2.5 px-3 text-right font-data-mono font-bold text-primary whitespace-nowrap">
+                                    {{ $order['amount'] }}
+                                </td>
+                            @endif
                             <td class="py-2.5 px-3 whitespace-nowrap">
                                 <span class="inline-flex items-center gap-1 font-semibold font-label-sm {{ $order['payment_ok'] === '1' ? 'text-secondary' : 'text-warning-text' }}">
                                     <span class="w-1.5 h-1.5 rounded-full {{ $order['payment_ok'] === '1' ? 'bg-secondary' : 'bg-brand-accent' }}"></span>

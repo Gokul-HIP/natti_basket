@@ -103,8 +103,8 @@ class AdminDashboardMetricsTest extends TestCase
             'payment_reference' => 'NB-PAY-FAIL1',
             'order_id' => $unpaid->id,
             'payment_method' => OrderPaymentMethod::Upi,
-            'gateway' => 'sandbox',
-            'is_sandbox' => true,
+            'gateway' => 'razorpay',
+            'is_sandbox' => false,
             'status' => OrderPaymentRecordStatus::Failed,
             'expected_amount_paise' => 90000,
             'captured_amount_paise' => 0,
@@ -130,8 +130,8 @@ class AdminDashboardMetricsTest extends TestCase
             'status' => OrderRefundStatus::Processed,
             'trigger_type' => 'manual',
             'reason' => 'Partial return',
-            'gateway' => 'sandbox',
-            'is_sandbox' => true,
+            'gateway' => 'razorpay',
+            'is_sandbox' => false,
             'idempotency_key' => 'refund-dash-1',
             'payload_hash' => hash('sha256', 'refund-dash-1'),
             'processed_at' => Carbon::parse('2026-12-16 13:00:00', AdminDashboardMetricsService::TIMEZONE),
@@ -278,6 +278,7 @@ class AdminDashboardMetricsTest extends TestCase
             'net_line_paise' => 20000,
             'admin_adjustment_paise' => 0,
         ]);
+        $this->makePaidPayment($order, 50000, Carbon::parse('2026-12-16 10:05:00', AdminDashboardMetricsService::TIMEZONE));
 
         $metrics = app(AdminDashboardMetricsService::class)->snapshot($admin, 'today', '2026-27', 'daily');
 
@@ -462,8 +463,8 @@ class AdminDashboardMetricsTest extends TestCase
             'payment_reference' => 'NB-PAY-'.substr(uniqid(), -5),
             'order_id' => $order->id,
             'payment_method' => OrderPaymentMethod::Upi,
-            'gateway' => 'sandbox',
-            'is_sandbox' => true,
+            'gateway' => 'razorpay',
+            'is_sandbox' => false,
             'status' => OrderPaymentRecordStatus::Paid,
             'expected_amount_paise' => $amountPaise,
             'captured_amount_paise' => $amountPaise,

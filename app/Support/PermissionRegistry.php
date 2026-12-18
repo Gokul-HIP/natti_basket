@@ -656,6 +656,11 @@ class PermissionRegistry
                         'description' => 'View operational and financial reports.',
                     ],
                     [
+                        'name' => 'reports.financial.view',
+                        'label' => 'View Financial Metrics',
+                        'description' => 'View revenue totals, financial charts, sales-source revenue, and product sales values.',
+                    ],
+                    [
                         'name' => 'reports.export',
                         'label' => 'Export Reports',
                         'description' => 'Export CSV/Excel operational and financial reports.',
@@ -884,6 +889,7 @@ class PermissionRegistry
                 'support.respond',
                 'support.resolve',
                 'reports.view',
+                'reports.financial.view',
                 'reports.export',
                 'settings.view',
                 'settings.update',
@@ -995,6 +1001,7 @@ class PermissionRegistry
                 'refunds.create',
                 'refunds.approve',
                 'reports.view',
+                'reports.financial.view',
                 'reports.export',
                 'coupons.view',
             ],
