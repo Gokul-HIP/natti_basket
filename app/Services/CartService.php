@@ -6,6 +6,7 @@ use App\Enums\CartItemAvailability;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\CartWeeklyBasketLine;
+use App\Models\DealCampaignProduct;
 use App\Models\Product;
 use App\Models\ProductPackage;
 use App\Models\StoreInventory;
@@ -21,6 +22,7 @@ class CartService
     public function __construct(
         private readonly SystemSettingService $settings,
         private readonly StorefrontCatalogueService $catalogue,
+        private readonly DealCampaignService $deals,
     ) {}
 
     public function getOrCreateCart(User $user): Cart
@@ -80,10 +82,40 @@ class CartService
      */
     public function presentLinesForUser(User $user): array
     {
-        return $this->itemsForUser($user)
-            ->map(fn (CartItem $item): array => $this->presentLine($item))
+        $items = $this->itemsForUser($user);
+        $liveDeals = $this->deals->liveDealsForProducts(
+            $items->pluck('product')->filter()->values(),
+        );
+
+        return $items
+            ->map(fn (CartItem $item): array => $this->presentLine($item, $liveDeals))
             ->values()
             ->all();
+    }
+
+    /**
+     * Charged unit price for a cart line: the live Deal of the Day price when one applies to the
+     * package (same rule as the catalogue and checkout), otherwise the package selling price.
+     *
+     * @param  array<int, DealCampaignProduct>|null  $liveDeals  keyed by product id; null resolves for this line only
+     * @return array{regular_unit_paise: int, unit_paise: int, deal_row: ?DealCampaignProduct}|null
+     */
+    public function resolveLineUnitPricing(?Product $product, ?ProductPackage $package, ?array $liveDeals = null): ?array
+    {
+        if ($product === null || $package === null) {
+            return null;
+        }
+
+        $liveDeals ??= $this->deals->liveDealsForProducts([$product]);
+        $dealRow = $liveDeals[(int) $product->id] ?? null;
+        $deal = $this->deals->packageDealPrice($product, $package, $dealRow);
+        $regular = (int) $package->selling_price_paise;
+
+        return [
+            'regular_unit_paise' => $regular,
+            'unit_paise' => $deal['deal_unit_paise'] ?? $regular,
+            'deal_row' => $deal !== null ? $dealRow : null,
+        ];
     }
 
     /**
@@ -501,7 +533,7 @@ class CartService
     /**
      * @return array<string, mixed>
      */
-    public function presentLine(CartItem $item): array
+    public function presentLine(CartItem $item, ?array $liveDeals = null): array
     {
         $product = $item->product;
         $package = $item->package;
@@ -510,7 +542,10 @@ class CartService
             ? $this->maxPurchasableUnitsFor($product, $package)
             : 0;
         $quantity = (int) $item->quantity;
-        $unitPrice = $package?->selling_price_paise;
+        $pricing = $this->resolveLineUnitPricing($product, $package, $liveDeals);
+        $unitPrice = $pricing['unit_paise'] ?? null;
+        $regularUnitPrice = $pricing['regular_unit_paise'] ?? null;
+        $isDeal = $pricing !== null && $pricing['deal_row'] !== null;
         $priceVisible = $unitPrice !== null
             && $product !== null
             && $package !== null
@@ -548,6 +583,8 @@ class CartService
             'category' => $product?->category?->name,
             'package_label' => $package?->label() ?? 'Unavailable package',
             'unit_price_paise' => $unitPrice !== null ? (int) $unitPrice : null,
+            'regular_unit_price_paise' => $regularUnitPrice !== null ? (int) $regularUnitPrice : null,
+            'is_deal' => $isDeal,
             'line_total_paise' => $lineTotal,
             'image_url' => $imageUrl,
             'availability' => $availability,

@@ -17,9 +17,33 @@ export function cataloguePayload() {
   return readCataloguePayload();
 }
 
+/**
+ * Every product the page knows about. Listing pages send `products`; the product detail page
+ * sends the viewed `product` plus server-chosen `related` cards. Cart keys resolve against all
+ * of them, otherwise adding from a detail page cannot find its product/package ids.
+ */
 export function productsFromCatalogue() {
   const payload = readCataloguePayload();
-  return Array.isArray(payload.products) ? payload.products : [];
+  const known = [];
+  const seen = new Set();
+  const push = (item) => {
+    if (!item || typeof item !== "object") return;
+    const key = item.productId ?? item.id;
+    if (seen.has(key)) return;
+    seen.add(key);
+    known.push(item);
+  };
+
+  if (Array.isArray(payload.products)) payload.products.forEach(push);
+  push(payload.product);
+  if (Array.isArray(payload.related)) payload.related.forEach(push);
+  return known;
+}
+
+/** Server-selected recommendations for the product detail page. */
+export function relatedFromCatalogue() {
+  const payload = readCataloguePayload();
+  return Array.isArray(payload.related) ? payload.related : [];
 }
 
 /** @deprecated Demo array removed — use productsFromCatalogue(). */

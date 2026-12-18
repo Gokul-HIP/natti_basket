@@ -4,6 +4,7 @@ namespace App\Livewire\Admin\LastMinuteAdditions;
 
 use App\Models\LastMinuteAddition;
 use App\Models\Product;
+use App\Services\CartService;
 use App\Services\LastMinuteAdditionService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
@@ -127,9 +128,23 @@ class Index extends Component
 
         $products = Product::query()->where('is_active', true)->orderBy('name')->limit(200)->get();
 
+        // Live offers that the storefront still hides (out of stock, inactive category, ...).
+        $service = app(LastMinuteAdditionService::class);
+        $carts = app(CartService::class);
+        $storefrontBlocks = [];
+        foreach ($additions as $addition) {
+            if ($addition->is_active && $addition->isWindowOpen(now())) {
+                $reason = $service->evaluateStorefrontEligibility($addition, $carts)['reason'];
+                if ($reason !== null) {
+                    $storefrontBlocks[$addition->id] = $reason;
+                }
+            }
+        }
+
         return view('livewire.admin.last-minute-additions.index', [
             'additions' => $additions,
             'products' => $products,
+            'storefrontBlocks' => $storefrontBlocks,
         ])->layout('layouts.admin', [
             'title' => 'Last-Minute Additions',
             'breadcrumbs' => [

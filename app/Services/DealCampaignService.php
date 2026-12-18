@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\DealCampaign;
 use App\Models\DealCampaignProduct;
 use App\Models\Product;
+use App\Models\ProductPackage;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -159,29 +160,92 @@ class DealCampaignService
      */
     public function resolveLiveDealForProduct(Product $product, ?\DateTimeInterface $now = null): ?DealCampaignProduct
     {
+        return $this->liveDealsForProducts([$product], $now)[(int) $product->id] ?? null;
+    }
+
+    /**
+     * Resolve live deals for many products with one query (storefront listings, cart lines).
+     *
+     * Applies the same re-validation as {@see resolveLiveDealForProduct()}: guard row, active
+     * flags, campaign window (exclusive end) and a deal price strictly below catalogue price.
+     *
+     * @param  iterable<Product>  $products
+     * @return array<int, DealCampaignProduct> keyed by product id
+     */
+    public function liveDealsForProducts(iterable $products, ?\DateTimeInterface $now = null): array
+    {
         $now = $now ?? now();
 
-        $row = DealCampaignProduct::query()
+        $byId = [];
+        foreach ($products as $product) {
+            $byId[(int) $product->id] = $product;
+        }
+
+        if ($byId === []) {
+            return [];
+        }
+
+        $rows = DealCampaignProduct::query()
             ->with('campaign')
-            ->where('product_id', $product->id)
+            ->whereIn('product_id', array_keys($byId))
             ->where('active_product_guard', 1)
             ->where('is_active', true)
-            ->first();
+            ->get();
 
-        if ($row === null || $row->campaign === null) {
+        $live = [];
+        foreach ($rows as $row) {
+            $product = $byId[(int) $row->product_id] ?? null;
+            if ($product === null || $row->campaign === null) {
+                continue;
+            }
+
+            if (! $row->campaign->is_active || ! $row->campaign->isWindowOpen($now)) {
+                continue;
+            }
+
+            if ((int) $row->deal_price_paise >= (int) $product->selling_price_paise) {
+                continue;
+            }
+
+            $live[(int) $row->product_id] = $row;
+        }
+
+        return $live;
+    }
+
+    /**
+     * Deal unit price for one storefront package.
+     *
+     * The campaign price is defined against the product's catalogue selling price. A package
+     * priced at that reference price is charged exactly the deal price; any other package keeps
+     * the same deal-to-catalogue ratio (half-up). Returns null when no strictly lower price results.
+     *
+     * @return array{regular_unit_paise: int, deal_unit_paise: int}|null
+     */
+    public function packageDealPrice(Product $product, ProductPackage $package, ?DealCampaignProduct $row): ?array
+    {
+        if ($row === null) {
             return null;
         }
 
-        if (! $row->campaign->is_active || ! $row->campaign->isWindowOpen($now)) {
+        $reference = (int) $product->selling_price_paise;
+        $regular = (int) $package->selling_price_paise;
+        if ($reference <= 0 || $regular <= 0) {
             return null;
         }
 
-        $cataloguePaise = (int) $product->selling_price_paise;
-        if ($row->deal_price_paise >= $cataloguePaise) {
+        $dealUnit = $regular === $reference
+            ? (int) $row->deal_price_paise
+            : (int) round($regular * (int) $row->deal_price_paise / $reference, 0, PHP_ROUND_HALF_UP);
+
+        if ($dealUnit <= 0 || $dealUnit >= $regular) {
             return null;
         }
 
-        return $row;
+        return [
+            'regular_unit_paise' => $regular,
+            'deal_unit_paise' => $dealUnit,
+        ];
     }
 
     /**

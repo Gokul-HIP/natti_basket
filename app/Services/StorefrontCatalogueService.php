@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Category;
+use App\Models\DealCampaignProduct;
 use App\Models\Product;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -22,6 +23,7 @@ class StorefrontCatalogueService
 
     public function __construct(
         private readonly CatalogueMediaService $media,
+        private readonly DealCampaignService $deals,
     ) {}
 
     /**
@@ -132,10 +134,28 @@ class StorefrontCatalogueService
         $this->applySearch($query, $search);
         $this->applySort($query, $sort);
 
-        return $query
-            ->get()
-            ->map(fn (Product $product): array => $this->toCardPayload($product))
+        $products = $query->get();
+        $liveDeals = $this->deals->liveDealsForProducts($products);
+
+        return $products
+            ->map(fn (Product $product): array => $this->toCardPayload($product, $liveDeals))
             ->values();
+    }
+
+    /**
+     * Card payloads for already-loaded products with one shared live-deal lookup.
+     *
+     * @param  iterable<Product>  $products
+     * @return list<array<string, mixed>>
+     */
+    public function toCardPayloads(iterable $products): array
+    {
+        $loaded = collect($products)->values();
+        $liveDeals = $this->deals->liveDealsForProducts($loaded);
+
+        return $loaded
+            ->map(fn (Product $product): array => $this->toCardPayload($product, $liveDeals))
+            ->all();
     }
 
     public function findPublishable(string $identifier): ?Product
@@ -164,11 +184,14 @@ class StorefrontCatalogueService
     }
 
     /**
+     * @param  array<int, DealCampaignProduct>|null  $liveDeals  Pre-resolved live deals keyed by product id; null resolves for this product only.
      * @return array<string, mixed>
      */
-    public function toCardPayload(Product $product): array
+    public function toCardPayload(Product $product, ?array $liveDeals = null): array
     {
-        $packs = $this->packagePayloads($product);
+        $liveDeals ??= $this->deals->liveDealsForProducts([$product]);
+        $dealRow = $liveDeals[(int) $product->id] ?? null;
+        $packs = $this->packagePayloads($product, $dealRow);
         $hasConfiguredPackages = $product->relationLoaded('packages')
             ? $product->packages->isNotEmpty()
             : $product->packages()->exists();
@@ -197,6 +220,7 @@ class StorefrontCatalogueService
             ?? $product->images->first()?->path;
 
         $groups = $this->filterGroupsFor($product);
+        $isDeal = $hasConfiguredPackages && $defaultPack !== null && (bool) ($defaultPack['isDeal'] ?? false);
         $availableSizes = $hasConfiguredPackages
             ? collect($packs)->pluck('label')->filter()->values()->all()
             : [];
@@ -215,7 +239,10 @@ class StorefrontCatalogueService
             'availableSizesLabel' => $availableSizes === []
                 ? null
                 : 'Available: '.implode(', ', $availableSizes),
-            'tag' => $product->is_featured ? 'Featured' : ($product->discountPercentage() > 0 ? $product->discountPercentage().'% Off' : 'Farm Fresh'),
+            'isDeal' => $isDeal,
+            'tag' => $isDeal
+                ? 'Deal of the Day'
+                : ($product->is_featured ? 'Featured' : ($product->discountPercentage() > 0 ? $product->discountPercentage().'% Off' : 'Farm Fresh')),
             'img' => $this->publicImageUrl($primaryPath) ?? self::FALLBACK_IMAGE,
             'group' => $groups,
             'categorySlug' => $product->category?->slug,
@@ -238,9 +265,12 @@ class StorefrontCatalogueService
     }
 
     /**
-     * @return list<array{id: int|string, label: string, price: int, mrp: ?int, selling_price_paise: int, actual_price_paise: int, isDefault: bool}>
+     * When a live Deal of the Day applies, a pack's `price` is the deal price and `mrp` the regular
+     * package selling price (strike-through); `selling_price_paise` is always the price charged.
+     *
+     * @return list<array{id: int|string, label: string, price: int, mrp: ?int, selling_price_paise: int, actual_price_paise: int, isDefault: bool, isDeal: bool, regular_selling_price_paise: int}>
      */
-    private function packagePayloads(Product $product): array
+    private function packagePayloads(Product $product, ?DealCampaignProduct $dealRow = null): array
     {
         $packages = $product->relationLoaded('packages')
             ? $product->packages
@@ -248,9 +278,19 @@ class StorefrontCatalogueService
 
         if ($packages->isNotEmpty()) {
             return $packages
-                ->map(function ($package): array {
-                    $selling = (int) round($package->selling_price_paise / 100);
-                    $actual = (int) round($package->actual_price_paise / 100);
+                ->map(function ($package) use ($product, $dealRow): array {
+                    $deal = $this->deals->packageDealPrice($product, $package, $dealRow);
+                    $regularRupees = (int) round($package->selling_price_paise / 100);
+
+                    if ($deal !== null) {
+                        $selling = (int) round($deal['deal_unit_paise'] / 100);
+                        $actual = $regularRupees;
+                        $chargedPaise = $deal['deal_unit_paise'];
+                    } else {
+                        $selling = $regularRupees;
+                        $actual = (int) round($package->actual_price_paise / 100);
+                        $chargedPaise = (int) $package->selling_price_paise;
+                    }
 
                     return [
                         'id' => $package->id,
@@ -258,9 +298,11 @@ class StorefrontCatalogueService
                         'unit' => $package->unit_of_measure?->value ?? 'kg',
                         'price' => $selling,
                         'mrp' => $actual > $selling ? $actual : null,
-                        'selling_price_paise' => $package->selling_price_paise,
+                        'selling_price_paise' => $chargedPaise,
+                        'regular_selling_price_paise' => (int) $package->selling_price_paise,
                         'actual_price_paise' => $package->actual_price_paise,
                         'isDefault' => (bool) $package->is_default,
+                        'isDeal' => $deal !== null,
                     ];
                 })
                 ->values()
@@ -278,8 +320,10 @@ class StorefrontCatalogueService
             'price' => $sellingRupees,
             'mrp' => $actualRupees > $sellingRupees ? $actualRupees : null,
             'selling_price_paise' => $product->selling_price_paise,
+            'regular_selling_price_paise' => $product->selling_price_paise,
             'actual_price_paise' => $product->actual_price_paise,
             'isDefault' => true,
+            'isDeal' => false,
         ]];
     }
 
@@ -298,6 +342,34 @@ class StorefrontCatalogueService
             ->all();
 
         return $card;
+    }
+
+    /**
+     * Customer-facing agronomist verification for a product, or null.
+     *
+     * Source of truth is the Phase 9 product-level workflow: the current verification must be
+     * approved by an admin and its agronomist must still be active. Only persisted, approved
+     * profile fields are exposed; empty fields are omitted rather than replaced with filler.
+     *
+     * @return array{name: string, qualification: ?string, credentials: ?string, message: ?string, photo: ?string, verifiedOn: ?string}|null
+     */
+    public function agronomistPayload(Product $product): ?array
+    {
+        $verification = $product->qualifiedAgronomistVerification();
+        $agronomist = $verification?->agronomist;
+
+        if ($verification === null || $agronomist === null) {
+            return null;
+        }
+
+        return [
+            'name' => (string) $agronomist->name,
+            'qualification' => filled($agronomist->qualification) ? (string) $agronomist->qualification : null,
+            'credentials' => filled($agronomist->credentials) ? (string) $agronomist->credentials : null,
+            'message' => filled($agronomist->short_bio) ? (string) $agronomist->short_bio : null,
+            'photo' => filled($agronomist->photo_path) ? $this->publicImageUrl((string) $agronomist->photo_path) : null,
+            'verifiedOn' => $verification->verified_at?->format('d M Y'),
+        ];
     }
 
     public function publicImageUrl(?string $path): ?string

@@ -385,6 +385,12 @@
                         </ul>
                         <dl class="totals">
                             <div><dt>Item Subtotal</dt><dd data-testid="checkout-subtotal">{{ $formatPaise($merchandisePaise) }}</dd></div>
+                            @if ($dealDiscountPaise > 0)
+                                <div class="is-good">
+                                    <dt>Deal of the Day</dt>
+                                    <dd data-testid="checkout-deal-discount">−{{ $formatPaise($dealDiscountPaise) }}</dd>
+                                </div>
+                            @endif
                             @if ($couponDiscountPaise > 0)
                                 <div class="is-good">
                                     <dt>Coupon Discount</dt>

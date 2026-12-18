@@ -179,35 +179,63 @@ class LastMinuteAdditionService
     ): array {
         $excluded = array_map('intval', $excludeProductIds);
 
-        return $this->activeOffers($now)
-            ->map(function (LastMinuteAddition $offer) use ($catalogue, $carts, $excluded): ?array {
-                if (in_array((int) $offer->product_id, $excluded, true)) {
-                    return null;
-                }
+        $eligible = [];
+        foreach ($this->activeOffers($now) as $offer) {
+            if (in_array((int) $offer->product_id, $excluded, true)) {
+                continue;
+            }
 
-                $product = Product::query()
-                    ->publishable()
-                    ->with(['category', 'primaryImage', 'images', 'packages', 'storeInventories'])
-                    ->whereKey($offer->product_id)
-                    ->first();
-                if ($product === null) {
-                    return null;
-                }
+            $evaluation = $this->evaluateStorefrontEligibility($offer, $carts);
+            if ($evaluation['product'] !== null) {
+                $eligible[] = $evaluation['product'];
+            }
+        }
 
-                $package = $product->packages->firstWhere('is_default', true) ?? $product->packages->first();
-                if ($package === null || $carts->maxPurchasableUnitsFor($product, $package) < 1) {
-                    return null;
-                }
+        $liveDeals = app(DealCampaignService::class)->liveDealsForProducts($eligible);
 
-                $payload = $catalogue->toCardPayload($product);
-                $payload['productId'] = $product->id;
-                $payload['defaultPackageId'] = $package->id;
+        return array_map(function (Product $product) use ($catalogue, $liveDeals): array {
+            $package = $product->packages->firstWhere('is_default', true) ?? $product->packages->first();
+            $payload = $catalogue->toCardPayload($product, $liveDeals);
+            $payload['productId'] = $product->id;
+            $payload['defaultPackageId'] = $package?->id;
 
-                return $payload;
-            })
-            ->filter()
-            ->values()
-            ->all();
+            return $payload;
+        }, $eligible);
+    }
+
+    /**
+     * Whether an offer can be shown on the storefront right now, with the reason when it cannot.
+     *
+     * A Last-Minute Addition can be scheduled and active yet still hidden because the product
+     * is unpublished, has no package, or has no purchasable stock.
+     *
+     * @return array{product: ?Product, reason: ?string}
+     */
+    public function evaluateStorefrontEligibility(LastMinuteAddition $offer, CartService $carts): array
+    {
+        $product = Product::query()
+            ->with(['category', 'primaryImage', 'images', 'packages', 'storeInventories'])
+            ->whereKey($offer->product_id)
+            ->first();
+
+        if ($product === null || ! $product->is_active) {
+            return ['product' => null, 'reason' => 'Product is inactive'];
+        }
+
+        if (! ($product->category?->is_active ?? false)) {
+            return ['product' => null, 'reason' => 'Category is inactive'];
+        }
+
+        $package = $product->packages->firstWhere('is_default', true) ?? $product->packages->first();
+        if ($package === null) {
+            return ['product' => null, 'reason' => 'No package configured'];
+        }
+
+        if ($carts->maxPurchasableUnitsFor($product, $package) < 1) {
+            return ['product' => null, 'reason' => 'Out of stock'];
+        }
+
+        return ['product' => $product, 'reason' => null];
     }
 
     /**

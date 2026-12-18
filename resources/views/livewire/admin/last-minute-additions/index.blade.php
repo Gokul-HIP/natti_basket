@@ -86,6 +86,11 @@
                                 </td>
                                 <td class="px-4 py-3">
                                     <x-admin.badge :variant="$statusVariant" :dot="true">{{ $statusLabel }}</x-admin.badge>
+                                    @if (isset($storefrontBlocks[$addition->id]))
+                                        <p class="mt-1 text-xs text-[var(--nb-text-secondary)]" data-testid="lma-storefront-block-{{ $addition->id }}">
+                                            Hidden on storefront: {{ $storefrontBlocks[$addition->id] }}
+                                        </p>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-3">
                                     <div class="flex flex-wrap items-center justify-end gap-2">

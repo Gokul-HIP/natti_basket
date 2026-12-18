@@ -464,11 +464,13 @@ class Checkout extends Component
 
         $merchandisePaise = (int) ($promo['merchandise_subtotal_paise'] ?? $summary['purchasable_subtotal_paise'] ?? 0);
         $couponDiscountPaise = $storefrontCouponsEnabled ? (int) ($promo['coupon_discount_paise'] ?? 0) : 0;
+        $dealDiscountPaise = (int) ($promo['deal_discount_paise'] ?? 0);
         $merchandiseNetPaise = (int) ($promo['merchandise_net_paise'] ?? $merchandisePaise);
         $minimumPaise = (int) ($promo['minimum_order_value_paise'] ?? $summary['minimum_order_value_paise'] ?? 0);
         $belowMinimum = (bool) ($promo['below_minimum'] ?? ($merchandiseNetPaise < $minimumPaise));
+        // Gift milestones use the same basis as the cart page: charged merchandise before coupons.
         $giftPanel = $user !== null
-            ? $gifts->presentForUser($user, $merchandisePaise)
+            ? $gifts->presentForUser($user, $merchandisePaise - $dealDiscountPaise)
             : ['claims' => [], 'has_ineligible_claims' => false];
 
         $dates = [];
@@ -497,6 +499,7 @@ class Checkout extends Component
             'availableDeliverySlots' => $availableDeliverySlots,
             'paymentMethods' => OrderPaymentMethod::options(),
             'merchandisePaise' => $merchandisePaise,
+            'dealDiscountPaise' => $dealDiscountPaise,
             'couponDiscountPaise' => $couponDiscountPaise,
             'merchandiseNetPaise' => $merchandiseNetPaise,
             'deliveryPaise' => $deliveryPaise,

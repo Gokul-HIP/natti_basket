@@ -592,6 +592,27 @@ class CheckoutPaymentAttemptService
         );
     }
 
+    /**
+     * @param  Collection<int, CartItem>  $items
+     * @return array<int, int> charged unit price in paise keyed by cart item id
+     */
+    private function chargedUnitPaiseByItem($items): array
+    {
+        $liveDeals = app(DealCampaignService::class)->liveDealsForProducts(
+            $items->pluck('product')->filter()->values(),
+        );
+
+        $prices = [];
+        foreach ($items as $item) {
+            $pricing = $this->carts->resolveLineUnitPricing($item->product, $item->package, $liveDeals);
+            if ($pricing !== null) {
+                $prices[(int) $item->id] = (int) $pricing['unit_paise'];
+            }
+        }
+
+        return $prices;
+    }
+
     public function cartFingerprintForUser(User $user, ?string $enteredCouponCode): string
     {
         $cart = Cart::query()->where('user_id', $user->id)->first();
@@ -602,8 +623,10 @@ class CheckoutPaymentAttemptService
         $items = CartItem::query()
             ->where('cart_id', $cart->id)
             ->whereNull('committed_order_id')
+            ->with(['product', 'package'])
             ->orderBy('id')
-            ->get(['id', 'product_package_id', 'quantity']);
+            ->get();
+        $unitPaiseByItem = $this->chargedUnitPaiseByItem($items);
 
         $baskets = CartWeeklyBasketLine::query()
             ->where('cart_id', $cart->id)
@@ -624,6 +647,8 @@ class CheckoutPaymentAttemptService
                 'id' => $item->id,
                 'package_id' => $item->product_package_id,
                 'qty' => (int) $item->quantity,
+                // A Deal of the Day starting or ending mid-checkout changes the charged price.
+                'unit_paise' => $unitPaiseByItem[(int) $item->id] ?? null,
             ])->all(),
             'baskets' => $baskets->map(fn (CartWeeklyBasketLine $line): array => [
                 'id' => $line->id,
@@ -806,6 +831,7 @@ class CheckoutPaymentAttemptService
                 'merchandise_subtotal_paise' => $merchandisePaise,
                 'discount_paise' => $promoDiscountPaise,
                 'coupon_discount_paise' => (int) $priced['coupon_discount_paise'],
+                'deal_discount_paise' => (int) $priced['deal_discount_paise'],
                 'delivery_charge_paise' => $deliveryChargePaise,
                 'payable_amount_paise' => $payable,
                 'applied_coupon_code' => $priced['coupon']?->code,

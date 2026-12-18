@@ -20,18 +20,6 @@ function nutrition(partial) {
   };
 }
 
-export const AGRONOMIST = {
-  photo: "/storefront/assets/agronomist/agronomist.jpg",
-  photoAlt: "Quality agronomist",
-  name: "Dr. Ananya Rao",
-  designation: "Agricultural Quality Specialist",
-  qualification: "M.Sc. in Agricultural Science",
-  message:
-    "Every batch of fresh produce is carefully inspected for freshness, appearance, cleanliness and overall quality before dispatch. Our focus is to ensure that customers receive carefully selected, high-quality farm produce.",
-  verificationLabel: "Verified by Dr. Ananya Rao",
-  isPlaceholder: true,
-};
-
 export const contentById = {
   tomato: {
     farm: "Mandya Farms",

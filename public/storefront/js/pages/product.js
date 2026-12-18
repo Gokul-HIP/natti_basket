@@ -4,9 +4,9 @@ import {
   escapeHtml,
   getProduct,
   packsFor,
-  productsFromCatalogue,
+  relatedFromCatalogue,
 } from "../data/products.js";
-import { AGRONOMIST, formatRecipeTime, nutritionRows } from "../data/product-content.js";
+import { formatRecipeTime, nutritionRows } from "../data/product-content.js";
 import { icon } from "../icons.js";
 import { fillIcons } from "../icons.js";
 import { mountChrome } from "../layout.js";
@@ -40,7 +40,12 @@ let qty = 1;
 let img = 0;
 let tab = "love";
 let recipeId = null;
-let photoOk = false;
+
+/** Same default-pack rule the cart uses to turn a storefront key into a package id. */
+function defaultPackIndex(packs) {
+  const index = packs.findIndex((item) => item.isDefault || item.id === product.defaultPackId);
+  return Math.max(0, index);
+}
 
 function displayName(item) {
   return item.name.startsWith("Fresh") ? item.name : `Fresh ${item.name}`;
@@ -69,12 +74,12 @@ function productGallery(item) {
 
 function render() {
   const packs = packsFor(product);
-  const defaultPack = Math.max(0, packs.findIndex((pack) => pack.price === product.price));
+  const defaultPack = defaultPackIndex(packs);
   const pack = packs[packIdx] ?? packs[0];
   const cartKey = packIdx === defaultPack ? product.name : `${product.name} (${pack.label})`;
   const gallery = productGallery(product);
   const off = pack.mrp ? Math.round((1 - pack.price / pack.mrp) * 100) : 0;
-  const related = productsFromCatalogue().filter((item) => item.id !== product.id).slice(0, 4);
+  const related = relatedFromCatalogue().filter((item) => item.id !== product.id).slice(0, 4);
   const cart = getCart();
   const saved = isInWishlist(product.id);
   const name = displayName(product);
@@ -154,30 +159,39 @@ function render() {
       <div class="line-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${tab === id}" data-tab="${id}">${label}</button>`).join("")}</div>
       <div role="tabpanel" id="panel-${tab}" aria-labelledby="tab-${tab}" class="tab-panel">${panel.map(checks).join("")}${tab === "use" ? recipesHtml(product.recipes) : ""}${tab === "details" ? nutritionHtml(product.nutrition) : ""}</div>
     </section>
-    <section class="section-block">
+    ${related.length > 0 ? `<section class="section-block" data-testid="related-products">
       <div class="section-head"><div><p class="eyebrow">02 / Fresh pairings</p><h2>You May Also Like</h2></div><a href="/#products">View All ${icon("arrow-right", "icon-4")}</a></div>
       <div class="related-grid">${related.map((item) => relatedCard(item, cart)).join("")}</div>
-    </section>
+    </section>` : ""}
   </div>
   ${recipe ? recipeDialog(recipe) : ""}`;
   fillIcons(document.getElementById("main"));
   if (recipe) bindLayer(document.getElementById("recipe-dialog")).open();
 }
 
+/**
+ * Agronomist card. The server only sends `product.agronomist` for an approved, current,
+ * product-level verification by an active agronomist (Phase 9); otherwise nothing is rendered.
+ */
 function agronomistHtml() {
-  const photo = photoOk
-    ? `<img src="${escapeHtml(AGRONOMIST.photo)}" alt="${escapeHtml(AGRONOMIST.photoAlt)}" width="160" height="160" data-testid="agronomist-photo">`
-    : `<div role="img" aria-label="Agronomist photo placeholder" data-testid="agronomist-photo-placeholder" class="agronomist-fallback"><span data-icon="image" data-icon-class="icon-5"></span>Agronomist photo<span>(placeholder)</span></div>`;
+  const agronomist = product.agronomist;
+  if (!agronomist || !agronomist.name) return "";
+
+  const photo = agronomist.photo
+    ? `<div class="agronomist__photo"><img src="${escapeHtml(agronomist.photo)}" alt="${escapeHtml(agronomist.name)}" width="160" height="160" data-testid="agronomist-photo"><span class="agronomist__badge" aria-hidden="true">${icon("shield-check", "icon-5")}</span></div>`
+    : "";
+  const verifiedOn = agronomist.verifiedOn ? ` • ${escapeHtml(agronomist.verifiedOn)}` : "";
+
   return `<section class="agronomist" aria-labelledby="agronomist-heading" data-testid="agronomist-section">
-    <div class="agronomist__photo">${photo}<span class="agronomist__badge" aria-hidden="true">${icon("shield-check", "icon-5")}</span></div>
+    ${photo}
     <div class="agronomist__body">
       <p class="eyebrow">Quality verification</p>
       <h2 id="agronomist-heading">Checked by a Quality Agronomist</h2>
-      <p class="agronomist__name" data-testid="agronomist-name">${escapeHtml(AGRONOMIST.name)}</p>
-      <p class="muted" data-testid="agronomist-designation">${escapeHtml(AGRONOMIST.designation)}</p>
-      <p class="muted">${escapeHtml(AGRONOMIST.qualification)}</p>
-      <p class="agronomist__msg">${escapeHtml(AGRONOMIST.message)}</p>
-      <div class="agronomist__pills"><span>${icon("shield-check", "icon-3")} ${escapeHtml(AGRONOMIST.verificationLabel)}</span>${AGRONOMIST.isPlaceholder ? `<span class="pill-dashed">Placeholder content</span>` : ""}</div>
+      <p class="agronomist__name" data-testid="agronomist-name">${escapeHtml(agronomist.name)}</p>
+      ${agronomist.credentials ? `<p class="muted" data-testid="agronomist-designation">${escapeHtml(agronomist.credentials)}</p>` : ""}
+      ${agronomist.qualification ? `<p class="muted" data-testid="agronomist-qualification">${escapeHtml(agronomist.qualification)}</p>` : ""}
+      ${agronomist.message ? `<p class="agronomist__msg">${escapeHtml(agronomist.message)}</p>` : ""}
+      <div class="agronomist__pills"><span>${icon("shield-check", "icon-3")} Verified by ${escapeHtml(agronomist.name)}${verifiedOn}</span></div>
     </div>
   </section>`;
 }
@@ -232,18 +246,6 @@ function recipeDialog(recipe) {
   </div>`;
 }
 
-function probePhoto() {
-  const probe = new Image();
-  probe.onload = () => {
-    photoOk = true;
-    render();
-  };
-  probe.onerror = () => {
-    photoOk = false;
-  };
-  probe.src = AGRONOMIST.photo;
-}
-
 function init() {
   if (!product) {
     document.getElementById("site-header")?.remove();
@@ -253,12 +255,8 @@ function init() {
   }
   mountChrome({ home: false });
   const packs = packsFor(product);
-  const defaultIdx = packs.findIndex(
-    (pack) => pack.isDefault || pack.id === product.defaultPackId || pack.price === product.price,
-  );
-  packIdx = Math.max(0, defaultIdx);
+  packIdx = defaultPackIndex(packs);
   render();
-  probePhoto();
   document.getElementById("main").addEventListener("click", (event) => {
     const wish = event.target.closest("[data-wish]");
     const image = event.target.closest("[data-img]");

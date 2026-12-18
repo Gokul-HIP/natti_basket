@@ -38,6 +38,7 @@
     'categories' => $catalogueCategories ?? [],
     'meta' => $catalogueMeta ?? [],
     'product' => $catalogueProduct ?? null,
+    'related' => $catalogueRelated ?? [],
     'notFound' => $catalogueNotFound ?? false,
     'lastMinuteAdditions' => $lastMinutePayload,
     'wishlist' => [

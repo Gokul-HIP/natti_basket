@@ -144,6 +144,10 @@
                                                 @if ($line['unit_price_paise'] !== null)
                                                     • ₹{{ number_format(((int) $line['unit_price_paise']) / 100, 0) }}
                                                     / {{ $line['package_label'] }}
+                                                    @if (! empty($line['is_deal']) && $line['regular_unit_price_paise'] !== null)
+                                                        <s class="muted" data-testid="cart-line-regular-{{ $line['id'] }}">₹{{ number_format(((int) $line['regular_unit_price_paise']) / 100, 0) }}</s>
+                                                        <span class="status-pill">Deal of the Day</span>
+                                                    @endif
                                                 @endif
                                             </span>
                                             @if (! empty($line['availability_message']))

@@ -245,7 +245,9 @@ class StorefrontCheckoutService
                     $mainCouponDiscount = (int) $lockedPriced['main_coupon_discount_paise'];
                     $altCouponDiscount = (int) $lockedPriced['alternative_coupon_discount_paise'];
                     $couponDiscount = (int) $lockedPriced['coupon_discount_paise'];
+                    $dealDiscount = (int) $lockedPriced['deal_discount_paise'];
                     $packageDiscounts = $lockedPriced['package_discounts'];
+                    $packageDeals = $lockedPriced['package_deals'] ?? [];
                     $payable = $lineSubtotal - $lockedDiscount + $deliveryChargePaise;
                     $orderCode = $this->sequences->nextCode('order_code', 'NB-ORD-', 5);
 
@@ -261,7 +263,7 @@ class StorefrontCheckoutService
                         'delivery_status' => OrderDeliveryStatus::Unassigned,
                         'subtotal_paise' => $lineSubtotal,
                         'discount_paise' => $lockedDiscount,
-                        'deal_discount_paise' => 0,
+                        'deal_discount_paise' => $dealDiscount,
                         'main_coupon_discount_paise' => $mainCouponDiscount,
                         'alternative_coupon_discount_paise' => $altCouponDiscount,
                         'coupon_discount_paise' => $couponDiscount,
@@ -285,7 +287,12 @@ class StorefrontCheckoutService
                     ]);
 
                     foreach ($packageItems as $item) {
-                        $this->createPackageOrderItem($order, $item, $packageDiscounts[(int) $item->id] ?? null);
+                        $this->createPackageOrderItem(
+                            $order,
+                            $item,
+                            $packageDiscounts[(int) $item->id] ?? null,
+                            $packageDeals[(int) $item->id] ?? null,
+                        );
                     }
 
                     foreach ($basketLines as $line) {
@@ -398,8 +405,9 @@ class StorefrontCheckoutService
 
     /**
      * @param  array{main_coupon_discount_paise: int, alternative_coupon_discount_paise: int}|null  $couponShare
+     * @param  array{deal_campaign_product_id: int, regular_unit_price_paise: int, deal_unit_price_paise: int, deal_discount_paise: int}|null  $deal  Server-resolved live deal snapshot for this line
      */
-    private function createPackageOrderItem(Order $order, CartItem $item, ?array $couponShare = null): void
+    private function createPackageOrderItem(Order $order, CartItem $item, ?array $couponShare = null, ?array $deal = null): void
     {
         $product = $item->product;
         $package = $item->package;
@@ -409,9 +417,12 @@ class StorefrontCheckoutService
             ]);
         }
 
-        $unitPrice = (int) $package->selling_price_paise;
+        $regularUnitPrice = (int) $package->selling_price_paise;
+        $dealUnitPrice = $deal !== null ? (int) $deal['deal_unit_price_paise'] : null;
+        $dealDiscount = $deal !== null ? (int) $deal['deal_discount_paise'] : 0;
+        $unitPrice = $dealUnitPrice ?? $regularUnitPrice;
         $qty = (int) $item->quantity;
-        $lineSubtotal = $unitPrice * $qty;
+        $lineSubtotal = $regularUnitPrice * $qty;
         $mainCoupon = (int) ($couponShare['main_coupon_discount_paise'] ?? 0);
         $altCoupon = (int) ($couponShare['alternative_coupon_discount_paise'] ?? 0);
         $packageMilli = QuantityScale::fromDb($package->quantity);
@@ -428,14 +439,16 @@ class StorefrontCheckoutService
             'unit_quantity_snapshot' => (int) $product->unit_quantity,
             'unit_of_measure_snapshot' => $package->unit_of_measure->value,
             'unit_price_paise' => $unitPrice,
-            'selling_price_paise_snapshot' => $unitPrice,
+            'selling_price_paise_snapshot' => $regularUnitPrice,
             'mrp_paise_snapshot' => $package->actual_price_paise !== null ? (int) $package->actual_price_paise : null,
-            'regular_unit_price_paise' => $unitPrice,
-            'deal_discount_paise' => 0,
+            'regular_unit_price_paise' => $regularUnitPrice,
+            'deal_unit_price_paise' => $dealUnitPrice,
+            'deal_campaign_product_id' => $deal['deal_campaign_product_id'] ?? null,
+            'deal_discount_paise' => $dealDiscount,
             'main_coupon_discount_paise' => $mainCoupon,
             'alternative_coupon_discount_paise' => $altCoupon,
             'admin_adjustment_paise' => 0,
-            'net_line_paise' => max(0, $lineSubtotal - $mainCoupon - $altCoupon),
+            'net_line_paise' => max(0, $lineSubtotal - $dealDiscount - $mainCoupon - $altCoupon),
             'quantity' => QuantityScale::toDbString($qty * QuantityScale::SCALE),
             'line_subtotal_paise' => $lineSubtotal,
             'source_cart_item_id' => $item->id,

@@ -17,6 +17,8 @@ class StorefrontCartPromotionService
         private readonly CouponAdminService $couponAdmin,
         private readonly CouponDiscountCalculator $discountCalculator,
         private readonly SystemSettingService $settings,
+        private readonly CartService $carts,
+        private readonly DealCampaignService $deals,
     ) {}
 
     public function storefrontCouponsEnabled(): bool
@@ -109,7 +111,8 @@ class StorefrontCartPromotionService
         );
 
         $couponDiscount = (int) $priced['coupon_discount_paise'];
-        $merchandiseNet = max(0, $merchandiseSubtotal - $couponDiscount);
+        $dealDiscount = (int) $prepared['deal_discount_paise'];
+        $merchandiseNet = max(0, $merchandiseSubtotal - $dealDiscount - $couponDiscount);
         $winner = $priced['coupon'];
         $calculation = $priced['coupon_calculation'];
         $enteredApplied = $winner !== null
@@ -124,12 +127,13 @@ class StorefrontCartPromotionService
             'main_coupon_discount_paise' => (int) $priced['main_coupon_discount_paise'],
             'alternative_coupon_discount_paise' => (int) $priced['alternative_coupon_discount_paise'],
             'coupon_discount_paise' => $couponDiscount,
-            'deal_discount_paise' => 0,
-            'discount_paise' => $couponDiscount,
+            'deal_discount_paise' => $dealDiscount,
+            'discount_paise' => $dealDiscount + $couponDiscount,
             'merchandise_net_paise' => $merchandiseNet,
             'promotion_snapshot' => $priced['promotion_snapshot'],
             'selection_explanation' => $priced['selection_explanation'],
             'package_discounts' => $packageDiscounts,
+            'package_deals' => $prepared['package_deals'],
             'entered_coupon_code' => $normalizedCode,
             'entered_coupon_applied' => $enteredApplied,
             'storefront_coupons_enabled' => true,
@@ -271,8 +275,13 @@ class StorefrontCartPromotionService
                 ->get();
 
         $packageSubtotal = 0;
+        $dealDiscountTotal = 0;
         $aggregated = [];
         $packageLineSubtotals = [];
+        $packageDeals = [];
+        $liveDeals = $this->deals->liveDealsForProducts(
+            $packageItems->pluck('product')->filter()->values(),
+        );
 
         foreach ($packageItems as $item) {
             $product = $item->product;
@@ -281,9 +290,26 @@ class StorefrontCartPromotionService
                 continue;
             }
 
-            $lineSubtotal = (int) $package->selling_price_paise * (int) $item->quantity;
+            // Same pricing rule the cart and catalogue use, so the charged price cannot drift.
+            $pricing = $this->carts->resolveLineUnitPricing($product, $package, $liveDeals);
+            $quantity = (int) $item->quantity;
+            $lineSubtotal = (int) $pricing['regular_unit_paise'] * $quantity;
+            $lineDealDiscount = $pricing['deal_row'] !== null
+                ? max(0, $lineSubtotal - ((int) $pricing['unit_paise'] * $quantity))
+                : 0;
+
             $packageSubtotal += $lineSubtotal;
+            $dealDiscountTotal += $lineDealDiscount;
             $packageLineSubtotals[(int) $item->id] = $lineSubtotal;
+
+            if ($pricing['deal_row'] !== null) {
+                $packageDeals[(int) $item->id] = [
+                    'deal_campaign_product_id' => (int) $pricing['deal_row']->id,
+                    'regular_unit_price_paise' => (int) $pricing['regular_unit_paise'],
+                    'deal_unit_price_paise' => (int) $pricing['unit_paise'],
+                    'deal_discount_paise' => $lineDealDiscount,
+                ];
+            }
 
             $productId = (int) $product->id;
             if (! isset($aggregated[$productId])) {
@@ -297,6 +323,7 @@ class StorefrontCartPromotionService
             }
 
             $aggregated[$productId]['regular_line_subtotal_paise'] += $lineSubtotal;
+            $aggregated[$productId]['is_deal'] = $aggregated[$productId]['is_deal'] || $pricing['deal_row'] !== null;
             $aggregated[$productId]['cart_item_ids'][] = (int) $item->id;
         }
 
@@ -309,6 +336,8 @@ class StorefrontCartPromotionService
             'merchandise_subtotal_paise' => $packageSubtotal + $basketSubtotal,
             'package_subtotal_paise' => $packageSubtotal,
             'basket_subtotal_paise' => $basketSubtotal,
+            'deal_discount_paise' => $dealDiscountTotal,
+            'package_deals' => $packageDeals,
             'calc_lines' => array_values(array_map(
                 static fn (array $row): array => [
                     'product_id' => $row['product_id'],
@@ -343,6 +372,8 @@ class StorefrontCartPromotionService
         int $minimum,
     ): array {
         $merchandiseSubtotal = $prepared['merchandise_subtotal_paise'];
+        $dealDiscount = (int) $prepared['deal_discount_paise'];
+        $merchandiseNet = max(0, $merchandiseSubtotal - $dealDiscount);
         $emptyDiscounts = [];
         foreach (array_keys($prepared['package_line_subtotals']) as $cartItemId) {
             $emptyDiscounts[$cartItemId] = [
@@ -360,9 +391,10 @@ class StorefrontCartPromotionService
             'main_coupon_discount_paise' => 0,
             'alternative_coupon_discount_paise' => 0,
             'coupon_discount_paise' => 0,
-            'deal_discount_paise' => 0,
-            'discount_paise' => 0,
-            'merchandise_net_paise' => $merchandiseSubtotal,
+            'deal_discount_paise' => $dealDiscount,
+            'discount_paise' => $dealDiscount,
+            'merchandise_net_paise' => $merchandiseNet,
+            'package_deals' => $prepared['package_deals'],
             'promotion_snapshot' => [
                 'entered_coupon_code' => $normalizedCode,
                 'selection' => ['reason' => $storefrontEnabled ? 'awaiting_explicit_selection' : 'storefront_coupons_disabled'],
@@ -383,8 +415,8 @@ class StorefrontCartPromotionService
             'is_mixed_cart' => false,
             'application_message' => null,
             'minimum_order_value_paise' => $minimum,
-            'below_minimum' => $merchandiseSubtotal < $minimum,
-            'remaining_to_minimum_paise' => max(0, $minimum - $merchandiseSubtotal),
+            'below_minimum' => $merchandiseNet < $minimum,
+            'remaining_to_minimum_paise' => max(0, $minimum - $merchandiseNet),
         ];
     }
 

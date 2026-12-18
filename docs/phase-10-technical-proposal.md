@@ -1256,3 +1256,21 @@ None of the former defaults remain pending. Implementation still requires an **e
 - `naatibasket` and `naatibasket_test` unchanged.
 - All 12 former defaults in §11.2 are **owner-approved**.
 - **Stop here.** Do **not** begin Phase 10 implementation until the owner gives an **explicit implementation go-ahead**. Defaults approval alone is not authorization to write migrations or application code.
+
+---
+
+## 15. Storefront bug-fix addendum (product detail, recommendations, agronomist, LMA, Deal of the Day)
+
+Root causes and corrections after Phase 10 went live. No migrations or schema changes.
+
+| Issue | Root cause | Correction |
+| --- | --- | --- |
+| Detail page Add to Cart failed ("cannot be added to your account cart") | `cart.js::resolveCartTarget` resolves the product/package ids only from the catalogue `products` list, which the detail page did not contain for the viewed product, so the add was rejected client-side. | `Storefront\Product` now sends the product (with `productId` and package ids) and related products in `naati-catalogue-data`; `products.js` merges them; `product.js` uses the default pack from `isDefault`/`defaultPackId`. Server stock clamping and merge rules in `CartService::add` are unchanged. |
+| "You May Also Like" was a static slice | Hardcoded catalogue slice, no order history. | New `StorefrontRecommendationService`: reads only the signed-in customer's own placed-or-later order lines, ranks purchasable products by category affinity (purchased categories, current category, sibling categories), excludes the current and already purchased products, falls back to the current category for guests and new customers. At most three bounded candidate queries (pool of 24), eager-loaded, no ML. Section hidden when empty. |
+| Agronomist card showed placeholder content | Hardcoded `AGRONOMIST` constant in `product-content.js`. | Removed. `StorefrontCatalogueService::agronomistPayload()` returns data only for a current `approved_by_admin` product verification by an active agronomist; the card is not rendered otherwise. Agronomist photos are served through `CatalogueMediaController` only for such agronomists. |
+| Admin showed two LMA rows but storefront one | Data, not a bug: Brinjal had no store stock, so the existing eligibility rule (publishable, default package, `maxPurchasableUnitsFor >= 1`) correctly hid it. | Eligibility extracted into `LastMinuteAdditionService::evaluateStorefrontEligibility()` (returns a block reason); the admin list shows "Hidden on storefront: <reason>" for active, in-window rows that are not shown. Activation, window (inclusive end) and one-config-per-product rules unchanged. |
+| Onion at ₹40 deal shown as ₹50 | Catalogue payloads, cart, promotion pricing and checkout read `selling_price_paise` directly and ignored live deals. | `DealCampaignService::liveDealsForProducts()` (one query per page) and `packageDealPrice()`; the catalogue, detail, `CartService::resolveLineUnitPricing`, `StorefrontCartPromotionService` and `StorefrontCheckoutService` all use them. The deal window is re-evaluated on every request (`starts_at <= now < ends_at`, guard row, deal below catalogue price). Orders store `deal_discount_paise` at order level and `regular_unit_price_paise`, `deal_unit_price_paise`, `deal_campaign_product_id`, `deal_discount_paise` per item (existing columns). The payment-attempt cart fingerprint includes the charged unit price so a deal starting or ending mid-checkout invalidates the attempt. Coupons still skip deal lines. |
+
+Tests: `tests/Feature/StorefrontProductDetailFixesTest.php` (15 tests). Browser-verified on `naatibasket_test`.
+
+Remaining limitations: a future-dated deal arms its guard through `deals:sweep-guards` (every minute), so it can start up to one minute after `starts_at`. Pack sizes other than the deal's reference package use a proportional, half-up deal price. The cart page and checkout show the deal as a strike-through and "Deal of the Day" row; order confirmation and invoice layouts were not redesigned.
