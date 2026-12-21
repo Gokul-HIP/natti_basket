@@ -6,6 +6,7 @@ use App\Enums\OrderRefundStatus;
 use App\Models\OrderRefund;
 use App\Services\OrderRefundService;
 use Illuminate\Contracts\View\View;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -50,30 +51,74 @@ class Index extends Component
 
     public function approveAndProcess(int $refundId, OrderRefundService $refundService): void
     {
-        $refund = OrderRefund::query()->with('order')->findOrFail($refundId);
-        $refundService->approveAndProcessRefund(auth()->user(), $refund);
-        $this->dispatch('naati-toast', type: 'success', title: 'Refund Processed', message: "Refund {$refund->refund_reference} processed.");
+        $this->runRefundAction(function () use ($refundId, $refundService): void {
+            $refund = OrderRefund::query()->with('order')->findOrFail($refundId);
+            $this->toastForOutcome($refundService->approveAndProcessRefund(auth()->user(), $refund));
+        });
+    }
+
+    public function retryRefund(int $refundId, OrderRefundService $refundService): void
+    {
+        $this->runRefundAction(function () use ($refundId, $refundService): void {
+            $refund = OrderRefund::query()->with('order')->findOrFail($refundId);
+
+            if (! $refund->canBeRetried()) {
+                throw ValidationException::withMessages(['refund' => 'Only failed refunds can be retried.']);
+            }
+
+            $this->toastForOutcome($refundService->approveAndProcessRefund(auth()->user(), $refund));
+        });
     }
 
     public function rejectRefund(int $refundId, OrderRefundService $refundService): void
     {
-        $refund = OrderRefund::query()->with('order')->findOrFail($refundId);
-        $refundService->rejectRefund(auth()->user(), $refund, $this->rejectReason ?: 'Rejected by Accounts Staff');
-        $this->rejectReason = '';
-        $this->dispatch('naati-toast', type: 'warning', title: 'Refund Rejected', message: "Refund {$refund->refund_reference} rejected.");
+        $this->runRefundAction(function () use ($refundId, $refundService): void {
+            $refund = OrderRefund::query()->with('order')->findOrFail($refundId);
+            $refundService->rejectRefund(auth()->user(), $refund, $this->rejectReason ?: 'Rejected by Accounts Staff');
+            $this->rejectReason = '';
+            $this->dispatch('naati-toast', type: 'warning', title: 'Refund Rejected', message: "Refund {$refund->refund_reference} rejected.");
+        });
     }
 
     public function reconcile(int $refundId, OrderRefundService $refundService): void
     {
-        $refund = OrderRefund::query()->with('order')->findOrFail($refundId);
-        $refundService->reconcileUncertainRefund(auth()->user(), $refund);
-        $this->dispatch('naati-toast', type: 'success', title: 'Refund Reconciled', message: "Refund {$refund->refund_reference} reconciled.");
+        $this->runRefundAction(function () use ($refundId, $refundService): void {
+            $refund = OrderRefund::query()->with('order')->findOrFail($refundId);
+            $this->toastForOutcome($refundService->reconcileUncertainRefund(auth()->user(), $refund), 'Refund Reconciled');
+        });
+    }
+
+    private function runRefundAction(callable $action): void
+    {
+        try {
+            $action();
+        } catch (ValidationException $e) {
+            $firstError = collect($e->errors())->flatten()->first();
+            $this->dispatch(
+                'naati-toast',
+                type: 'error',
+                title: 'Action Failed',
+                message: is_string($firstError) && $firstError !== '' ? $firstError : 'The refund action could not be completed.',
+            );
+        }
+    }
+
+    private function toastForOutcome(OrderRefund $refund, string $title = 'Refund Updated'): void
+    {
+        [$type, $message] = match ($refund->status) {
+            OrderRefundStatus::Processed => ['success', "Refund {$refund->refund_reference} refunded."],
+            OrderRefundStatus::Failed => ['error', "Refund {$refund->refund_reference} failed: ".($refund->failure_reason ?? 'gateway refused the refund.')],
+            OrderRefundStatus::ReconciliationRequired => ['warning', "Refund {$refund->refund_reference} outcome is uncertain. Reconcile it with the gateway."],
+            default => ['info', "Refund {$refund->refund_reference} is {$refund->status->label()}."],
+        };
+
+        $this->dispatch('naati-toast', type: $type, title: $title, message: $message);
     }
 
     public function render(): View
     {
         $query = OrderRefund::query()
-            ->with(['order.customerProfile.user', 'payment', 'requestedByUser', 'approvedByUser', 'events'])
+            ->with(['order.customerProfile.user', 'payment', 'requestedByUser', 'approvedByUser'])
             ->orderByDesc('id');
 
         if ($this->status !== '') {
@@ -89,7 +134,7 @@ class Index extends Component
         }
 
         $inspectedRefund = $this->inspectingRefundId !== null
-            ? OrderRefund::query()->with(['order.customerProfile.user', 'payment', 'events.actor'])->find($this->inspectingRefundId)
+            ? OrderRefund::query()->with(['order.customerProfile.user', 'payment', 'requestedByUser', 'approvedByUser', 'events.actor'])->find($this->inspectingRefundId)
             : null;
 
         return view('livewire.admin.refunds.index', [
@@ -99,7 +144,7 @@ class Index extends Component
             'summary' => [
                 'pending_count' => OrderRefund::query()->where('status', OrderRefundStatus::Pending->value)->count(),
                 'processed_paise' => (int) OrderRefund::query()->where('status', OrderRefundStatus::Processed->value)->sum('amount_paise'),
-                'attention_count' => OrderRefund::query()->whereIn('status', [OrderRefundStatus::Failed->value, OrderRefundStatus::ReconciliationRequired->value])->count(),
+                'attention_count' => OrderRefund::query()->whereIn('status', [OrderRefundStatus::Failed->value, OrderRefundStatus::ReconciliationRequired->value, OrderRefundStatus::Processing->value])->count(),
             ],
         ])->layout('layouts.admin', [
             'title' => 'Refunds',

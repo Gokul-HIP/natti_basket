@@ -34,6 +34,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 use Throwable;
 
 class CheckoutPaymentAttemptService
@@ -190,6 +191,10 @@ class CheckoutPaymentAttemptService
      */
     public function initiateAndCompleteSandbox(User $customerUser, array $data): Order
     {
+        if (! app()->environment('testing') || ! $this->gateway->isSandbox()) {
+            throw new RuntimeException('Sandbox checkout is only permitted in the testing environment.');
+        }
+
         $started = $this->initiate($customerUser, $data);
         $attempt = $started['attempt'];
         $paymentId = 'sandbox_pay_'.substr(hash('sha256', $attempt->public_reference.'|pay'), 0, 24);

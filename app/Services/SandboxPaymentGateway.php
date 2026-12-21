@@ -12,6 +12,11 @@ use RuntimeException;
 
 class SandboxPaymentGateway implements PaymentGatewayInterface
 {
+    public function __construct()
+    {
+        $this->guardTestingOnly();
+    }
+
     public function gatewayName(): string
     {
         return 'sandbox';
@@ -29,7 +34,7 @@ class SandboxPaymentGateway implements PaymentGatewayInterface
         string $idempotencyKey,
         array $options = [],
     ): array {
-        $this->guardAgainstProduction();
+        $this->guardTestingOnly();
 
         $simulate = (string) ($options['simulate'] ?? 'paid');
         $gatewayOrderId = 'sbx_ord_'.substr(hash('sha256', $order->order_code.'|'.$idempotencyKey), 0, 16);
@@ -97,7 +102,7 @@ class SandboxPaymentGateway implements PaymentGatewayInterface
         string $idempotencyKey,
         array $options = [],
     ): array {
-        $this->guardAgainstProduction();
+        $this->guardTestingOnly();
 
         $simulate = (string) ($options['simulate'] ?? 'processed');
         $gatewayRefundId = (string) ($options['gateway_refund_id'] ?? ('sbx_ref_'.Str::lower(Str::random(14))));
@@ -107,9 +112,21 @@ class SandboxPaymentGateway implements PaymentGatewayInterface
                 'status' => 'failed',
                 'gateway_refund_id' => null,
                 'failure_reason' => (string) ($options['failure_reason'] ?? 'Sandbox refund rejected by test simulation.'),
+                'failure_code' => 'sandbox_declined',
                 'raw_payload' => [
                     'sandbox' => true,
                     'simulate' => 'failed',
+                    'refund_reference' => $refund->refund_reference,
+                    'idempotency_key' => $idempotencyKey,
+                ],
+            ],
+            'pending' => [
+                'status' => 'pending',
+                'gateway_refund_id' => $gatewayRefundId,
+                'failure_reason' => null,
+                'raw_payload' => [
+                    'sandbox' => true,
+                    'simulate' => 'pending',
                     'refund_reference' => $refund->refund_reference,
                     'idempotency_key' => $idempotencyKey,
                 ],
@@ -142,7 +159,7 @@ class SandboxPaymentGateway implements PaymentGatewayInterface
 
     public function fetchRefundStatus(OrderRefund $refund): array
     {
-        $this->guardAgainstProduction();
+        $this->guardTestingOnly();
 
         return [
             'status' => 'processed',
@@ -156,10 +173,10 @@ class SandboxPaymentGateway implements PaymentGatewayInterface
         ];
     }
 
-    private function guardAgainstProduction(): void
+    private function guardTestingOnly(): void
     {
-        if (app()->environment('production')) {
-            throw new RuntimeException('SandboxPaymentGateway cannot be executed in production environment.');
+        if (! app()->environment('testing')) {
+            throw new RuntimeException('SandboxPaymentGateway is only permitted in the testing environment.');
         }
     }
 }

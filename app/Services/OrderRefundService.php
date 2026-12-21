@@ -11,6 +11,7 @@ use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderRefundStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
+use App\Enums\RefundDestination;
 use App\Events\AdminOperationalAlertOccurred;
 use App\Models\CouponRedemption;
 use App\Models\Order;
@@ -22,9 +23,25 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
+/**
+ * Refund lifecycle: requested (pending) → processing → processed | failed | reconciliation_required.
+ *
+ * The gateway is never called inside a database transaction. A refund is first committed as
+ * "processing" together with the idempotency key that is sent to the gateway, then the gateway
+ * is called, then the outcome is settled in a second transaction. If the settle step never runs,
+ * the refund stays "processing" and can only be settled by reconcile (gateway lookup) or a
+ * webhook — never by a blind retry.
+ */
 class OrderRefundService
 {
+    /**
+     * A refund the gateway cannot find is only treated as failed once its last attempt is older
+     * than this, so a request still in flight at the gateway is never mistaken for a failure.
+     */
+    public const UNCERTAIN_SETTLE_MINUTES = 15;
+
     public function __construct(
         private readonly CodeSequenceService $sequences,
         private readonly PaymentGatewayInterface $gateway,
@@ -46,6 +63,7 @@ class OrderRefundService
         string $idempotencyKey,
         bool $enforcePermission = true,
         ?array $itemAllocations = null,
+        string $destination = 'original_method',
     ): OrderRefund {
         if ($enforcePermission) {
             Gate::forUser($actor)->authorize('createRefund', $order);
@@ -60,7 +78,27 @@ class OrderRefundService
             $triggerType,
             $idempotencyKey,
             $itemAllocations,
+            $destination,
         );
+    }
+
+    /**
+     * Remaining amount that can still be requested against the order's captured payment.
+     */
+    public function refundableRemainingPaise(Order $order): int
+    {
+        $payment = OrderPayment::query()
+            ->where('order_id', $order->id)
+            ->whereIn('status', [OrderPaymentRecordStatus::Paid->value, OrderPaymentRecordStatus::ReconciliationRequired->value])
+            ->where('captured_amount_paise', '>', 0)
+            ->orderByDesc('id')
+            ->first();
+
+        if ($payment === null) {
+            return 0;
+        }
+
+        return max(0, (int) $payment->captured_amount_paise - $this->reservedPaise($payment));
     }
 
     public function createSystemReservationFailureRefund(User $actor, Order $order, OrderPayment $payment): OrderRefund
@@ -118,6 +156,7 @@ class OrderRefundService
         string $triggerType,
         string $idempotencyKey,
         ?array $itemAllocations = null,
+        string $destination = 'original_method',
     ): OrderRefund {
         $cleanKey = trim($idempotencyKey);
         $cleanReason = trim($reason);
@@ -132,6 +171,14 @@ class OrderRefundService
             throw ValidationException::withMessages(['amount_paise' => 'Refund amount must be greater than zero.']);
         }
 
+        $refundDestination = RefundDestination::tryFrom($destination);
+        if ($refundDestination === null) {
+            throw ValidationException::withMessages(['destination' => 'Unknown refund destination.']);
+        }
+        if (! $refundDestination->isSelectable()) {
+            throw ValidationException::withMessages(['destination' => 'Wallet refunds are not available yet.']);
+        }
+
         $payloadHash = hash('sha256', (string) json_encode([
             'order_id' => $order->id,
             'amount_paise' => $amountPaise,
@@ -140,7 +187,7 @@ class OrderRefundService
             'item_allocations' => $itemAllocations,
         ]));
 
-        $result = DB::transaction(function () use ($actor, $order, $payment, $amountPaise, $cleanReason, $triggerType, $cleanKey, $payloadHash, $itemAllocations): array {
+        $result = DB::transaction(function () use ($actor, $order, $payment, $amountPaise, $cleanReason, $triggerType, $cleanKey, $payloadHash, $itemAllocations, $refundDestination): array {
             $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
 
             $existing = OrderRefund::query()
@@ -159,13 +206,15 @@ class OrderRefundService
                 return ['refund' => $existing, 'replayed' => true];
             }
 
-            $targetPayment = $payment ?? OrderPayment::query()
-                ->where('order_id', $lockedOrder->id)
-                ->whereIn('status', [OrderPaymentRecordStatus::Paid->value, OrderPaymentRecordStatus::ReconciliationRequired->value])
-                ->where('captured_amount_paise', '>', 0)
-                ->orderByDesc('id')
-                ->lockForUpdate()
-                ->first();
+            $targetPayment = $payment !== null
+                ? OrderPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail()
+                : OrderPayment::query()
+                    ->where('order_id', $lockedOrder->id)
+                    ->whereIn('status', [OrderPaymentRecordStatus::Paid->value, OrderPaymentRecordStatus::ReconciliationRequired->value])
+                    ->where('captured_amount_paise', '>', 0)
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->first();
 
             if ($targetPayment === null) {
                 throw ValidationException::withMessages([
@@ -173,19 +222,7 @@ class OrderRefundService
                 ]);
             }
 
-            $committedPaise = (int) OrderRefund::query()
-                ->where('order_payment_id', $targetPayment->id)
-                ->whereIn('status', [
-                    OrderRefundStatus::Pending->value,
-                    OrderRefundStatus::Approved->value,
-                    OrderRefundStatus::Processing->value,
-                    OrderRefundStatus::ReconciliationRequired->value,
-                    OrderRefundStatus::Processed->value,
-                ])
-                ->lockForUpdate()
-                ->sum('amount_paise');
-
-            if (($committedPaise + $amountPaise) > (int) $targetPayment->captured_amount_paise) {
+            if (($this->reservedPaise($targetPayment, lock: true) + $amountPaise) > (int) $targetPayment->captured_amount_paise) {
                 throw ValidationException::withMessages([
                     'amount_paise' => 'Requested refund exceeds remaining refundable captured amount.',
                 ]);
@@ -203,6 +240,7 @@ class OrderRefundService
                 'amount_paise' => $amountPaise,
                 'reason' => $cleanReason,
                 'trigger_type' => $triggerType,
+                'destination' => $refundDestination,
                 'gateway' => $targetPayment->gateway,
                 'is_sandbox' => $targetPayment->is_sandbox,
                 'idempotency_key' => $cleanKey,
@@ -215,6 +253,7 @@ class OrderRefundService
                 'event_type' => 'requested',
                 'from_status' => null,
                 'to_status' => OrderRefundStatus::Pending->value,
+                'source' => 'request',
                 'notes' => $cleanReason,
                 'actor_user_id' => $actor->id,
             ]);
@@ -235,6 +274,7 @@ class OrderRefundService
                     'status' => $result['refund']->status->value,
                     'amount_paise' => $result['refund']->amount_paise,
                     'trigger_type' => $triggerType,
+                    'destination' => $refundDestination->value,
                 ],
                 reason: $cleanReason,
             );
@@ -244,6 +284,8 @@ class OrderRefundService
     }
 
     /**
+     * Approve (first attempt) or retry (failed refund) and send the refund to the gateway.
+     *
      * @param  array<string, mixed>  $gatewayOptions
      */
     public function approveAndProcessRefund(User $actor, OrderRefund $refund, array $gatewayOptions = [], bool $enforcePermission = true): OrderRefund
@@ -252,13 +294,19 @@ class OrderRefundService
             Gate::forUser($actor)->authorize('approveRefund', $refund->order);
         }
 
-        $updated = DB::transaction(function () use ($actor, $refund, $gatewayOptions): OrderRefund {
+        $claim = DB::transaction(function () use ($actor, $refund): array {
             $lockedRefund = OrderRefund::query()->whereKey($refund->id)->lockForUpdate()->firstOrFail();
-            $lockedOrder = Order::query()->whereKey($lockedRefund->order_id)->lockForUpdate()->firstOrFail();
+            Order::query()->whereKey($lockedRefund->order_id)->lockForUpdate()->firstOrFail();
             $lockedPayment = OrderPayment::query()->whereKey($lockedRefund->order_payment_id)->lockForUpdate()->firstOrFail();
 
             if ($lockedRefund->status === OrderRefundStatus::Processed) {
-                return $lockedRefund;
+                return ['refund' => $lockedRefund, 'proceed' => false];
+            }
+
+            if ($lockedRefund->status === OrderRefundStatus::Processing) {
+                throw ValidationException::withMessages([
+                    'refund' => 'This refund is already being processed. Reconcile it with the gateway if it does not settle.',
+                ]);
             }
 
             if ($lockedRefund->status === OrderRefundStatus::ReconciliationRequired) {
@@ -273,80 +321,93 @@ class OrderRefundService
                 ]);
             }
 
-            $fromStatus = $lockedRefund->status->value;
-            $attempt = $lockedRefund->retry_count + 1;
-            $attemptIdempotencyKey = $lockedRefund->refund_reference.'-attempt-'.$attempt;
+            if ($lockedRefund->destination !== RefundDestination::OriginalMethod) {
+                throw ValidationException::withMessages([
+                    'destination' => 'Only refunds to the original payment method can be processed.',
+                ]);
+            }
 
-            $lockedRefund->update([
-                'status' => OrderRefundStatus::Processing,
+            $this->assertGatewayMatches($lockedRefund);
+
+            if ($this->reservedPaise($lockedPayment, lock: true) > (int) $lockedPayment->captured_amount_paise) {
+                throw ValidationException::withMessages([
+                    'amount_paise' => 'Refunds on this payment exceed the captured amount. Reject a refund before processing.',
+                ]);
+            }
+
+            $attempt = $lockedRefund->retry_count + 1;
+            $lookupFirst = $lockedRefund->gateway_idempotency_key !== null || $lockedRefund->gateway_refund_id !== null;
+            $gatewayKey = $lockedRefund->gateway_idempotency_key ?? $this->attemptKey($lockedRefund, $attempt);
+            $isRetry = $lockedRefund->status === OrderRefundStatus::Failed;
+
+            $this->transition($lockedRefund, OrderRefundStatus::Processing, [
                 'approved_by' => $lockedRefund->approved_by ?? $actor->id,
                 'approved_at' => $lockedRefund->approved_at ?? now(),
                 'retry_count' => $attempt,
-            ]);
+                'gateway_idempotency_key' => $gatewayKey,
+                'processing_started_at' => now(),
+                'failure_reason' => null,
+                'failure_code' => null,
+            ], $isRetry ? 'retry_processing' : 'processing', $actor, 'admin', notes: "Gateway refund attempt #{$attempt}");
 
-            OrderRefundEvent::query()->create([
-                'order_refund_id' => $lockedRefund->id,
-                'event_type' => 'processing',
-                'from_status' => $fromStatus,
-                'to_status' => OrderRefundStatus::Processing->value,
-                'notes' => "Gateway refund attempt #{$attempt}",
-                'actor_user_id' => $actor->id,
-            ]);
+            return [
+                'refund' => $lockedRefund->fresh(['payment']),
+                'payment' => $lockedPayment,
+                'proceed' => true,
+                'attempt' => $attempt,
+                'lookup_first' => $lookupFirst,
+            ];
+        }, 5);
 
-            $gatewayResp = $this->gateway->refundPayment($lockedRefund, $lockedPayment, $attemptIdempotencyKey, $gatewayOptions);
+        if (! $claim['proceed']) {
+            return $claim['refund'];
+        }
 
-            if ($gatewayResp['status'] === 'processed') {
-                $lockedRefund->update([
-                    'status' => OrderRefundStatus::Processed,
-                    'gateway_refund_id' => $gatewayResp['gateway_refund_id'],
-                    'processed_at' => now(),
-                    'failure_reason' => null,
-                ]);
+        /** @var OrderRefund $claimed */
+        $claimed = $claim['refund'];
+        $attempt = (int) $claim['attempt'];
+        $reused = false;
+        $outcome = null;
 
-                OrderRefundEvent::query()->create([
-                    'order_refund_id' => $lockedRefund->id,
-                    'event_type' => 'processed',
-                    'from_status' => OrderRefundStatus::Processing->value,
-                    'to_status' => OrderRefundStatus::Processed->value,
-                    'gateway_refund_id' => $gatewayResp['gateway_refund_id'],
-                    'raw_payload' => $gatewayResp['raw_payload'],
-                    'actor_user_id' => $actor->id,
-                ]);
+        if ($claim['lookup_first']) {
+            $existing = $this->safeFetch($claimed);
 
-                $this->syncOrderRefundedPaymentStatus($lockedOrder, $lockedPayment, $actor);
-            } elseif ($gatewayResp['status'] === 'uncertain') {
-                $lockedRefund->update([
-                    'status' => OrderRefundStatus::ReconciliationRequired,
-                    'failure_reason' => $gatewayResp['failure_reason'],
-                ]);
-
-                OrderRefundEvent::query()->create([
-                    'order_refund_id' => $lockedRefund->id,
-                    'event_type' => 'uncertain_timeout',
-                    'from_status' => OrderRefundStatus::Processing->value,
-                    'to_status' => OrderRefundStatus::ReconciliationRequired->value,
-                    'raw_payload' => $gatewayResp['raw_payload'],
-                    'notes' => $gatewayResp['failure_reason'],
-                    'actor_user_id' => $actor->id,
-                ]);
-            } else {
-                $lockedRefund->update([
-                    'status' => OrderRefundStatus::Failed,
-                    'failure_reason' => $gatewayResp['failure_reason'],
-                ]);
-
-                OrderRefundEvent::query()->create([
-                    'order_refund_id' => $lockedRefund->id,
-                    'event_type' => 'failed',
-                    'from_status' => OrderRefundStatus::Processing->value,
-                    'to_status' => OrderRefundStatus::Failed->value,
-                    'raw_payload' => $gatewayResp['raw_payload'],
-                    'notes' => $gatewayResp['failure_reason'],
-                    'actor_user_id' => $actor->id,
-                ]);
-
-                $this->merchandiseAccounting->reverseRefundAllocations($lockedRefund);
+            if (in_array($existing['status'], ['processed', 'pending'], true)) {
+                $outcome = $existing;
+                $reused = true;
+            } elseif ($existing['status'] === 'uncertain') {
+                $outcome = $existing;
+            } elseif ($existing['status'] === 'failed') {
+                $claimed = $this->rotateGatewayKey($claimed, $attempt);
             }
+        }
+
+        if ($outcome === null) {
+            try {
+                $outcome = $this->gateway->refundPayment($claimed, $claim['payment'], (string) $claimed->gateway_idempotency_key, $gatewayOptions);
+            } catch (Throwable $exception) {
+                report($exception);
+                $outcome = [
+                    'status' => 'uncertain',
+                    'gateway_refund_id' => null,
+                    'failure_reason' => 'Gateway call raised an unexpected error.',
+                    'raw_payload' => ['exception' => class_basename($exception)],
+                ];
+            }
+        }
+
+        $updated = DB::transaction(function () use ($actor, $claimed, $attempt, $outcome, $reused): OrderRefund {
+            $lockedRefund = OrderRefund::query()->whereKey($claimed->id)->lockForUpdate()->firstOrFail();
+            $lockedOrder = Order::query()->whereKey($lockedRefund->order_id)->lockForUpdate()->firstOrFail();
+            $lockedPayment = OrderPayment::query()->whereKey($lockedRefund->order_payment_id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedRefund->retry_count !== $attempt) {
+                $this->recordEvent($lockedRefund, 'stale_attempt_response', $lockedRefund->status, $actor, 'gateway', $outcome, 'Gateway response for an older attempt was ignored.');
+
+                return $lockedRefund->fresh();
+            }
+
+            $this->applyGatewayOutcome($lockedRefund, $lockedOrder, $lockedPayment, $outcome, $actor, $reused ? 'gateway_lookup' : 'gateway');
 
             return $lockedRefund->fresh();
         }, 5);
@@ -359,78 +420,46 @@ class OrderRefundService
                 'status' => $updated->status->value,
                 'gateway_refund_id' => $updated->gateway_refund_id,
                 'retry_count' => $updated->retry_count,
+                'reused_gateway_refund' => $reused,
             ],
             reason: $updated->failure_reason,
         );
 
-        if ($updated->status === OrderRefundStatus::ReconciliationRequired) {
-            AdminOperationalAlertOccurred::dispatch(
-                type: AdminNotificationType::RefundUncertain,
-                title: 'Uncertain refund status',
-                message: "Refund {$updated->refund_reference} needs gateway reconciliation.",
-                actionUrl: route('admin.refunds.index'),
-                relatedType: OrderRefund::class,
-                relatedId: $updated->id,
-                meta: [
-                    'order_id' => $updated->order_id,
-                    'failure_reason' => $updated->failure_reason,
-                ],
-                dedupeKey: 'refund.uncertain:'.$updated->id.':'.$updated->retry_count,
-            );
-        }
+        $this->alertIfUncertain($updated);
 
         return $updated;
     }
 
+    /**
+     * Settle an uncertain or stuck refund from the gateway's own record. Never sends a new refund.
+     */
     public function reconcileUncertainRefund(User $actor, OrderRefund $refund): OrderRefund
     {
         Gate::forUser($actor)->authorize('approveRefund', $refund->order);
 
-        $updated = DB::transaction(function () use ($actor, $refund): OrderRefund {
-            $lockedRefund = OrderRefund::query()->whereKey($refund->id)->lockForUpdate()->firstOrFail();
+        $current = OrderRefund::query()->with('payment')->findOrFail($refund->id);
+
+        if (! $current->canBeReconciled()) {
+            throw ValidationException::withMessages([
+                'refund' => 'Only uncertain or in-progress refunds can be reconciled.',
+            ]);
+        }
+
+        $this->assertGatewayMatches($current);
+
+        $outcome = $this->safeFetch($current);
+
+        $updated = DB::transaction(function () use ($actor, $current, $outcome): OrderRefund {
+            $lockedRefund = OrderRefund::query()->whereKey($current->id)->lockForUpdate()->firstOrFail();
             $lockedOrder = Order::query()->whereKey($lockedRefund->order_id)->lockForUpdate()->firstOrFail();
             $lockedPayment = OrderPayment::query()->whereKey($lockedRefund->order_payment_id)->lockForUpdate()->firstOrFail();
 
-            if ($lockedRefund->status !== OrderRefundStatus::ReconciliationRequired) {
-                throw ValidationException::withMessages([
-                    'refund' => 'Only refunds in reconciliation_required status can be reconciled.',
-                ]);
+            if (! $lockedRefund->canBeReconciled() || $lockedRefund->retry_count !== $current->retry_count) {
+                return $lockedRefund->fresh();
             }
 
-            $statusResp = $this->gateway->fetchRefundStatus($lockedRefund);
-
-            if ($statusResp['status'] === 'processed') {
-                $lockedRefund->update([
-                    'status' => OrderRefundStatus::Processed,
-                    'gateway_refund_id' => $statusResp['gateway_refund_id'],
-                    'processed_at' => now(),
-                    'failure_reason' => null,
-                ]);
-                OrderRefundEvent::query()->create([
-                    'order_refund_id' => $lockedRefund->id,
-                    'event_type' => 'reconciled_processed',
-                    'from_status' => OrderRefundStatus::ReconciliationRequired->value,
-                    'to_status' => OrderRefundStatus::Processed->value,
-                    'gateway_refund_id' => $statusResp['gateway_refund_id'],
-                    'raw_payload' => $statusResp['raw_payload'],
-                    'actor_user_id' => $actor->id,
-                ]);
-                $this->syncOrderRefundedPaymentStatus($lockedOrder, $lockedPayment, $actor);
-            } else {
-                $lockedRefund->update([
-                    'status' => OrderRefundStatus::Failed,
-                    'failure_reason' => $statusResp['failure_reason'] ?? 'Gateway confirmed refund failed.',
-                ]);
-                OrderRefundEvent::query()->create([
-                    'order_refund_id' => $lockedRefund->id,
-                    'event_type' => 'reconciled_failed',
-                    'from_status' => OrderRefundStatus::ReconciliationRequired->value,
-                    'to_status' => OrderRefundStatus::Failed->value,
-                    'raw_payload' => $statusResp['raw_payload'],
-                    'actor_user_id' => $actor->id,
-                ]);
-                $this->merchandiseAccounting->reverseRefundAllocations($lockedRefund);
-            }
+            $this->applyGatewayOutcome($lockedRefund, $lockedOrder, $lockedPayment, $outcome, $actor, 'reconcile');
+            $lockedRefund->update(['reconciled_at' => now()]);
 
             return $lockedRefund->fresh();
         }, 5);
@@ -439,10 +468,99 @@ class OrderRefundService
             action: 'orders.refund_reconciled',
             subject: $updated,
             targetLabel: $updated->refund_reference,
-            newState: ['status' => $updated->status->value],
+            newState: [
+                'status' => $updated->status->value,
+                'gateway_result' => $outcome['status'],
+                'gateway_refund_id' => $updated->gateway_refund_id,
+            ],
         );
 
         return $updated;
+    }
+
+    /**
+     * Matches a gateway refund entity (from a webhook) to a local refund.
+     *
+     * @param  array<string, mixed>  $entity
+     */
+    public function findRefundForGatewayEntity(array $entity): ?OrderRefund
+    {
+        $gatewayRefundId = (string) ($entity['id'] ?? '');
+        if ($gatewayRefundId !== '') {
+            $byId = OrderRefund::query()->where('gateway_refund_id', $gatewayRefundId)->first();
+            if ($byId !== null) {
+                return $byId;
+            }
+        }
+
+        $reference = is_array($entity['notes'] ?? null) ? (string) ($entity['notes']['refund_reference'] ?? '') : '';
+        if ($reference === '') {
+            return null;
+        }
+
+        $refund = OrderRefund::query()->with('payment')->where('refund_reference', $reference)->first();
+        if ($refund === null) {
+            return null;
+        }
+
+        $paymentId = (string) ($entity['payment_id'] ?? '');
+
+        return $paymentId !== '' && $paymentId === (string) $refund->payment?->gateway_payment_id ? $refund : null;
+    }
+
+    /**
+     * Apply a refund.* webhook. Runs inside the caller's webhook transaction; never throws for
+     * out-of-order events so the provider does not retry a delivery forever.
+     *
+     * @param  array<string, mixed>  $entity
+     * @param  array<string, mixed>  $sanitizedEntity
+     */
+    public function applyGatewayRefundEvent(OrderRefund $refund, string $eventName, array $entity, array $sanitizedEntity): string
+    {
+        $lockedRefund = OrderRefund::query()->whereKey($refund->id)->lockForUpdate()->firstOrFail();
+        $lockedOrder = Order::query()->whereKey($lockedRefund->order_id)->lockForUpdate()->firstOrFail();
+        $lockedPayment = OrderPayment::query()->whereKey($lockedRefund->order_payment_id)->lockForUpdate()->firstOrFail();
+
+        if ((int) ($entity['amount'] ?? 0) !== (int) $lockedRefund->amount_paise) {
+            $this->recordEvent($lockedRefund, 'webhook_amount_mismatch', $lockedRefund->status, null, 'webhook', ['raw_payload' => $sanitizedEntity], 'Webhook refund amount does not match the local refund.');
+
+            return 'refund_amount_mismatch';
+        }
+
+        $outcome = match ($eventName) {
+            'refund.processed' => 'processed',
+            'refund.failed' => 'failed',
+            'refund.created' => 'pending',
+            default => null,
+        };
+
+        if ($outcome === null) {
+            return 'ignored';
+        }
+
+        $result = [
+            'status' => $outcome,
+            'gateway_refund_id' => (string) ($entity['id'] ?? '') !== '' ? (string) $entity['id'] : null,
+            'failure_reason' => $outcome === 'failed' ? 'Razorpay reported the refund as failed.' : null,
+            'failure_code' => $outcome === 'failed' ? 'gateway_refund_failed' : null,
+            'raw_payload' => ['event' => $eventName, 'refund' => $sanitizedEntity],
+        ];
+
+        $before = $lockedRefund->status;
+        $this->applyGatewayOutcome($lockedRefund, $lockedOrder, $lockedPayment, $result, null, 'webhook');
+        $after = $lockedRefund->fresh()->status;
+
+        if ($before !== $after) {
+            $this->auditLogger->log(
+                action: 'orders.refund_webhook_applied',
+                subject: $lockedRefund,
+                targetLabel: $lockedRefund->refund_reference,
+                previousState: ['status' => $before->value],
+                newState: ['status' => $after->value, 'event' => $eventName],
+            );
+        }
+
+        return 'refund_'.$after->value;
     }
 
     public function rejectRefund(User $actor, OrderRefund $refund, string $reason): OrderRefund
@@ -457,26 +575,22 @@ class OrderRefundService
         $updated = DB::transaction(function () use ($actor, $refund, $cleanReason): OrderRefund {
             $lockedRefund = OrderRefund::query()->whereKey($refund->id)->lockForUpdate()->firstOrFail();
 
-            if (! in_array($lockedRefund->status, [OrderRefundStatus::Pending, OrderRefundStatus::Failed], true)) {
+            if (! in_array($lockedRefund->status, [OrderRefundStatus::Pending, OrderRefundStatus::Approved, OrderRefundStatus::Failed], true)) {
                 throw ValidationException::withMessages([
                     'refund' => 'Only pending or failed refund requests can be rejected.',
                 ]);
             }
 
-            $fromStatus = $lockedRefund->status->value;
-            $lockedRefund->update([
-                'status' => OrderRefundStatus::Rejected,
-                'failure_reason' => $cleanReason,
-            ]);
+            // A failed refund whose gateway outcome was never confirmed absent must be reconciled first.
+            if ($lockedRefund->status === OrderRefundStatus::Failed && $lockedRefund->gateway_idempotency_key !== null && $lockedRefund->failure_code !== 'gateway_not_found') {
+                throw ValidationException::withMessages([
+                    'refund' => 'This refund may still exist at the gateway. Retry it so the gateway is checked first.',
+                ]);
+            }
 
-            OrderRefundEvent::query()->create([
-                'order_refund_id' => $lockedRefund->id,
-                'event_type' => 'rejected',
-                'from_status' => $fromStatus,
-                'to_status' => OrderRefundStatus::Rejected->value,
-                'notes' => $cleanReason,
-                'actor_user_id' => $actor->id,
-            ]);
+            $this->transition($lockedRefund, OrderRefundStatus::Rejected, [
+                'failure_reason' => $cleanReason,
+            ], 'rejected', $actor, 'admin', notes: $cleanReason);
 
             $this->merchandiseAccounting->reverseRefundAllocations($lockedRefund);
 
@@ -494,7 +608,271 @@ class OrderRefundService
         return $updated;
     }
 
-    private function syncOrderRefundedPaymentStatus(Order $order, OrderPayment $payment, User $actor): void
+    /**
+     * @param  array<string, mixed>  $outcome
+     */
+    private function applyGatewayOutcome(OrderRefund $refund, Order $order, OrderPayment $payment, array $outcome, ?User $actor, string $source): void
+    {
+        $status = (string) ($outcome['status'] ?? 'uncertain');
+        $gatewayRefundId = isset($outcome['gateway_refund_id']) && $outcome['gateway_refund_id'] !== '' ? (string) $outcome['gateway_refund_id'] : null;
+        $current = $refund->status;
+
+        if ($gatewayRefundId !== null && $refund->gateway_refund_id !== null && $refund->gateway_refund_id !== $gatewayRefundId) {
+            $this->recordEvent($refund, 'gateway_conflict', $current, $actor, $source, $outcome, "Gateway refund {$gatewayRefundId} differs from recorded {$refund->gateway_refund_id}.");
+            $this->dispatchUncertainAlert($refund, 'Gateway reported a different refund id for this refund.');
+
+            return;
+        }
+
+        if ($status === 'processed') {
+            if ($current === OrderRefundStatus::Processed) {
+                $this->recordEvent($refund, 'gateway_confirmed', $current, $actor, $source, $outcome);
+
+                return;
+            }
+
+            if (! $current->canTransitionTo(OrderRefundStatus::Processed)) {
+                $this->recordEvent($refund, 'gateway_conflict', $current, $actor, $source, $outcome, 'Gateway reports processed for a refund in a terminal state.');
+                $this->dispatchUncertainAlert($refund, 'Gateway reports a processed refund for a rejected refund.');
+
+                return;
+            }
+
+            $this->transition($refund, OrderRefundStatus::Processed, [
+                'gateway_refund_id' => $gatewayRefundId ?? $refund->gateway_refund_id,
+                'gateway_status' => 'processed',
+                'processed_at' => now(),
+                'failure_reason' => null,
+                'failure_code' => null,
+            ], $source === 'gateway' ? 'processed' : $source.'_processed', $actor, $source, $outcome);
+
+            $this->syncOrderRefundedPaymentStatus($order, $payment, $actor);
+
+            return;
+        }
+
+        if ($status === 'pending') {
+            if (! in_array($current, [OrderRefundStatus::Processing, OrderRefundStatus::ReconciliationRequired], true)) {
+                $this->recordEvent($refund, 'gateway_pending_ignored', $current, $actor, $source, $outcome);
+
+                return;
+            }
+
+            $refund->update([
+                'gateway_refund_id' => $gatewayRefundId ?? $refund->gateway_refund_id,
+                'gateway_status' => 'pending',
+            ]);
+            $this->recordEvent($refund, 'gateway_accepted', $current, $actor, $source, $outcome, 'Gateway accepted the refund; waiting for it to settle.');
+
+            return;
+        }
+
+        if ($status === 'failed') {
+            if (! in_array($current, [OrderRefundStatus::Processing, OrderRefundStatus::ReconciliationRequired], true)) {
+                $this->recordEvent($refund, 'gateway_failed_ignored', $current, $actor, $source, $outcome);
+                if ($current === OrderRefundStatus::Processed) {
+                    $this->dispatchUncertainAlert($refund, 'Gateway reports failure for a refund already marked refunded.');
+                }
+
+                return;
+            }
+
+            // The gateway definitively refused (or failed) this refund, so the next retry needs a fresh key.
+            $this->transition($refund, OrderRefundStatus::Failed, [
+                'gateway_refund_id' => null,
+                'gateway_idempotency_key' => null,
+                'gateway_status' => 'failed',
+                'failure_reason' => substr((string) ($outcome['failure_reason'] ?? 'Gateway refused the refund.'), 0, 255),
+                'failure_code' => isset($outcome['failure_code']) ? substr((string) $outcome['failure_code'], 0, 64) : null,
+            ], $source === 'gateway' ? 'failed' : $source.'_failed', $actor, $source, $outcome, $outcome['failure_reason'] ?? null);
+
+            return;
+        }
+
+        if ($status === 'not_found' && $this->attemptIsSettled($refund)) {
+            // Nothing exists at the gateway. The idempotency key is kept so a retry that races a
+            // late-arriving original request is still de-duplicated by the gateway.
+            $this->transition($refund, OrderRefundStatus::Failed, [
+                'gateway_status' => 'not_found',
+                'failure_reason' => 'Gateway has no refund for this reference.',
+                'failure_code' => 'gateway_not_found',
+            ], $source.'_not_found', $actor, $source, $outcome, 'Gateway confirmed no refund exists.');
+
+            return;
+        }
+
+        $notes = $status === 'not_found'
+            ? 'Gateway has no refund yet; the attempt is too recent to treat as failed.'
+            : (string) ($outcome['failure_reason'] ?? 'Gateway outcome unknown.');
+
+        if ($current === OrderRefundStatus::Processing) {
+            $this->transition($refund, OrderRefundStatus::ReconciliationRequired, [
+                'gateway_status' => 'unknown',
+                'failure_reason' => substr($notes, 0, 255),
+            ], $source === 'gateway' ? 'uncertain_timeout' : $source.'_uncertain', $actor, $source, $outcome, $notes);
+
+            return;
+        }
+
+        $this->recordEvent($refund, $source.'_inconclusive', $current, $actor, $source, $outcome, $notes);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @param  array<string, mixed>|null  $outcome
+     */
+    private function transition(
+        OrderRefund $refund,
+        OrderRefundStatus $to,
+        array $attributes,
+        string $eventType,
+        ?User $actor,
+        string $source,
+        ?array $outcome = null,
+        ?string $notes = null,
+    ): void {
+        $from = $refund->status;
+
+        if (! $from->canTransitionTo($to)) {
+            throw ValidationException::withMessages([
+                'refund' => "Refund cannot move from {$from->label()} to {$to->label()}.",
+            ]);
+        }
+
+        $refund->update(['status' => $to] + $attributes);
+
+        OrderRefundEvent::query()->create([
+            'order_refund_id' => $refund->id,
+            'event_type' => substr($eventType, 0, 40),
+            'from_status' => $from->value,
+            'to_status' => $to->value,
+            'attempt_no' => $refund->retry_count > 0 ? $refund->retry_count : null,
+            'source' => $source,
+            'gateway_refund_id' => $refund->gateway_refund_id ?? ($outcome['gateway_refund_id'] ?? null),
+            'raw_payload' => $outcome['raw_payload'] ?? null,
+            'notes' => $notes !== null ? substr($notes, 0, 255) : null,
+            'actor_user_id' => $actor?->id,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $outcome
+     */
+    private function recordEvent(OrderRefund $refund, string $eventType, OrderRefundStatus $status, ?User $actor, string $source, ?array $outcome = null, ?string $notes = null): void
+    {
+        OrderRefundEvent::query()->create([
+            'order_refund_id' => $refund->id,
+            'event_type' => substr($eventType, 0, 40),
+            'from_status' => $status->value,
+            'to_status' => $status->value,
+            'attempt_no' => $refund->retry_count > 0 ? $refund->retry_count : null,
+            'source' => $source,
+            'gateway_refund_id' => $outcome['gateway_refund_id'] ?? null,
+            'raw_payload' => $outcome['raw_payload'] ?? null,
+            'notes' => $notes !== null ? substr($notes, 0, 255) : null,
+            'actor_user_id' => $actor?->id,
+        ]);
+    }
+
+    /**
+     * @return array{status: string, gateway_refund_id: ?string, failure_reason: ?string, raw_payload: array<string, mixed>}
+     */
+    private function safeFetch(OrderRefund $refund): array
+    {
+        try {
+            return $this->gateway->fetchRefundStatus($refund);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return [
+                'status' => 'uncertain',
+                'gateway_refund_id' => null,
+                'failure_reason' => 'Gateway lookup raised an unexpected error.',
+                'raw_payload' => ['exception' => class_basename($exception)],
+            ];
+        }
+    }
+
+    private function rotateGatewayKey(OrderRefund $refund, int $attempt): OrderRefund
+    {
+        return DB::transaction(function () use ($refund, $attempt): OrderRefund {
+            $locked = OrderRefund::query()->whereKey($refund->id)->lockForUpdate()->firstOrFail();
+            $locked->update([
+                'gateway_refund_id' => null,
+                'gateway_idempotency_key' => $this->attemptKey($locked, $attempt),
+            ]);
+
+            return $locked->fresh(['payment']);
+        }, 5);
+    }
+
+    private function attemptKey(OrderRefund $refund, int $attempt): string
+    {
+        return $refund->refund_reference.'-a'.$attempt;
+    }
+
+    private function attemptIsSettled(OrderRefund $refund): bool
+    {
+        $startedAt = $refund->processing_started_at ?? $refund->updated_at;
+
+        return $startedAt === null || $startedAt->lte(now()->subMinutes(self::UNCERTAIN_SETTLE_MINUTES));
+    }
+
+    private function reservedPaise(OrderPayment $payment, bool $lock = false): int
+    {
+        $query = OrderRefund::query()
+            ->where('order_payment_id', $payment->id)
+            ->whereIn('status', array_map(static fn (OrderRefundStatus $status): string => $status->value, OrderRefundStatus::reservingStatuses()));
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        return (int) $query->sum('amount_paise');
+    }
+
+    private function assertGatewayMatches(OrderRefund $refund): void
+    {
+        if (! app()->environment('testing') && (string) $refund->gateway === 'sandbox') {
+            throw ValidationException::withMessages([
+                'refund' => 'Sandbox refunds cannot be processed outside the testing environment.',
+            ]);
+        }
+
+        $active = $this->gateway->gatewayName();
+
+        if ((string) $refund->gateway !== $active) {
+            throw ValidationException::withMessages([
+                'refund' => "This refund belongs to the {$refund->gateway} gateway, but the active gateway is {$active}.",
+            ]);
+        }
+    }
+
+    private function alertIfUncertain(OrderRefund $refund): void
+    {
+        if ($refund->status === OrderRefundStatus::ReconciliationRequired) {
+            $this->dispatchUncertainAlert($refund, $refund->failure_reason ?? 'Refund outcome is unknown.');
+        }
+    }
+
+    private function dispatchUncertainAlert(OrderRefund $refund, string $reason): void
+    {
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::RefundUncertain,
+            title: 'Uncertain refund status',
+            message: "Refund {$refund->refund_reference} needs gateway reconciliation.",
+            actionUrl: route('admin.refunds.index'),
+            relatedType: OrderRefund::class,
+            relatedId: $refund->id,
+            meta: [
+                'order_id' => $refund->order_id,
+                'failure_reason' => $reason,
+            ],
+            dedupeKey: 'refund.uncertain:'.$refund->id.':'.$refund->retry_count,
+        );
+    }
+
+    private function syncOrderRefundedPaymentStatus(Order $order, OrderPayment $payment, ?User $actor): void
     {
         $totalProcessed = (int) OrderRefund::query()
             ->where('order_payment_id', $payment->id)
@@ -509,7 +887,7 @@ class OrderRefundService
         if ($previous !== $next->value) {
             $order->update([
                 'payment_status' => $next,
-                'updated_by' => $actor->id,
+                'updated_by' => $actor?->id ?? $order->updated_by,
             ]);
             $this->lifecycle->recordTransition($order, 'payment', $previous, $next->value, $actor, 'Refund processed');
         }
@@ -541,9 +919,9 @@ class OrderRefundService
                 'delivery_status' => OrderDeliveryStatus::Cancelled,
                 'assigned_delivery_partner_id' => null,
                 'cancelled_at' => $order->cancelled_at ?? now(),
-                'cancelled_by' => $order->cancelled_by ?? $actor->id,
+                'cancelled_by' => $order->cancelled_by ?? $actor?->id,
                 'cancellation_reason' => $order->cancellation_reason ?? $cancelReason,
-                'updated_by' => $actor->id,
+                'updated_by' => $actor?->id ?? $order->updated_by,
             ]);
 
             $this->lifecycle->recordTransition($order, 'order', $prevOrderStatus, OrderStatus::Cancelled->value, $actor, $cancelReason);
@@ -557,7 +935,7 @@ class OrderRefundService
                     'new_partner_id' => null,
                     'selection_mode' => 'system',
                     'reason' => $cancelReason,
-                    'actor_user_id' => $actor->id,
+                    'actor_user_id' => $actor?->id,
                 ]);
             }
         }

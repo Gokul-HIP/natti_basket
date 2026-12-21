@@ -53,6 +53,23 @@ class OrderPayment extends Model
         ];
     }
 
+    public static function formatGatewayLabel(?string $gateway): string
+    {
+        $normalized = trim((string) $gateway);
+
+        return match (strtolower($normalized)) {
+            'razorpay' => 'Razorpay',
+            'sandbox' => 'Sandbox',
+            '' => 'Unknown',
+            default => ucfirst($normalized),
+        };
+    }
+
+    public function gatewayLabel(): string
+    {
+        return self::formatGatewayLabel($this->gateway);
+    }
+
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

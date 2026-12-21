@@ -2,9 +2,11 @@
 
 namespace App\Livewire\Storefront;
 
+use App\Enums\OrderRefundStatus;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderRefund;
 use App\Services\CartService;
 use App\Services\CheckoutPaymentAttemptService;
 use App\Services\CustomerPortalService;
@@ -310,6 +312,28 @@ class Orders extends Component
         return is_object($method) && method_exists($method, 'label')
             ? $method->label()
             : (string) $method;
+    }
+
+    /**
+     * Shopper-safe refund timeline built from refund timestamps only (no gateway data or internal ids).
+     *
+     * @return list<array{label: string, at: string|null}>
+     */
+    public static function refundTimeline(OrderRefund $refund): array
+    {
+        $tz = config('app.timezone');
+
+        $steps = [['label' => 'Refund requested', 'at' => $refund->created_at?->timezone($tz)->format('d M, h:i A')]];
+
+        if ($refund->processing_started_at !== null || $refund->status !== OrderRefundStatus::Pending) {
+            $steps[] = ['label' => 'Refund processing', 'at' => ($refund->processing_started_at ?? $refund->approved_at)?->timezone($tz)->format('d M, h:i A')];
+        }
+
+        if ($refund->status === OrderRefundStatus::Processed) {
+            $steps[] = ['label' => 'Refunded to '.strtolower($refund->destination->label()), 'at' => $refund->processed_at?->timezone($tz)->format('d M, h:i A')];
+        }
+
+        return $steps;
     }
 
     /**

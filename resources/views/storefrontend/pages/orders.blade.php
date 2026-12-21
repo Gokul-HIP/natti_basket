@@ -477,6 +477,27 @@
                             </div>
                         </section>
 
+                        @if ($detail->refunds->isNotEmpty())
+                            <section class="payment-summary" aria-label="Refunds" data-testid="order-detail-refunds">
+                                <div class="payment-summary__head">
+                                    <h3 class="order-dialog__section-title">Refunds</h3>
+                                </div>
+                                @foreach ($detail->refunds as $refund)
+                                    <div data-testid="order-detail-refund">
+                                        <div class="payment-summary__head">
+                                            <b>{{ OrdersPage::formatPaise((int) $refund->amount_paise) }}</b>
+                                            <span class="payment-chip" data-testid="order-detail-refund-status">{{ $refund->status->customerLabel() }}</span>
+                                        </div>
+                                        <dl>
+                                            @foreach (OrdersPage::refundTimeline($refund) as $step)
+                                                <div><dt>{{ $step['label'] }}</dt><dd>{{ $step['at'] ?? '—' }}</dd></div>
+                                            @endforeach
+                                        </dl>
+                                    </div>
+                                @endforeach
+                            </section>
+                        @endif
+
                         <section class="order-dialog__delivery" aria-label="Delivery address" data-testid="order-detail-address">
                             <h3 class="order-dialog__section-title">Delivery</h3>
                             @if ($detailSnapshot)

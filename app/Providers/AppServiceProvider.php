@@ -38,7 +38,6 @@ use App\Services\SandboxPaymentGateway;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
-use RuntimeException;
 use Spatie\Permission\Models\Role;
 
 class AppServiceProvider extends ServiceProvider
@@ -49,21 +48,11 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(PaymentGatewayInterface::class, function ($app): PaymentGatewayInterface {
-            $driver = (string) config('payment.gateway', 'sandbox');
-
-            if ($app->environment('production')) {
-                if ($driver !== 'razorpay') {
-                    throw new RuntimeException('Production payments require the Razorpay gateway.');
-                }
-
-                return $app->make(RazorpayPaymentGateway::class);
+            if ($app->environment('testing') && (string) config('payment.gateway') === 'sandbox') {
+                return $app->make(SandboxPaymentGateway::class);
             }
 
-            if ($driver === 'razorpay') {
-                return $app->make(RazorpayPaymentGateway::class);
-            }
-
-            return $app->make(SandboxPaymentGateway::class);
+            return $app->make(RazorpayPaymentGateway::class);
         });
     }
 

@@ -87,10 +87,12 @@
                                             <x-admin.button href="{{ route('admin.orders.show', $refund->order) }}" variant="secondary" size="sm">View Order</x-admin.button>
                                         @endif
                                         @can('refunds.approve')
-                                            @if (in_array($refund->status->value, ['pending', 'approved', 'failed'], true))
-                                                <x-admin.button wire:click="approveAndProcess({{ $refund->id }})" variant="primary" size="sm">Approve & Process</x-admin.button>
-                                            @elseif ($refund->status->value === 'reconciliation_required')
-                                                <x-admin.button wire:click="reconcile({{ $refund->id }})" variant="secondary" size="sm">Reconcile Gateway</x-admin.button>
+                                            @if (in_array($refund->status->value, ['pending', 'approved'], true))
+                                                <x-admin.button wire:click="approveAndProcess({{ $refund->id }})" wire:loading.attr="disabled" variant="primary" size="sm">Approve & Process</x-admin.button>
+                                            @elseif ($refund->canBeRetried())
+                                                <x-admin.button wire:click="retryRefund({{ $refund->id }})" wire:loading.attr="disabled" variant="primary" size="sm">Retry Refund</x-admin.button>
+                                            @elseif ($refund->canBeReconciled())
+                                                <x-admin.button wire:click="reconcile({{ $refund->id }})" wire:loading.attr="disabled" variant="secondary" size="sm">Reconcile Gateway</x-admin.button>
                                             @endif
                                         @endcan
                                     </div>
@@ -108,14 +110,24 @@
 
     @if ($inspectedRefund !== null)
         <x-admin.card title="Refund Details: {{ $inspectedRefund->refund_reference }}" subtitle="Refund history and Accounts Staff controls">
-            <div class="mb-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+            <div class="mb-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3" data-testid="refund-details">
+                <div><span class="text-[var(--nb-text-secondary)]">Status:</span> <x-admin.badge :variant="$inspectedRefund->status->badgeColor()">{{ $inspectedRefund->status->label() }}</x-admin.badge></div>
+                <div><span class="text-[var(--nb-text-secondary)]">Amount:</span> <span class="font-medium">₹{{ number_format($inspectedRefund->amount_paise / 100, 2) }}</span></div>
+                <div><span class="text-[var(--nb-text-secondary)]">Destination:</span> <span class="font-medium">{{ $inspectedRefund->destination->label() }}</span></div>
+                <div><span class="text-[var(--nb-text-secondary)]">Gateway:</span> <span class="font-medium">{{ $inspectedRefund->gatewayLabel() }}</span></div>
                 <div><span class="text-[var(--nb-text-secondary)]">Gateway Refund ID:</span> <span class="break-all font-medium">{{ $inspectedRefund->gateway_refund_id ?? 'N/A' }}</span></div>
+                <div><span class="text-[var(--nb-text-secondary)]">Gateway Status:</span> <span class="font-medium">{{ $inspectedRefund->gateway_status ?? 'N/A' }}</span></div>
+                <div><span class="text-[var(--nb-text-secondary)]">Attempts:</span> <span class="font-medium">{{ $inspectedRefund->retry_count }}</span></div>
                 <div><span class="text-[var(--nb-text-secondary)]">Requested By:</span> <span class="font-medium">{{ $inspectedRefund->requestedByUser?->name ?? 'System' }}</span></div>
                 <div><span class="text-[var(--nb-text-secondary)]">Approved By:</span> <span class="font-medium">{{ $inspectedRefund->approvedByUser?->name ?? 'Pending' }}</span></div>
+                <div class="sm:col-span-3"><span class="text-[var(--nb-text-secondary)]">Reason:</span> <span class="font-medium">{{ $inspectedRefund->reason }}</span></div>
+                @if ($inspectedRefund->failure_reason)
+                    <div class="sm:col-span-3 text-[var(--nb-danger-text)]"><span class="text-[var(--nb-text-secondary)]">Failure:</span> <span class="font-medium">{{ $inspectedRefund->failure_reason }}@if ($inspectedRefund->failure_code) ({{ $inspectedRefund->failure_code }})@endif</span></div>
+                @endif
             </div>
 
             @can('refunds.approve')
-                @if (in_array($inspectedRefund->status->value, ['pending', 'failed'], true))
+                @if (in_array($inspectedRefund->status->value, ['pending', 'approved', 'failed'], true))
                     <div class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3">
                         <input type="text" wire:model="rejectReason" placeholder="Rejection reason (optional)..." class="min-w-[180px] flex-1 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs text-[var(--nb-text-primary)]" />
                         <x-admin.button wire:click="rejectRefund({{ $inspectedRefund->id }})" variant="danger" size="sm">Reject Refund</x-admin.button>
@@ -126,8 +138,15 @@
             <div class="space-y-2 text-xs">
                 @foreach ($inspectedRefund->events as $event)
                     <div class="rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-2.5">
-                        <div class="font-medium text-[var(--nb-text-primary)]">{{ $event->event_type }} ({{ $event->from_status ?? 'none' }} → {{ $event->to_status }})</div>
-                        <div class="text-[var(--nb-text-secondary)]">{{ $event->notes }} • {{ $event->created_at?->format('d M Y H:i') }}</div>
+                        <div class="font-medium text-[var(--nb-text-primary)]">
+                            {{ $event->event_type }} ({{ $event->from_status ?? 'none' }} → {{ $event->to_status }})
+                            @if ($event->attempt_no) <span class="text-[var(--nb-text-secondary)]">• attempt #{{ $event->attempt_no }}</span> @endif
+                            @if ($event->source) <span class="text-[var(--nb-text-secondary)]">• {{ $event->source }}</span> @endif
+                        </div>
+                        <div class="text-[var(--nb-text-secondary)]">
+                            {{ $event->notes }}@if ($event->gateway_refund_id) • {{ $event->gateway_refund_id }}@endif
+                            • {{ $event->actor?->name ?? 'System' }} • {{ $event->created_at?->timezone(config('app.timezone'))->format('d M Y H:i') }}
+                        </div>
                     </div>
                 @endforeach
             </div>

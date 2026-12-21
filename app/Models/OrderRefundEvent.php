@@ -18,6 +18,8 @@ class OrderRefundEvent extends Model
         'event_type',
         'from_status',
         'to_status',
+        'attempt_no',
+        'source',
         'gateway_refund_id',
         'raw_payload',
         'notes',

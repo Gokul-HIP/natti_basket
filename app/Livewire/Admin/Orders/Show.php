@@ -2,8 +2,10 @@
 
 namespace App\Livewire\Admin\Orders;
 
+use App\Contracts\PaymentGatewayInterface;
 use App\Enums\DeliveryFailureReason;
 use App\Enums\OrderPaymentMethod;
+use App\Enums\RefundDestination;
 use App\Models\DeliveryPartner;
 use App\Models\LocalStore;
 use App\Models\Order;
@@ -21,6 +23,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class Show extends Component
@@ -45,6 +48,14 @@ class Show extends Component
 
     public string $refundReason = '';
 
+    public string $refundDestination = 'original_method';
+
+    /**
+     * Stable per form so a double-submitted refund request replays instead of duplicating.
+     */
+    #[Locked]
+    public string $refundRequestKey = '';
+
     public string $adjustmentAmountRupees = '';
 
     public string $adjustmentReason = '';
@@ -67,11 +78,14 @@ class Show extends Component
     public function mount(Order $order): void
     {
         Gate::authorize('view', $order);
+        $this->refundRequestKey = 'ui-ref-'.Str::uuid()->toString();
         $this->syncOrderState($order);
     }
 
     public function processSandboxPayment(OrderPaymentService $paymentService): void
     {
+        abort_unless($this->isTestingSandboxActive(), 403);
+
         $this->runOrderAction(function () use ($paymentService): string {
             $method = OrderPaymentMethod::from($this->paymentMethod);
             $paymentService->processPayment(
@@ -269,23 +283,32 @@ class Show extends Component
         }, 'Order Cancelled', 'warning');
     }
 
+    public function fillFullRefund(OrderRefundService $refundService): void
+    {
+        $remainingPaise = $refundService->refundableRemainingPaise($this->order->fresh());
+        $this->refundAmountRupees = number_format($remainingPaise / 100, 2, '.', '');
+    }
+
     public function requestRefund(OrderRefundService $refundService): void
     {
         $this->runOrderAction(function () use ($refundService): string {
             $amountPaise = (int) round(((float) ($this->refundAmountRupees ?: 0)) * 100);
-            $refundService->requestRefund(
+            $refund = $refundService->requestRefund(
                 auth()->user(),
                 $this->order->fresh(),
                 $amountPaise,
                 $this->refundReason,
                 'manual',
-                'ui-ref-'.Str::uuid()->toString(),
+                $this->refundRequestKey,
+                destination: $this->refundDestination,
             );
             $this->refundAmountRupees = '';
             $this->refundReason = '';
+            $this->refundDestination = RefundDestination::OriginalMethod->value;
+            $this->refundRequestKey = 'ui-ref-'.Str::uuid()->toString();
             $this->order->refresh();
 
-            return 'Refund request submitted.';
+            return "Refund request {$refund->refund_reference} submitted.";
         }, 'Refund Requested');
     }
 
@@ -293,11 +316,22 @@ class Show extends Component
     {
         $this->runOrderAction(function () use ($refundId, $refundService): string {
             $refund = OrderRefund::query()->where('order_id', $this->order->id)->findOrFail($refundId);
-            $refundService->approveAndProcessRefund(auth()->user(), $refund);
+            $updated = $refundService->approveAndProcessRefund(auth()->user(), $refund);
             $this->order->refresh();
 
-            return 'Refund approved and processed.';
-        }, 'Refund Processed');
+            return "Refund {$updated->refund_reference}: {$updated->status->label()}.";
+        }, 'Refund Updated');
+    }
+
+    public function reconcileRefund(int $refundId, OrderRefundService $refundService): void
+    {
+        $this->runOrderAction(function () use ($refundId, $refundService): string {
+            $refund = OrderRefund::query()->where('order_id', $this->order->id)->findOrFail($refundId);
+            $updated = $refundService->reconcileUncertainRefund(auth()->user(), $refund);
+            $this->order->refresh();
+
+            return "Refund {$updated->refund_reference}: {$updated->status->label()}.";
+        }, 'Refund Reconciled');
     }
 
     public function applyAdminAdjustment(OrderAdminDiscountAdjustmentService $adjustmentService): void
@@ -354,7 +388,7 @@ class Show extends Component
         }
     }
 
-    public function render(AssignmentEligibilityService $eligibility): View
+    public function render(AssignmentEligibilityService $eligibility, OrderRefundService $refundService): View
     {
         $order = $this->order->fresh([
             'customerProfile.user',
@@ -393,12 +427,22 @@ class Show extends Component
         }
         $partners = $partners->unique('id')->values();
 
+        $showSandboxPaymentControls = $this->isTestingSandboxActive();
+        $latestPayment = $order->payments->sortByDesc('id')->first();
+        $paymentGatewayLabel = $latestPayment !== null
+            ? $latestPayment->gatewayLabel()
+            : ($showSandboxPaymentControls ? 'Sandbox' : 'Razorpay');
+
         return view('livewire.admin.orders.show', [
             'order' => $order,
             'stores' => $stores,
             'partners' => $partners,
             'paymentMethods' => OrderPaymentMethod::options(),
+            'paymentGatewayLabel' => $paymentGatewayLabel,
+            'showSandboxPaymentControls' => $showSandboxPaymentControls,
             'failureReasons' => DeliveryFailureReason::options(),
+            'refundDestinations' => RefundDestination::cases(),
+            'refundableRemainingPaise' => $refundService->refundableRemainingPaise($order),
         ])->layout('layouts.admin', [
             'title' => "Order {$order->order_code}",
             'breadcrumbs' => [
@@ -406,6 +450,13 @@ class Show extends Component
                 ['label' => $order->order_code],
             ],
         ]);
+    }
+
+    private function isTestingSandboxActive(): bool
+    {
+        return app()->environment('testing')
+            && (string) config('payment.gateway') === 'sandbox'
+            && app(PaymentGatewayInterface::class)->isSandbox();
     }
 
     private function syncOrderState(Order $order): void

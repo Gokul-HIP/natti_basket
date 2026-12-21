@@ -82,7 +82,7 @@
                                     @endif
                                 </td>
                                 <td class="min-w-[160px] whitespace-nowrap px-4 py-3 text-[var(--nb-text-secondary)]">
-                                    {{ $payment->payment_method->label() }} — {{ ucfirst($payment->gateway) }}@if($payment->is_sandbox) (Sandbox)@endif
+                                    {{ $payment->payment_method->label() }} — {{ $payment->gatewayLabel() }}
                                 </td>
                                 <td class="px-4 py-3">₹{{ number_format($payment->expected_amount_paise / 100, 2) }}</td>
                                 <td class="px-4 py-3 font-semibold text-[var(--nb-text-primary)]">₹{{ number_format($payment->captured_amount_paise / 100, 2) }}</td>

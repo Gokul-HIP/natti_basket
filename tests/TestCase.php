@@ -13,9 +13,9 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
-        // Keep ordinary checkout tests on sandbox even when the developer .env or
-        // shell exports PAYMENT_GATEWAY=razorpay. Dedicated Razorpay tests override
-        // config after parent::setUp().
+        // Automated tests run under APP_ENV=testing and default to SandboxPaymentGateway
+        // so suites never hit real Razorpay endpoints. Tests covering Razorpay override
+        // payment.gateway to 'razorpay' with Http::fake().
         config(['payment.gateway' => 'sandbox']);
         $this->app->forgetInstance(PaymentGatewayInterface::class);
     }

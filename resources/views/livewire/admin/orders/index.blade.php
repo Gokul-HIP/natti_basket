@@ -1,7 +1,7 @@
 <div class="space-y-6">
     <x-admin.page-header
         title="Orders"
-        subtitle="Manage customer orders, sandbox payments, store & partner assignments, fulfillment, and returns."
+        subtitle="Manage customer orders, payments, store & partner assignments, fulfillment, and returns."
     >
         <x-slot:actions>
             <x-admin.button

@@ -240,9 +240,9 @@
                 </div>
             </x-admin.card>
 
-            {{-- Sandbox Payment & Reconciliation --}}
-            <x-admin.card title="Payments (Prepaid Sandbox)" subtitle="At most one captured payment per order is permitted">
-                @if ($order->order_status->value === 'pending_payment' && in_array($order->payment_status->value, ['unpaid', 'failed', 'pending'], true))
+            {{-- Payments & Reconciliation --}}
+            <x-admin.card title="Payments ({{ $paymentGatewayLabel }})" subtitle="At most one captured payment per order is permitted">
+                @if ($showSandboxPaymentControls && $order->order_status->value === 'pending_payment' && in_array($order->payment_status->value, ['unpaid', 'failed', 'pending'], true))
                     @can('update', $order)
                         <div class="mb-4 grid grid-cols-1 gap-3 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3 md:grid-cols-3 md:items-end">
                             <div>
@@ -273,7 +273,7 @@
                     @forelse ($order->payments as $payment)
                         <div class="rounded-lg border border-[var(--nb-border)] p-3">
                             <div class="flex flex-wrap items-center justify-between gap-2">
-                                <span class="font-medium text-[var(--nb-text-primary)]">{{ $payment->payment_reference }} ({{ $payment->payment_method->label() }})</span>
+                                <span class="font-medium text-[var(--nb-text-primary)]">{{ $payment->payment_reference }} ({{ $payment->payment_method->label() }} • {{ $payment->gatewayLabel() }})</span>
                                 <x-admin.badge :variant="$payment->status->value === 'paid' ? 'success' : ($payment->status->value === 'failed' ? 'danger' : 'warning')">{{ $payment->status->label() }}</x-admin.badge>
                             </div>
                             <div class="mt-1 text-xs text-[var(--nb-text-secondary)]">
@@ -361,17 +361,30 @@
             <x-admin.card title="Refunds" subtitle="Refund requests and Accounts Staff approval status">
                 @if ($order->payment_status->value === 'paid' || $order->payment_status->value === 'partially_refunded')
                     @can('refunds.create')
-                        <div class="mb-4 grid grid-cols-1 gap-3 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3 md:grid-cols-3 md:items-end">
+                        <div class="mb-4 grid grid-cols-1 gap-3 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3 md:grid-cols-2 md:items-end" data-testid="order-refund-form">
                             <div>
-                                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Amount (₹)</label>
-                                <input type="text" wire:model="refundAmountRupees" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm" />
+                                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Amount (₹) — refundable ₹{{ number_format($refundableRemainingPaise / 100, 2) }}</label>
+                                <div class="flex gap-2">
+                                    <input type="text" wire:model="refundAmountRupees" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm" />
+                                    <x-admin.button wire:click="fillFullRefund" variant="secondary" size="sm">Full</x-admin.button>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Refund To</label>
+                                <select wire:model="refundDestination" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm">
+                                    @foreach ($refundDestinations as $destination)
+                                        <option value="{{ $destination->value }}" @disabled(! $destination->isSelectable())>
+                                            {{ $destination->label() }}{{ $destination->isSelectable() ? '' : ' (coming soon)' }}
+                                        </option>
+                                    @endforeach
+                                </select>
                             </div>
                             <div>
                                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Reason</label>
                                 <input type="text" wire:model="refundReason" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm" />
                             </div>
                             <div>
-                                <x-admin.button wire:click="requestRefund" variant="secondary" size="sm">Request Refund</x-admin.button>
+                                <x-admin.button wire:click="requestRefund" wire:loading.attr="disabled" variant="secondary" size="sm">Request Refund</x-admin.button>
                             </div>
                         </div>
                     @endcan
@@ -382,13 +395,20 @@
                         <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--nb-border)] p-3">
                             <div>
                                 <div class="font-medium text-[var(--nb-text-primary)]">{{ $refund->refund_reference }} — ₹{{ number_format($refund->amount_paise / 100, 2) }}</div>
-                                <div class="text-xs text-[var(--nb-text-secondary)]">{{ $refund->trigger_type }} • {{ $refund->reason }}</div>
+                                <div class="text-xs text-[var(--nb-text-secondary)]">{{ $refund->trigger_type }} • {{ $refund->destination->label() }} • {{ $refund->reason }}</div>
+                                @if ($refund->failure_reason && in_array($refund->status->value, ['failed', 'reconciliation_required'], true))
+                                    <div class="text-xs text-[var(--nb-danger-text)]">{{ $refund->failure_reason }}</div>
+                                @endif
                             </div>
                             <div class="flex items-center gap-2">
                                 <x-admin.badge :variant="$refund->status->badgeColor()">{{ $refund->status->label() }}</x-admin.badge>
                                 @can('refunds.approve')
-                                    @if (in_array($refund->status->value, ['pending', 'approved', 'failed'], true))
-                                        <x-admin.button wire:click="approveRefund({{ $refund->id }})" variant="primary" size="sm">Approve & Process</x-admin.button>
+                                    @if (in_array($refund->status->value, ['pending', 'approved'], true))
+                                        <x-admin.button wire:click="approveRefund({{ $refund->id }})" wire:loading.attr="disabled" variant="primary" size="sm">Approve & Process</x-admin.button>
+                                    @elseif ($refund->canBeRetried())
+                                        <x-admin.button wire:click="approveRefund({{ $refund->id }})" wire:loading.attr="disabled" variant="primary" size="sm">Retry Refund</x-admin.button>
+                                    @elseif ($refund->canBeReconciled())
+                                        <x-admin.button wire:click="reconcileRefund({{ $refund->id }})" wire:loading.attr="disabled" variant="secondary" size="sm">Reconcile Gateway</x-admin.button>
                                     @endif
                                 @endcan
                             </div>

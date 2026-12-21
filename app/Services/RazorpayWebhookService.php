@@ -16,6 +16,7 @@ class RazorpayWebhookService
         private readonly RazorpayPaymentGateway $gateway,
         private readonly OrderPaymentService $payments,
         private readonly CheckoutPaymentAttemptService $checkoutAttempts,
+        private readonly OrderRefundService $refunds,
     ) {}
 
     /**
@@ -49,6 +50,11 @@ class RazorpayWebhookService
                 }
 
                 $eventName = (string) ($payload['event'] ?? '');
+
+                if (str_starts_with($eventName, 'refund.')) {
+                    return $this->handleRefundWebhook($payload, $eventName, $eventId, $existing);
+                }
+
                 $entity = $payload['payload']['payment']['entity'] ?? null;
                 if (! is_array($entity)) {
                     return ['status' => 'ignored', 'http_status' => 200];
@@ -105,6 +111,51 @@ class RazorpayWebhookService
         } catch (UniqueConstraintViolationException) {
             return ['status' => 'duplicate', 'http_status' => 200];
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{status: string, http_status: int}
+     */
+    private function handleRefundWebhook(array $payload, string $eventName, string $eventId, ?OrderPaymentEvent $existing): array
+    {
+        $entity = $payload['payload']['refund']['entity'] ?? null;
+        if (! is_array($entity)) {
+            return ['status' => 'ignored', 'http_status' => 200];
+        }
+
+        $refund = $this->refunds->findRefundForGatewayEntity($entity);
+        if ($refund === null) {
+            return ['status' => 'unknown_refund', 'http_status' => 200];
+        }
+
+        $snapshot = $this->sanitize($entity);
+
+        if ($existing === null) {
+            $existing = OrderPaymentEvent::query()->create([
+                'order_payment_id' => $refund->order_payment_id,
+                'event_type' => substr($eventName, 0, 40),
+                'from_status' => $refund->status->value,
+                'to_status' => $refund->status->value,
+                'gateway_event_id' => $eventId,
+                'processing_status' => 'received',
+                'raw_payload' => [
+                    'event' => $eventName,
+                    'refund' => $snapshot,
+                ],
+                'notes' => 'Razorpay refund webhook received.',
+            ]);
+        }
+
+        $outcome = $this->refunds->applyGatewayRefundEvent($refund, $eventName, $entity, $snapshot);
+
+        $existing->update([
+            'processing_status' => 'processed',
+            'processed_at' => now(),
+            'notes' => substr('Razorpay refund webhook '.$outcome, 0, 255),
+        ]);
+
+        return ['status' => $outcome, 'http_status' => 200];
     }
 
     /**

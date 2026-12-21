@@ -165,7 +165,8 @@ class CheckoutDeliverySlotsAndRazorpayUiTest extends TestCase
         $this->assertStringContainsString("env('RAZORPAY_KEY_SECRET', env('RAZORPAY_SECRET'))", $config);
         $this->assertStringContainsString('RAZORPAY_KEY_ID=', $example);
         $this->assertStringContainsString('RAZORPAY_KEY=', $example);
-        $this->assertStringContainsString('PAYMENT_GATEWAY=sandbox', $example);
+        $this->assertStringNotContainsString('PAYMENT_GATEWAY', $config);
+        $this->assertStringNotContainsString('PAYMENT_GATEWAY', $example);
     }
 
     /**

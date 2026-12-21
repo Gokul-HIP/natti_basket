@@ -14,6 +14,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Throwable;
 
 class RazorpayPaymentGateway implements PaymentGatewayInterface
 {
@@ -250,46 +251,54 @@ class RazorpayPaymentGateway implements PaymentGatewayInterface
                 'status' => 'failed',
                 'gateway_refund_id' => null,
                 'failure_reason' => 'Missing gateway payment id.',
+                'failure_code' => 'missing_gateway_payment_id',
                 'raw_payload' => ['gateway' => 'razorpay'],
             ];
         }
 
         try {
-            $response = $this->http()->post($this->endpoint('/payments/'.$paymentId.'/refund'), [
-                'amount' => (int) $refund->amount_paise,
-                'notes' => [
-                    'refund_reference' => $refund->refund_reference,
-                    'idempotency_key' => $idempotencyKey,
-                ],
-            ]);
-        } catch (ConnectionException) {
-            return [
-                'status' => 'uncertain',
-                'gateway_refund_id' => null,
-                'failure_reason' => 'Razorpay refund request did not complete.',
-                'raw_payload' => ['gateway' => 'razorpay'],
-            ];
+            $response = $this->http()
+                ->withHeaders(['X-Refund-Idempotency' => $idempotencyKey])
+                ->post($this->endpoint('/payments/'.$paymentId.'/refund'), [
+                    'amount' => (int) $refund->amount_paise,
+                    'notes' => [
+                        'refund_reference' => $refund->refund_reference,
+                        'idempotency_key' => $idempotencyKey,
+                    ],
+                ]);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return $this->uncertainRefund(null, 'Razorpay refund request did not complete.');
         }
 
         $body = $response->json();
-        if (! $response->successful() || ! is_array($body)) {
-            return [
-                'status' => 'failed',
-                'gateway_refund_id' => null,
-                'failure_reason' => 'Razorpay refund was not accepted.',
-                'raw_payload' => ['gateway' => 'razorpay'],
-            ];
+
+        if ($response->successful()) {
+            if (! is_array($body) || (string) ($body['id'] ?? '') === '') {
+                return $this->uncertainRefund(null, 'Razorpay accepted the refund without a refund id.');
+            }
+
+            return $this->refundEntityResult($body);
         }
 
+        // 5xx, 409 (conflicting concurrent request) and unknown codes may still create a refund.
+        if ($response->serverError() || $response->status() === 409 || ! $response->clientError()) {
+            return $this->uncertainRefund(null, 'Razorpay refund outcome is unknown (HTTP '.$response->status().').');
+        }
+
+        $error = is_array($body) && is_array($body['error'] ?? null) ? $body['error'] : [];
+
         return [
-            'status' => 'processed',
-            'gateway_refund_id' => isset($body['id']) ? (string) $body['id'] : null,
-            'failure_reason' => null,
+            'status' => 'failed',
+            'gateway_refund_id' => null,
+            'failure_reason' => substr((string) ($error['description'] ?? 'Razorpay refund was not accepted.'), 0, 255),
+            'failure_code' => substr((string) ($error['code'] ?? 'http_'.$response->status()), 0, 64),
             'raw_payload' => [
                 'gateway' => 'razorpay',
-                'id' => $body['id'] ?? null,
-                'status' => $body['status'] ?? null,
-                'amount' => $body['amount'] ?? null,
+                'http_status' => $response->status(),
+                'error_code' => $error['code'] ?? null,
+                'error_reason' => $error['reason'] ?? null,
             ],
         ];
     }
@@ -297,47 +306,121 @@ class RazorpayPaymentGateway implements PaymentGatewayInterface
     public function fetchRefundStatus(OrderRefund $refund): array
     {
         $refundId = (string) $refund->gateway_refund_id;
-        if ($refundId === '') {
-            return [
-                'status' => 'uncertain',
-                'gateway_refund_id' => null,
-                'failure_reason' => 'Missing gateway refund id.',
-                'raw_payload' => ['gateway' => 'razorpay'],
-            ];
+
+        if ($refundId !== '') {
+            try {
+                $response = $this->http()->get($this->endpoint('/refunds/'.$refundId));
+            } catch (Throwable $exception) {
+                report($exception);
+
+                return $this->uncertainRefund($refundId, 'Razorpay refund status could not be read.');
+            }
+
+            $body = $response->json();
+            if (! $response->successful() || ! is_array($body)) {
+                return $this->uncertainRefund($refundId, 'Razorpay refund status was not available (HTTP '.$response->status().').');
+            }
+
+            return $this->refundEntityResult($body);
+        }
+
+        $paymentId = (string) $refund->payment?->gateway_payment_id;
+        if ($paymentId === '') {
+            return $this->uncertainRefund(null, 'Missing gateway payment id for refund lookup.');
         }
 
         try {
-            $response = $this->http()->get($this->endpoint('/refunds/'.$refundId));
-        } catch (ConnectionException) {
-            return [
-                'status' => 'uncertain',
-                'gateway_refund_id' => $refundId,
-                'failure_reason' => 'Razorpay refund status could not be read.',
-                'raw_payload' => ['gateway' => 'razorpay'],
-            ];
+            $response = $this->http()->get($this->endpoint('/payments/'.$paymentId.'/refunds'), ['count' => 100]);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return $this->uncertainRefund(null, 'Razorpay refund list could not be read.');
         }
 
         $body = $response->json();
-        if (! $response->successful() || ! is_array($body)) {
+        if (! $response->successful() || ! is_array($body) || ! is_array($body['items'] ?? null)) {
+            return $this->uncertainRefund(null, 'Razorpay refund list was not available (HTTP '.$response->status().').');
+        }
+
+        $matches = array_values(array_filter(
+            $body['items'],
+            static fn (mixed $item): bool => is_array($item)
+                && is_array($item['notes'] ?? null)
+                && ($item['notes']['refund_reference'] ?? null) === $refund->refund_reference,
+        ));
+
+        if ($matches === []) {
             return [
-                'status' => 'failed',
-                'gateway_refund_id' => $refundId,
-                'failure_reason' => 'Razorpay refund status was not available.',
-                'raw_payload' => ['gateway' => 'razorpay'],
+                'status' => 'not_found',
+                'gateway_refund_id' => null,
+                'failure_reason' => 'Razorpay has no refund for this reference.',
+                'failure_code' => 'gateway_not_found',
+                'raw_payload' => ['gateway' => 'razorpay', 'listed' => count($body['items'])],
             ];
         }
 
-        $status = (string) ($body['status'] ?? '');
+        usort($matches, static fn (array $a, array $b): int => self::refundStatusRank($a) <=> self::refundStatusRank($b));
+        $result = $this->refundEntityResult($matches[0]);
+        $result['raw_payload']['matches'] = count($matches);
+
+        return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>  $entity
+     * @return array{status: string, gateway_refund_id: ?string, failure_reason: ?string, failure_code: ?string, raw_payload: array<string, mixed>}
+     */
+    public function refundEntityResult(array $entity): array
+    {
+        $gatewayStatus = (string) ($entity['status'] ?? '');
+
+        $status = match ($gatewayStatus) {
+            'processed' => 'processed',
+            'pending', 'created' => 'pending',
+            'failed' => 'failed',
+            default => 'uncertain',
+        };
 
         return [
-            'status' => $status === 'processed' ? 'processed' : 'uncertain',
-            'gateway_refund_id' => (string) ($body['id'] ?? $refundId),
-            'failure_reason' => null,
+            'status' => $status,
+            'gateway_refund_id' => (string) ($entity['id'] ?? '') !== '' ? (string) $entity['id'] : null,
+            'failure_reason' => $status === 'failed' ? 'Razorpay reported the refund as failed.' : null,
+            'failure_code' => $status === 'failed' ? 'gateway_refund_failed' : null,
             'raw_payload' => [
                 'gateway' => 'razorpay',
-                'id' => $body['id'] ?? null,
-                'status' => $status,
+                'id' => $entity['id'] ?? null,
+                'status' => $gatewayStatus,
+                'amount' => $entity['amount'] ?? null,
+                'speed_processed' => $entity['speed_processed'] ?? null,
             ],
+        ];
+    }
+
+    /**
+     * Processed first, then pending, so a duplicate lookup always prefers the refund that moved money.
+     *
+     * @param  array<string, mixed>  $entity
+     */
+    private static function refundStatusRank(array $entity): int
+    {
+        return match ((string) ($entity['status'] ?? '')) {
+            'processed' => 0,
+            'pending', 'created' => 1,
+            default => 2,
+        };
+    }
+
+    /**
+     * @return array{status: string, gateway_refund_id: ?string, failure_reason: string, failure_code: ?string, raw_payload: array<string, mixed>}
+     */
+    private function uncertainRefund(?string $gatewayRefundId, string $reason): array
+    {
+        return [
+            'status' => 'uncertain',
+            'gateway_refund_id' => $gatewayRefundId,
+            'failure_reason' => $reason,
+            'failure_code' => null,
+            'raw_payload' => ['gateway' => 'razorpay'],
         ];
     }
 

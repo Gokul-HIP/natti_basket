@@ -291,6 +291,9 @@ class CustomerPortalService
             ->with([
                 'items.product.primaryImage',
                 'payments' => static fn ($payments) => $payments->latest('id'),
+                'refunds' => static fn ($refunds) => $refunds
+                    ->where('status', '!=', OrderRefundStatus::Rejected->value)
+                    ->reorder('id'),
                 'statusHistories' => static fn ($histories) => $histories
                     ->where('dimension', 'order')
                     ->orderBy('id'),
