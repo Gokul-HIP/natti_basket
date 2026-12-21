@@ -1,9 +1,11 @@
 <?php
 
+use App\Http\Controllers\Admin\BlogImageController as AdminBlogImageController;
 use App\Http\Controllers\Admin\CatalogueMediaController;
 use App\Http\Controllers\Admin\PartnerMediaController;
 use App\Http\Controllers\InvoiceDownloadController;
 use App\Http\Controllers\RazorpayWebhookController;
+use App\Http\Controllers\Storefront\BlogImageController as StorefrontBlogImageController;
 use App\Http\Controllers\Storefront\CartController as StorefrontCartController;
 use App\Http\Controllers\Storefront\CatalogueMediaController as StorefrontCatalogueMediaController;
 use App\Http\Controllers\Storefront\WishlistController as StorefrontWishlistController;
@@ -15,6 +17,9 @@ use App\Livewire\Admin\Agronomists\Form as AgronomistForm;
 use App\Livewire\Admin\Agronomists\Index as AgronomistsIndex;
 use App\Livewire\Admin\Agronomists\Show as AgronomistShow;
 use App\Livewire\Admin\AuditLogs\Index as AuditLogsIndex;
+use App\Livewire\Admin\Blogs\Form as BlogForm;
+use App\Livewire\Admin\Blogs\Index as BlogsIndex;
+use App\Livewire\Admin\Blogs\Preview as BlogPreview;
 use App\Livewire\Admin\Categories\Index as CategoriesIndex;
 use App\Livewire\Admin\Coupons\Index as CouponsIndex;
 use App\Livewire\Admin\Customers\AddressesIndex as CustomerAddressesIndex;
@@ -89,6 +94,8 @@ use App\Livewire\AgronomistPortal\Profile as AgronomistProfile;
 use App\Livewire\AgronomistPortal\ReviewHistory as AgronomistReviewHistory;
 use App\Livewire\AgronomistPortal\ReviewProduct as AgronomistReviewProduct;
 use App\Livewire\Storefront\Address as StorefrontAddress;
+use App\Livewire\Storefront\BlogIndex as StorefrontBlogIndex;
+use App\Livewire\Storefront\BlogShow as StorefrontBlogShow;
 use App\Livewire\Storefront\Cart as StorefrontCart;
 use App\Livewire\Storefront\Checkout as StorefrontCheckout;
 use App\Livewire\Storefront\ErrorPage as StorefrontErrorPage;
@@ -122,6 +129,11 @@ Route::livewire('/checkout', StorefrontCheckout::class)->name('storefront.checko
 Route::livewire('/order-confirmation', StorefrontOrderConfirmation::class)->name('storefront.order-confirmation');
 Route::post('/webhooks/razorpay', RazorpayWebhookController::class)->name('webhooks.razorpay');
 Route::livewire('/wishlist', StorefrontWishlist::class)->name('storefront.wishlist');
+Route::livewire('/blog', StorefrontBlogIndex::class)->name('storefront.blog.index');
+Route::livewire('/blog/{slug}', StorefrontBlogShow::class)->name('storefront.blog.show');
+Route::get('/blog-images/{image}', StorefrontBlogImageController::class)
+    ->whereNumber('image')
+    ->name('storefront.blog.image');
 Route::livewire('/address', StorefrontAddress::class)->name('storefront.address');
 Route::middleware(['auth', EnsureAccountIsActive::class])->group(function (): void {
     Route::livewire('/profile', StorefrontProfile::class)->name('storefront.profile');
@@ -301,6 +313,18 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
             Route::livewire('/recipes/{recipe}/edit', RecipeForm::class)
                 ->middleware('permission:recipes.update')
                 ->name('recipes.edit');
+        });
+
+        Route::middleware('permission:blogs.view')->group(function (): void {
+            Route::livewire('/blogs', BlogsIndex::class)->name('blogs.index');
+            Route::get('/blogs/images/{image}', AdminBlogImageController::class)->name('blogs.images.show');
+            Route::livewire('/blogs/create', BlogForm::class)
+                ->middleware('permission:blogs.create')
+                ->name('blogs.create');
+            Route::livewire('/blogs/{blog}/preview', BlogPreview::class)->name('blogs.preview');
+            Route::livewire('/blogs/{blog}/edit', BlogForm::class)
+                ->middleware('permission:blogs.update')
+                ->name('blogs.edit');
         });
 
         Route::middleware('permission:local-stores.view|local-stores.view-own')->group(function (): void {

@@ -17,6 +17,8 @@ class SystemSettingService
 
     public const KEY_AUTO_ASSIGN_DELIVERY_PARTNER_ENABLED = 'auto_assign_delivery_partner_enabled';
 
+    public const KEY_BLOG_FEATURE_ENABLED = 'blog_feature_enabled';
+
     public const DEFAULT_MINIMUM_ORDER_VALUE_PAISE = 100000;
 
     public const DEFAULT_MAINTENANCE_MESSAGE = 'Naati Fresh is currently undergoing scheduled maintenance. Please check back shortly.';
@@ -164,6 +166,44 @@ class SystemSettingService
                 'enabled' => $enabled,
                 'message' => $cleanMessage,
             ],
+        );
+
+        return $setting;
+    }
+
+    /**
+     * Global Blog feature switch. Enabled unless explicitly turned off. Read live (never cached).
+     */
+    public function isBlogFeatureEnabled(): bool
+    {
+        return SystemSetting::query()
+            ->where('key', self::KEY_BLOG_FEATURE_ENABLED)
+            ->value('value') !== '0';
+    }
+
+    public function updateBlogFeatureEnabled(User $actor, bool $enabled): SystemSetting
+    {
+        if (! $actor->can('blogs.update')) {
+            abort(403);
+        }
+
+        $previous = $this->isBlogFeatureEnabled();
+
+        $setting = DB::transaction(function () use ($actor, $enabled): SystemSetting {
+            $row = SystemSetting::query()->firstOrNew(['key' => self::KEY_BLOG_FEATURE_ENABLED]);
+            $row->value = $enabled ? '1' : '0';
+            $row->updated_by = $actor->id;
+            $row->save();
+
+            return $row->fresh('updatedByUser');
+        }, 5);
+
+        $this->auditLogger->log(
+            action: $enabled ? 'settings.blog_feature_enabled' : 'settings.blog_feature_disabled',
+            subject: $setting,
+            targetLabel: self::KEY_BLOG_FEATURE_ENABLED,
+            previousState: ['enabled' => $previous],
+            newState: ['enabled' => $enabled],
         );
 
         return $setting;

@@ -23,6 +23,8 @@ class CatalogueMediaService
 
     public const DIRECTORY_RECIPES = 'catalogue/recipes';
 
+    public const DIRECTORY_BLOGS = 'catalogue/blogs';
+
     public const MAX_FILE_SIZE_KB = 2048;
 
     public const MAX_PRODUCT_IMAGES = 8;

@@ -397,6 +397,27 @@ class PermissionRegistry
                         'description' => 'Archive recipes that are no longer active.',
                     ],
                     [
+                        'name' => 'blogs.view',
+                        'label' => 'View Blogs',
+                        'description' => 'Browse blog posts and preview them, including disabled posts.',
+                    ],
+                    [
+                        'name' => 'blogs.create',
+                        'label' => 'Create Blogs',
+                        'description' => 'Write new blog posts for the storefront.',
+                    ],
+                    [
+                        'name' => 'blogs.update',
+                        'label' => 'Update Blogs',
+                        'description' => 'Edit blog posts and enable or disable them.',
+                    ],
+                    [
+                        'name' => 'blogs.delete',
+                        'label' => 'Delete Blogs',
+                        'description' => 'Permanently delete blog posts.',
+                        'critical' => true,
+                    ],
+                    [
                         'name' => 'inventory.view',
                         'label' => 'View Inventory',
                         'description' => 'View stock levels across stores and hubs.',
@@ -878,6 +899,10 @@ class PermissionRegistry
                 'recipes.update',
                 'recipes.publish',
                 'recipes.archive',
+                'blogs.view',
+                'blogs.create',
+                'blogs.update',
+                'blogs.delete',
                 'inventory.view',
                 'inventory.adjust',
                 'inventory.transfer',

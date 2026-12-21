@@ -17,6 +17,7 @@
     <link rel="icon" href="{{ brand()->logoUrl() ?? asset('assets/logo-wbg.png') }}" type="image/png">
     <script>
         window.NAATI_BRAND = @json(['name' => brand()->name(), 'logoUrl' => brand()->logoUrl()]);
+        window.NAATI_FEATURES = @json(['blog' => \App\Models\Blog::featureEnabled()]);
     </script>
     @foreach (($styles ?? ['tokens', 'base', 'layout', 'components', 'pages']) as $sheet)
         {{-- Outstanding requirement: publish resources/storefront/css → public/storefront/css (or add a Vite entry) before browser load works. --}}

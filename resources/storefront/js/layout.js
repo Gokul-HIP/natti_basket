@@ -1,5 +1,5 @@
 import { getDefaultAddress } from "./addresses.js";
-import { cartCount, maybeMergeGuestCart } from "./cart.js";
+import { cartCount, maybeMergeGuestCart, refreshAuthCartStatus } from "./cart.js";
 import { HOME_NAV, categoryFromHash, categoryFromSectionId } from "./home-nav.js";
 import { icon } from "./icons.js";
 import { subscribeStore } from "./store.js";
@@ -66,15 +66,27 @@ function brandInfo() {
   return { name: b.name || "Naati Fresh", logoUrl: b.logoUrl || null };
 }
 
-function headerHtml(home, address) {
+/** Nav items tied to a feature (e.g. blog) render only when the server flag says the feature is on. */
+function featureEnabledFor(item) {
+  if (!item.feature) return true;
+  const features = (typeof window !== "undefined" && window.NAATI_FEATURES) || {};
+  return features[item.feature] === true;
+}
+
+function headerHtml(home, address, { nav: showNav = false, activeNav = null } = {}) {
   const search = home
     ? `<label class="search">${icon("search", "icon-4")}<input type="text" placeholder="Search for fresh vegetables..." aria-label="Search for fresh vegetables"></label>`
     : "";
-  const nav = home
-    ? `<nav class="wrap category-nav" aria-label="Product categories" data-testid="header-category-nav">${HOME_NAV.map(
+  const nav = home || showNav
+    ? `<nav class="wrap category-nav" aria-label="Product categories" data-testid="header-category-nav">${HOME_NAV.filter(featureEnabledFor).map(
         (item) => {
-          const href = item.hash ? `/#${item.hash}` : "/";
-          return `<a href="${href}" data-nav="${escapeHtml(item.name)}" data-section="${escapeHtml(item.sectionId)}" data-hash="${escapeHtml(item.hash)}" data-testid="nav-category-${escapeHtml(item.name)}">${escapeHtml(item.name)}</a>`;
+          // Link-type items (e.g. Latest Blog) open their own page and never scroll a home section.
+          const href = item.href || (item.hash ? `/#${item.hash}` : "/");
+          const sectionAttrs = item.href
+            ? ""
+            : ` data-section="${escapeHtml(item.sectionId)}" data-hash="${escapeHtml(item.hash)}"`;
+          const current = !home && activeNav === item.name ? ' aria-current="page"' : "";
+          return `<a href="${href}" data-nav="${escapeHtml(item.name)}"${sectionAttrs}${current} data-testid="nav-category-${escapeHtml(item.name)}">${escapeHtml(item.name)}</a>`;
         },
       ).join("")}</nav>`
     : "";
@@ -231,7 +243,7 @@ function bindCategoryNav() {
 
 function bindScrollSpy() {
   if (typeof IntersectionObserver === "undefined") return;
-  const ids = [...new Set(HOME_NAV.map((item) => item.sectionId))];
+  const ids = [...new Set(HOME_NAV.map((item) => item.sectionId).filter(Boolean))];
   const elements = ids.map((id) => document.getElementById(id)).filter(Boolean);
   if (elements.length === 0) return;
   const visible = new Map();
@@ -260,15 +272,16 @@ function bindScrollSpy() {
 /**
  * Fill #site-header and #site-footer.
  * home: true adds the search field, category chips, and scroll-spy.
+ * nav: true shows the category chips on a non-home page; activeNav marks the current chip.
  */
-export function mountChrome({ home = false } = {}) {
+export function mountChrome({ home = false, nav = false, activeNav = null } = {}) {
   const header = document.getElementById("site-header");
   const footer = document.getElementById("site-footer");
   const address = resolveDeliverAddress();
   if (header) {
     header.classList.add("site-header");
     if (home) header.classList.add("site-header--home");
-    header.innerHTML = headerHtml(home, address);
+    header.innerHTML = headerHtml(home, address, { nav, activeNav });
     mountWishlistIndicator();
     if (home) {
       bindCategoryNav();
@@ -282,14 +295,27 @@ export function mountChrome({ home = false } = {}) {
   }
   paintCounts();
   subscribeStore(paintCounts);
-  maybeMergeGuestCart().catch(() => {}).finally(() => paintCounts());
+  maybeMergeGuestCart()
+    .then((merged) => (merged ? merged : refreshAuthCartStatus()))
+    .catch(() => {})
+    .finally(() => paintCounts());
 
   if (!window.__naatiWishlistChromeBound) {
     window.__naatiWishlistChromeBound = true;
-    document.addEventListener("livewire:morph.updated", () => {
+    const onMorphUpdated = () => {
       mountWishlistIndicator();
       paintCounts();
-    });
+    };
+    document.addEventListener("livewire:morph.updated", onMorphUpdated);
+    const bindMorphHook = () => {
+      if (window.__naatiChromeMorphHooked || !window.Livewire?.hook) {
+        return;
+      }
+      window.__naatiChromeMorphHooked = true;
+      window.Livewire.hook("morph.updated", onMorphUpdated);
+    };
+    document.addEventListener("livewire:init", bindMorphHook);
+    bindMorphHook();
     const bindDeliveryPaint = () => {
       if (window.__naatiDeliveryPaintBound || !window.Livewire?.on) {
         return;

@@ -204,6 +204,15 @@ class AdminNavigation
                         'badge' => null,
                     ],
                     [
+                        'label' => 'Blog',
+                        'icon' => 'edit_note',
+                        'route' => 'admin.blogs.index',
+                        'active_patterns' => ['admin.blogs.*'],
+                        'permission' => 'blogs.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => null,
+                    ],
+                    [
                         'label' => 'Inventory',
                         'icon' => 'inventory_2',
                         'route' => 'admin.inventory.index',

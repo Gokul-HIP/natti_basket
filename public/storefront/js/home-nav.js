@@ -2,6 +2,7 @@
 
 export const HOME_NAV = [
   { name: "Home", hash: "", sectionId: "home" },
+  { name: "Latest Blog", hash: "", sectionId: "", href: "/blog", feature: "blog" },
   { name: "Vegetables", hash: "products", sectionId: "products" },
   { name: "Leafy Greens", hash: "leafy", sectionId: "products" },
   { name: "Seasonal", hash: "seasonal", sectionId: "seasonal" },
