@@ -11,6 +11,8 @@ use App\Models\CustomerPreference;
 use App\Models\CustomerProfile;
 use App\Models\User;
 use App\Notifications\CustomerAccountActivationNotification;
+use App\Services\Auth\MobileNumberNormalizer;
+use App\Services\Auth\UserMobileDirectory;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -23,6 +25,8 @@ class CustomerManagementService
         private readonly AuditLogger $auditLogger,
         private readonly CustomerAddressService $addressService,
         private readonly CodeSequenceService $sequences,
+        private readonly UserMobileDirectory $mobileDirectory,
+        private readonly MobileNumberNormalizer $mobileNormalizer,
     ) {}
 
     /**
@@ -41,11 +45,13 @@ class CustomerManagementService
 
         $status = AccountStatus::from((string) ($data['account_status'] ?? AccountStatus::PendingActivation->value));
 
-        $profile = DB::transaction(function () use ($actor, $data, $status, $initialAddress): CustomerProfile {
+        $mobileNumber = $this->mobileDirectory->assertAvailable((string) $data['mobile_number']);
+
+        $profile = DB::transaction(function () use ($actor, $data, $status, $initialAddress, $mobileNumber): CustomerProfile {
             $user = User::create([
                 'name' => trim((string) $data['name']),
                 'email' => mb_strtolower(trim((string) $data['email'])),
-                'mobile_number' => trim((string) $data['mobile_number']),
+                'mobile_number' => $mobileNumber,
                 'password' => Str::random(48),
                 'account_status' => $status,
                 'email_verified_at' => $status === AccountStatus::Active ? now() : null,
@@ -131,11 +137,15 @@ class CustomerManagementService
             'preferred_contact_method' => $profile->preferred_contact_method?->value,
         ];
 
-        DB::transaction(function () use ($user, $profile, $data): void {
-            $nextEmail = mb_strtolower(trim((string) $data['email']));
-            $nextMobile = trim((string) $data['mobile_number']);
-            $emailChanged = $nextEmail !== mb_strtolower((string) $user->email);
-            $mobileChanged = $nextMobile !== (string) $user->mobile_number;
+        $nextMobile = $this->mobileDirectory->assertAvailable((string) $data['mobile_number'], $user->id);
+
+        DB::transaction(function () use ($user, $profile, $data, $nextMobile): void {
+            $rawEmail = trim((string) ($data['email'] ?? ''));
+            $nextEmail = $rawEmail !== '' ? mb_strtolower($rawEmail) : null;
+            $currentEmail = $user->email !== null && trim($user->email) !== '' ? mb_strtolower($user->email) : null;
+            $emailChanged = $nextEmail !== $currentEmail;
+            // Compare canonical forms so re-saving a legacy-format number is not treated as a change.
+            $mobileChanged = $nextMobile !== $this->mobileNormalizer->normalize((string) $user->mobile_number);
 
             $user->forceFill([
                 'name' => trim((string) $data['name']),

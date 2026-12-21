@@ -24,6 +24,12 @@ class PasswordLoginService
     {
         $user = $this->findByIdentifier($identifier);
 
+        if ($user !== null && ! $this->hasPassword($user)) {
+            throw ValidationException::withMessages([
+                'identifier' => ['This account was created on WhatsApp and has no password yet. Send "hi" to us on WhatsApp to get your order link.'],
+            ]);
+        }
+
         if ($user === null || ! Hash::check($password, (string) $user->password)) {
             throw ValidationException::withMessages([
                 'identifier' => [__('auth.failed')],
@@ -33,6 +39,11 @@ class PasswordLoginService
         $this->assertAccountMayAuthenticate($user);
 
         return $user;
+    }
+
+    public function hasPassword(User $user): bool
+    {
+        return (string) $user->getAuthPassword() !== '';
     }
 
     public function findByIdentifier(string $identifier): ?User
@@ -49,14 +60,8 @@ class PasswordLoginService
                 ->first();
         }
 
-        $mobile = $this->mobileNormalizer->normalize($value);
-
-        return User::query()
-            ->where(function ($query) use ($mobile, $value): void {
-                $query->where('mobile_number', $mobile)
-                    ->orWhere('mobile_number', $value);
-            })
-            ->first();
+        // Canonical value and legacy stored variants (10-digit, 91…, +91…) all match the same account.
+        return User::query()->whereMobileNumber($value)->first();
     }
 
     /**

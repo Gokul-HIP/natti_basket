@@ -1,0 +1,35 @@
+<header id="site-header" class="site-header{{ ($showSearch ?? false) ? ' site-header--home' : '' }}">
+    <div class="wrap site-header__bar">
+        <a class="logo" href="{{ route('whatsapp.webview.home') }}" aria-label="{{ brand()->name() }} home">
+            @include('webview.partials.icon', ['name' => 'leaf', 'class' => 'icon-5'])
+            <span>{{ strtoupper(brand()->name()) }}</span>
+        </a>
+
+        @if ($showSearch ?? false)
+            <label class="search">
+                @include('webview.partials.icon', ['name' => 'search', 'class' => 'icon-4'])
+                <input
+                    type="search"
+                    id="product-search"
+                    value="{{ $searchQuery ?? '' }}"
+                    placeholder="Search"
+                    aria-label="Search products"
+                    autocomplete="off"
+                    enterkeyhint="search"
+                >
+            </label>
+        @endif
+
+        <div class="header-actions">
+            <a class="icon-link" href="{{ route('whatsapp.webview.address') }}" aria-label="Delivery addresses" data-testid="address-link">
+                @include('webview.partials.icon', ['name' => 'map-pin', 'class' => 'icon-5'])
+            </a>
+            <a class="icon-link" href="{{ route('whatsapp.webview.cart') }}" aria-label="Open basket" data-testid="cart-count" data-count-link="cart">
+                @include('webview.partials.icon', ['name' => 'shopping-basket', 'class' => 'icon-5'])
+                @if (($cartCount ?? 0) > 0)
+                    <span class="icon-count">{{ (int) $cartCount }}</span>
+                @endif
+            </a>
+        </div>
+    </div>
+</header>

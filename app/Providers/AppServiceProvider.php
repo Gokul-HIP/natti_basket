@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Contracts\PaymentGatewayInterface;
 use App\Enums\AdminRole;
+use App\Http\Middleware\EnsureWebviewSession;
 use App\Models\Area;
 use App\Models\Category;
 use App\Models\City;
@@ -38,6 +39,7 @@ use App\Services\SandboxPaymentGateway;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 
 class AppServiceProvider extends ServiceProvider
@@ -61,6 +63,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Livewire::addPersistentMiddleware([
+            EnsureWebviewSession::class,
+        ]);
+
         Paginator::defaultView('vendor.pagination.default');
         Paginator::defaultSimpleView('vendor.pagination.default-simple');
 

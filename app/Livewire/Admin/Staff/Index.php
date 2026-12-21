@@ -6,6 +6,7 @@ use App\Enums\AccountStatus;
 use App\Enums\AdminRole;
 use App\Models\StaffProfile;
 use App\Models\User;
+use App\Services\Auth\MobileNumberNormalizer;
 use App\Services\StaffManagementService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
@@ -139,10 +140,12 @@ class Index extends Component
             ->with(['staffProfile', 'roles'])
             ->when($this->search !== '', function ($q): void {
                 $term = '%'.trim($this->search).'%';
-                $q->where(function ($sub) use ($term): void {
+                $mobilePattern = app(MobileNumberNormalizer::class)->searchPattern($this->search);
+                $q->where(function ($sub) use ($term, $mobilePattern): void {
                     $sub->where('name', 'like', $term)
                         ->orWhere('email', 'like', $term)
                         ->orWhere('mobile_number', 'like', $term)
+                        ->when($mobilePattern !== null, fn ($mobile) => $mobile->orWhere('mobile_number', 'like', $mobilePattern))
                         ->orWhereHas('staffProfile', function ($profileQuery) use ($term): void {
                             $profileQuery->where('employee_code', 'like', $term)
                                 ->orWhere('designation', 'like', $term)

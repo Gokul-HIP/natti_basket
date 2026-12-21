@@ -149,7 +149,7 @@ class RazorpayPaymentGateway implements PaymentGatewayInterface
     }
 
     /**
-     * @return array{id: string, order_id: string, amount: int, currency: string, status: string}
+     * @return array{id: string, order_id: string, amount: int, currency: string, status: string, method: ?string}
      */
     public function fetchPayment(string $razorpayPaymentId): array
     {
@@ -174,6 +174,7 @@ class RazorpayPaymentGateway implements PaymentGatewayInterface
             'amount' => (int) ($body['amount'] ?? 0),
             'currency' => strtoupper((string) ($body['currency'] ?? '')),
             'status' => (string) ($body['status'] ?? ''),
+            'method' => isset($body['method']) && is_string($body['method']) ? $body['method'] : null,
         ];
     }
 

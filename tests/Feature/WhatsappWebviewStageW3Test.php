@@ -1,0 +1,970 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Contracts\PaymentGatewayInterface;
+use App\Enums\AddressType;
+use App\Enums\AdminNotificationType;
+use App\Enums\CheckoutPaymentAttemptStatus;
+use App\Enums\OrderPaymentMethod;
+use App\Enums\OrderPaymentRecordStatus;
+use App\Enums\OrderPaymentStatus;
+use App\Enums\UnitOfMeasure;
+use App\Events\AdminOperationalAlertOccurred;
+use App\Jobs\SendWhatsappOrderConfirmation;
+use App\Livewire\Storefront\Orders as StorefrontOrders;
+use App\Livewire\Webview\Checkout as WebviewCheckout;
+use App\Models\AdminAuditLog;
+use App\Models\Area;
+use App\Models\CartItem;
+use App\Models\Category;
+use App\Models\CheckoutPaymentAttempt;
+use App\Models\City;
+use App\Models\CustomerAddress;
+use App\Models\CustomerProfile;
+use App\Models\LocalStore;
+use App\Models\Order;
+use App\Models\OrderPayment;
+use App\Models\Product;
+use App\Models\ProductPackage;
+use App\Models\ServiceArea;
+use App\Models\StoreInventory;
+use App\Models\User;
+use App\Models\WhatsappOrderConfirmation;
+use App\Services\AuditLogger;
+use App\Services\CartService;
+use App\Services\CheckoutPaymentAttemptService;
+use App\Services\CustomerPortalService;
+use App\Services\WhatsappOrderLinkService;
+use Database\Seeders\RoleSeeder;
+use GuzzleHttp\Promise\PromiseInterface;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+/**
+ * Stage W3: Razorpay payment in the /w webview checkout. Razorpay and WhatsJet are always faked.
+ */
+class WhatsappWebviewStageW3Test extends TestCase
+{
+    use RefreshDatabase;
+
+    private const KEY_SECRET = 'test_secret_value';
+
+    private const WEBHOOK_SECRET = 'whsec_test_value';
+
+    private const ITEM_PAISE = 120000;
+
+    private const DELIVERY_PAISE = 3500;
+
+    private const GRAND_TOTAL_PAISE = 123500;
+
+    private int $razorpayOrderCounter = 0;
+
+    /** @var array<string, array{order_id: string, amount: int, status: string}> */
+    private array $remotePayments = [];
+
+    /** @var list<array{path: string, amount: int}> */
+    private array $refundCalls = [];
+
+    /** @var list<array<string, mixed>> */
+    private array $whatsJetCalls = [];
+
+    /** success | failed | down */
+    private string $whatsJetMode = 'success';
+
+    private Product $product;
+
+    private ProductPackage $package;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RoleSeeder::class);
+        Carbon::setTestNow(Carbon::parse('2026-12-21 10:00:00', 'Asia/Kolkata'));
+
+        config([
+            'payment.gateway' => 'razorpay',
+            'payment.razorpay.key_id' => 'rzp_test_key',
+            'payment.razorpay.key_secret' => self::KEY_SECRET,
+            'payment.razorpay.webhook_secret' => self::WEBHOOK_SECRET,
+            'payment.razorpay.base_url' => 'https://razorpay.test/v1',
+            'whatsjet.base_url' => 'https://whatsjet.test/api',
+            'whatsjet.vendor_uid' => 'vendor-uid',
+            'whatsjet.token' => 'whatsjet-token',
+        ]);
+        $this->app->forgetInstance(PaymentGatewayInterface::class);
+
+        $this->fakeExternalServices();
+
+        $category = Category::create(['name' => 'W3 Roots', 'slug' => 'w3-roots', 'is_active' => true]);
+        $this->product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'W3 Basmati',
+            'slug' => 'w3-basmati',
+            'sku' => 'W3BASMATI',
+            'unit_quantity' => 1,
+            'unit_of_measure' => UnitOfMeasure::Kilogram,
+            'actual_price_paise' => self::ITEM_PAISE + 1000,
+            'selling_price_paise' => self::ITEM_PAISE,
+            'is_active' => true,
+            'short_description' => 'W3 Basmati',
+        ]);
+        $this->package = ProductPackage::create([
+            'product_id' => $this->product->id,
+            'quantity' => 1,
+            'unit_of_measure' => UnitOfMeasure::Kilogram,
+            'selling_price_paise' => self::ITEM_PAISE,
+            'actual_price_paise' => self::ITEM_PAISE + 1000,
+            'is_default' => true,
+            'display_order' => 1,
+        ]);
+        $this->stockProduct('50.000');
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    public function test_pay_creates_one_attempt_and_double_click_refresh_and_back_reuse_it(): void
+    {
+        $shopper = $this->makeShopper('Asha', '+919876500001');
+
+        $first = $this->checkoutFor($shopper)->call('startPayment')->assertHasNoErrors();
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) $attempt->amount_paise);
+        $this->assertSame(CheckoutPaymentAttemptStatus::Initiated, $attempt->status);
+        $this->assertStringStartsWith('wv-', $attempt->idempotency_key);
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(1, $this->razorpayOrderCounter);
+
+        $js = $this->openedCheckoutJs($first);
+        $this->assertStringContainsString('webviewOpenRazorpay', $js);
+        $this->assertStringContainsString((string) $attempt->razorpay_order_id, $js);
+        $this->assertStringContainsString((string) self::GRAND_TOTAL_PAISE, $js);
+        $this->assertStringNotContainsString(self::KEY_SECRET, $js);
+
+        // Double click on the same component, a refresh (new component) and a back-button return all reuse it.
+        $first->call('startPayment')->call('startPayment');
+        $this->checkoutFor($shopper)->call('startPayment');
+
+        $this->assertSame(1, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(1, $this->razorpayOrderCounter);
+        $this->assertSame($attempt->razorpay_order_id, CheckoutPaymentAttempt::query()->sole()->razorpay_order_id);
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(1, AdminAuditLog::query()->where('action', 'webview.checkout.payment_started')->where('new_state->reused', false)->count());
+    }
+
+    public function test_pay_revalidates_on_the_server_and_creates_no_attempt_when_invalid(): void
+    {
+        $shopper = $this->makeShopper('Bala', '+919876500002');
+
+        // Below the minimum order (app setting): no attempt, no Razorpay order.
+        CartItem::query()->delete();
+        $smallCategory = Category::create(['name' => 'W3 Small', 'slug' => 'w3-small', 'is_active' => true]);
+        $small = Product::create([
+            'category_id' => $smallCategory->id,
+            'name' => 'W3 Small',
+            'slug' => 'w3-small-item',
+            'sku' => 'W3SMALL',
+            'unit_quantity' => 1,
+            'unit_of_measure' => UnitOfMeasure::Kilogram,
+            'actual_price_paise' => 6000,
+            'selling_price_paise' => 5000,
+            'is_active' => true,
+            'short_description' => 'Small',
+        ]);
+        $smallPack = ProductPackage::create([
+            'product_id' => $small->id,
+            'quantity' => 1,
+            'unit_of_measure' => UnitOfMeasure::Kilogram,
+            'selling_price_paise' => 5000,
+            'actual_price_paise' => 6000,
+            'is_default' => true,
+            'display_order' => 1,
+        ]);
+        $this->stockProduct('10.000', $small);
+        app(CartService::class)->add($shopper['profile']->user, $small->id, $smallPack->id, 1);
+
+        $this->checkoutFor($shopper)->call('startPayment')->assertSee('Minimum order');
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+
+        // A stale / tampered delivery date and a foreign address are rejected too.
+        app(CartService::class)->add($shopper['profile']->user, $this->product->id, $this->package->id, 1);
+        $component = $this->checkoutFor($shopper);
+        $component->set('scheduledDeliveryDate', '2026-12-21')->call('startPayment')->assertHasErrors(['scheduledDeliveryDate']);
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+
+        $other = $this->makeShopper('Chitra', '+919876500003');
+        $component = $this->checkoutFor($shopper);
+        $component->set('customerAddressId', $other['address']->id);
+        // The component resolves the selected address among the customer's own addresses only.
+        $component->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->latest('id')->first();
+        $this->assertNotNull($attempt);
+        $this->assertSame($shopper['address']->id, (int) $attempt->customer_address_id);
+    }
+
+    public function test_cart_change_creates_a_new_attempt_and_makes_the_old_one_unusable(): void
+    {
+        $shopper = $this->makeShopper('Devi', '+919876500004');
+
+        $this->checkoutFor($shopper)->call('startPayment');
+        $old = CheckoutPaymentAttempt::query()->sole();
+
+        app(CartService::class)->add($shopper['profile']->user, $this->product->id, $this->package->id, 1);
+
+        $this->checkoutFor($shopper)->call('startPayment');
+
+        $this->assertSame(2, CheckoutPaymentAttempt::query()->count());
+        $new = CheckoutPaymentAttempt::query()->where('id', '!=', $old->id)->sole();
+        $this->assertSame(CheckoutPaymentAttemptStatus::Superseded, $old->fresh()->status);
+        $this->assertSame(CheckoutPaymentAttemptStatus::Initiated, $new->status);
+        $this->assertNotSame($old->razorpay_order_id, $new->razorpay_order_id);
+        $this->assertSame(self::GRAND_TOTAL_PAISE + self::ITEM_PAISE, (int) $new->amount_paise);
+
+        // Money that still lands on the old Razorpay order creates no order and is refunded, never kept silently.
+        $this->registerRemotePayment('pay_old_tab', (string) $old->razorpay_order_id, (int) $old->amount_paise);
+        $this->postWebhook('evt_old_tab', 'payment.captured', (string) $old->razorpay_order_id, 'pay_old_tab', (int) $old->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'unfulfilled']);
+
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame([['path' => 'payments/pay_old_tab/refund', 'amount' => (int) $old->amount_paise]], $this->refundCalls);
+        $this->assertSame('processed', $old->fresh()->gateway_response_snapshot['unfulfilled_refund']['status']);
+    }
+
+    public function test_wrong_signature_and_wrong_amount_are_rejected(): void
+    {
+        $shopper = $this->makeShopper('Eswar', '+919876500005');
+        $component = $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+
+        $this->registerRemotePayment('pay_sig', $razorpayOrderId, (int) $attempt->amount_paise);
+        $component->call('confirmRazorpayPayment', 'pay_sig', $razorpayOrderId, 'forged-signature')
+            ->assertNoRedirect()
+            ->assertSee('could not verify that payment');
+
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(CheckoutPaymentAttemptStatus::Initiated, $attempt->fresh()->status);
+        $this->assertSame(1, AdminAuditLog::query()->where('action', 'webview.checkout.payment_rejected')->where('new_state->reason', 'invalid_signature')->count());
+
+        // A genuine signature for a payment whose captured amount differs from the server amount creates no order.
+        $this->registerRemotePayment('pay_short', $razorpayOrderId, 100);
+        $component->call('confirmRazorpayPayment', 'pay_short', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_short'));
+
+        $this->assertSame(0, Order::query()->count());
+        $failed = $attempt->fresh();
+        $this->assertSame(CheckoutPaymentAttemptStatus::Failed, $failed->status);
+        $this->assertSame('amount_mismatch', $failed->failure_code);
+        $this->assertSame(1, CartItem::query()->whereNull('committed_order_id')->count());
+    }
+
+    public function test_another_customer_cannot_use_or_view_the_attempt_or_the_order(): void
+    {
+        $owner = $this->makeShopper('Farida', '+919876500006');
+        $intruder = $this->makeShopper('Gopal', '+919876500007');
+
+        $this->checkoutFor($owner)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+        $this->registerRemotePayment('pay_owner', $razorpayOrderId, (int) $attempt->amount_paise);
+
+        // The intruder holds a perfectly valid signature but the attempt is not theirs.
+        $this->checkoutFor($intruder)
+            ->call('confirmRazorpayPayment', 'pay_owner', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_owner'))
+            ->assertNoRedirect();
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(CheckoutPaymentAttemptStatus::Initiated, $attempt->fresh()->status);
+
+        $this->actingAs($intruder['profile']->user, 'webview')
+            ->get(route('whatsapp.webview.order-confirmation', ['publicReference' => $attempt->public_reference]))
+            ->assertNotFound();
+
+        $this->checkoutFor($owner)->call('confirmRazorpayPayment', 'pay_owner', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_owner'));
+        $order = Order::query()->sole();
+
+        foreach ([$attempt->public_reference, $order->order_code] as $reference) {
+            $this->actingAs($intruder['profile']->user, 'webview')
+                ->get(route('whatsapp.webview.order-confirmation', ['publicReference' => $reference]))
+                ->assertNotFound();
+
+            $this->actingAs($owner['profile']->user, 'webview')
+                ->get(route('whatsapp.webview.order-confirmation', ['publicReference' => $reference]))
+                ->assertOk()
+                ->assertSee($order->order_code);
+        }
+
+        $this->assertSame(1, CartItem::query()->whereNull('committed_order_id')->count(), 'The intruder basket stays untouched.');
+    }
+
+    public function test_callback_then_webhook_create_exactly_one_order_with_server_totals(): void
+    {
+        $shopper = $this->makeShopper('Hari', '+919876500008');
+        $component = $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+        $this->registerRemotePayment('pay_one', $razorpayOrderId, (int) $attempt->amount_paise);
+
+        $component->call('confirmRazorpayPayment', 'pay_one', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_one'))
+            ->assertRedirect(route('whatsapp.webview.order-confirmation', ['publicReference' => $attempt->public_reference]));
+
+        $order = Order::query()->sole();
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) $order->payable_amount_paise);
+        $this->assertSame((int) $attempt->amount_paise, (int) $order->payable_amount_paise);
+        $this->assertSame(OrderPaymentStatus::Paid, $order->payment_status);
+        $this->assertSame('2026-12-22', $order->scheduled_delivery_date->toDateString());
+        $this->assertSame(CheckoutPaymentAttemptStatus::Completed, $attempt->fresh()->status);
+        $this->assertSame($order->id, (int) $attempt->fresh()->order_id);
+        $this->assertSame(0, CartItem::query()->whereNull('committed_order_id')->count(), 'Cart is cleared once the order exists.');
+        $this->assertSame(1, OrderPayment::query()->where('status', OrderPaymentRecordStatus::Paid)->count());
+
+        // The backup webhook for the very same capture finds the finished attempt and returns it.
+        $this->postWebhook('evt_after_callback', 'payment.captured', $razorpayOrderId, 'pay_one', (int) $attempt->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'duplicate']);
+        $this->postWebhook('evt_order_paid', 'order.paid', $razorpayOrderId, 'pay_one', (int) $attempt->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'duplicate']);
+
+        // And a second browser callback (refresh on the success handler) is equally harmless.
+        $this->checkoutFor($shopper)
+            ->call('confirmRazorpayPayment', 'pay_one', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_one'))
+            ->assertRedirect(route('whatsapp.webview.order-confirmation', ['publicReference' => $attempt->public_reference]));
+
+        $this->assertSame(1, Order::query()->count());
+        $this->assertSame(1, OrderPayment::query()->count());
+        $outcomes = AdminAuditLog::query()
+            ->where('action', 'checkout.payment_attempt_capture_processed')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (AdminAuditLog $log): mixed => $log->new_state['outcome'] ?? null)
+            ->all();
+        $this->assertSame(['won', 'duplicate', 'duplicate', 'duplicate'], $outcomes);
+    }
+
+    public function test_webhook_alone_finishes_the_order_when_the_customer_closes_the_tab(): void
+    {
+        $shopper = $this->makeShopper('Indu', '+919876500009');
+        $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+
+        // Before the webhook arrives the confirmation page says "confirming" and refreshes itself.
+        $reference = route('whatsapp.webview.order-confirmation', ['publicReference' => $attempt->public_reference]);
+        $this->actingAs($shopper['profile']->user, 'webview')
+            ->get($reference)
+            ->assertOk()
+            ->assertSee('Confirming your payment')
+            ->assertSee('wire:poll', false)
+            ->assertDontSee('Order Confirmed');
+
+        $this->postWebhook('evt_tab_closed', 'payment.captured', $razorpayOrderId, 'pay_tab', (int) $attempt->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'won']);
+
+        $order = Order::query()->sole();
+        $this->actingAs($shopper['profile']->user, 'webview')
+            ->get($reference)
+            ->assertOk()
+            ->assertSee('Order Confirmed')
+            ->assertDontSee('wire:poll', false)
+            ->assertSee($order->order_code)
+            ->assertSee('Tuesday, 22 December 2026')
+            ->assertSee('W3 Basmati')
+            ->assertSee('₹1,235')
+            ->assertSee('Paid');
+
+        // A duplicate delivery of the same event changes nothing.
+        $this->postWebhook('evt_tab_closed', 'payment.captured', $razorpayOrderId, 'pay_tab', (int) $attempt->amount_paise)->assertOk();
+        $this->assertSame(1, Order::query()->count());
+    }
+
+    public function test_paid_but_out_of_stock_creates_no_order_and_takes_the_refund_path_once(): void
+    {
+        $shopper = $this->makeShopper('Jaya', '+919876500010');
+        $component = $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+        $this->registerRemotePayment('pay_stockout', $razorpayOrderId, (int) $attempt->amount_paise);
+
+        // Stock disappears after the customer opened Razorpay but before the capture is finalized.
+        StoreInventory::query()->update(['quantity_on_hand' => '0.000']);
+
+        $component->call('confirmRazorpayPayment', 'pay_stockout', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_stockout'))
+            ->assertRedirect(route('whatsapp.webview.order-confirmation', ['publicReference' => $attempt->public_reference]));
+
+        $this->assertSame(0, Order::query()->count());
+        $failed = $attempt->fresh();
+        $this->assertSame(CheckoutPaymentAttemptStatus::Failed, $failed->status);
+        $this->assertSame('order_creation_failed', $failed->failure_code);
+        $this->assertSame('pay_stockout', $failed->razorpay_payment_id);
+        $this->assertSame('processed', $failed->gateway_response_snapshot['unfulfilled_refund']['status']);
+        $this->assertSame([['path' => 'payments/pay_stockout/refund', 'amount' => (int) $attempt->amount_paise]], $this->refundCalls);
+        $this->assertSame(1, CartItem::query()->whereNull('committed_order_id')->count(), 'The basket is kept.');
+
+        $this->actingAs($shopper['profile']->user, 'webview')
+            ->get(route('whatsapp.webview.order-confirmation', ['publicReference' => $attempt->public_reference]))
+            ->assertOk()
+            ->assertSee('We could not place your order')
+            ->assertSee('being refunded')
+            ->assertDontSee('Order Confirmed');
+
+        // Webhook retries and a second callback never send a second refund or create an order.
+        $this->postWebhook('evt_stockout', 'payment.captured', $razorpayOrderId, 'pay_stockout', (int) $attempt->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'unfulfilled']);
+        $this->postWebhook('evt_stockout_retry', 'payment.captured', $razorpayOrderId, 'pay_stockout', (int) $attempt->amount_paise)->assertOk();
+
+        $this->assertSame(0, Order::query()->count());
+        $this->assertCount(1, $this->refundCalls);
+        $this->assertSame(0, count($this->whatsJetCalls), 'No order confirmation for a refunded payment.');
+    }
+
+    public function test_failed_cancelled_or_dismissed_payment_keeps_the_cart_and_creates_no_order(): void
+    {
+        $shopper = $this->makeShopper('Kiran', '+919876500011');
+        $component = $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+
+        $component->call('paymentDismissed')
+            ->assertSee('Payment was not completed')
+            ->call('paymentFailed')
+            ->assertSee('did not go through');
+
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(1, CartItem::query()->whereNull('committed_order_id')->count());
+        $this->assertSame(CheckoutPaymentAttemptStatus::Initiated, $attempt->fresh()->status);
+
+        // Retrying after a dismissed modal reuses the same Razorpay order.
+        $component->call('startPayment');
+        $this->assertSame(1, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(1, $this->razorpayOrderCounter);
+
+        // Razorpay reports the payment as failed: the attempt is closed, a retry opens a fresh one.
+        $this->postWebhook('evt_failed', 'payment.failed', (string) $attempt->razorpay_order_id, 'pay_failed', (int) $attempt->amount_paise, 'failed')
+            ->assertOk()
+            ->assertJson(['status' => 'failed']);
+        $this->assertSame(CheckoutPaymentAttemptStatus::Failed, $attempt->fresh()->status);
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(1, CartItem::query()->whereNull('committed_order_id')->count());
+
+        $this->actingAs($shopper['profile']->user, 'webview')
+            ->get(route('whatsapp.webview.order-confirmation', ['publicReference' => $attempt->public_reference]))
+            ->assertOk()
+            ->assertSee('Payment failed')
+            ->assertSee('Back to Checkout');
+
+        $this->checkoutFor($shopper)->call('startPayment');
+        $this->assertSame(2, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(2, $this->razorpayOrderCounter);
+    }
+
+    public function test_unconfirmed_callback_redirects_to_the_pending_page_until_the_webhook_arrives(): void
+    {
+        $shopper = $this->makeShopper('Latha', '+919876500012');
+        $component = $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+
+        $this->registerRemotePayment('pay_auth', $razorpayOrderId, (int) $attempt->amount_paise, 'authorized');
+        $component->call('confirmRazorpayPayment', 'pay_auth', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_auth'))
+            ->assertRedirect(route('whatsapp.webview.order-confirmation', ['publicReference' => $attempt->public_reference]));
+
+        $this->assertSame(0, Order::query()->count());
+        $this->actingAs($shopper['profile']->user, 'webview')
+            ->get(route('whatsapp.webview.order-confirmation', ['publicReference' => $attempt->public_reference]))
+            ->assertSee('Confirming your payment');
+
+        $this->postWebhook('evt_auth_captured', 'payment.captured', $razorpayOrderId, 'pay_auth', (int) $attempt->amount_paise)->assertOk();
+        $this->assertSame(1, Order::query()->count());
+    }
+
+    public function test_whatsapp_confirmation_is_sent_once_with_order_reference_total_and_delivery_date(): void
+    {
+        $shopper = $this->makeShopper('Meena', '+919876500013');
+        $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+
+        $this->postWebhook('evt_wa_1', 'payment.captured', $razorpayOrderId, 'pay_wa', (int) $attempt->amount_paise)->assertOk();
+        $this->postWebhook('evt_wa_2', 'order.paid', $razorpayOrderId, 'pay_wa', (int) $attempt->amount_paise)->assertOk();
+        $this->checkoutFor($shopper)->call('confirmRazorpayPayment', 'pay_wa', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_wa'));
+
+        $order = Order::query()->sole();
+        $this->assertCount(1, $this->whatsJetCalls);
+        $call = $this->whatsJetCalls[0];
+        $this->assertSame('919876500013', $call['phone_number']);
+        $this->assertStringContainsString($order->order_code, $call['message_body']);
+        $this->assertStringContainsString('₹1,235', $call['message_body']);
+        $this->assertStringContainsString('Tue, 22 Dec 2026', $call['message_body']);
+
+        $confirmation = WhatsappOrderConfirmation::query()->sole();
+        $this->assertSame($order->id, (int) $confirmation->order_id);
+        $this->assertSame(WhatsappOrderConfirmation::STATUS_SENT, $confirmation->status);
+        $this->assertNotNull($confirmation->sent_at);
+
+        // Re-running the job for the same order never sends a second message.
+        SendWhatsappOrderConfirmation::dispatchSync($order->id);
+        $this->assertCount(1, $this->whatsJetCalls);
+        $this->assertSame(1, WhatsappOrderConfirmation::query()->count());
+    }
+
+    public function test_whatsapp_failure_never_breaks_the_order_and_is_not_retried_endlessly(): void
+    {
+        $this->whatsJetMode = 'failed';
+        $shopper = $this->makeShopper('Nalini', '+919876500014');
+        $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+
+        $this->postWebhook('evt_wa_fail', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_wa_fail', (int) $attempt->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'won']);
+
+        $order = Order::query()->sole();
+        $this->assertSame(OrderPaymentStatus::Paid, $order->payment_status);
+        $this->assertSame(CheckoutPaymentAttemptStatus::Completed, $attempt->fresh()->status);
+
+        $confirmation = WhatsappOrderConfirmation::query()->sole();
+        $this->assertSame(WhatsappOrderConfirmation::STATUS_FAILED, $confirmation->status);
+        $this->assertSame('whatsjet_rejected', $confirmation->failure_reason);
+        $this->assertNotNull($confirmation->failed_at);
+        $this->assertCount(1, $this->whatsJetCalls);
+
+        // "failed" from WhatsJet is final: replays and re-dispatches do not call WhatsJet again.
+        $this->postWebhook('evt_wa_fail_again', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_wa_fail', (int) $attempt->amount_paise)->assertOk();
+        SendWhatsappOrderConfirmation::dispatchSync($order->id);
+        $this->assertCount(1, $this->whatsJetCalls);
+        $this->assertSame(1, Order::query()->count());
+    }
+
+    public function test_whatsapp_outage_leaves_the_confirmation_retryable_and_a_later_run_sends_it_once(): void
+    {
+        $this->whatsJetMode = 'down';
+        $shopper = $this->makeShopper('Omana', '+919876500015');
+        $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+
+        $this->postWebhook('evt_wa_down', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_wa_down', (int) $attempt->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'won']);
+
+        $order = Order::query()->sole();
+        $confirmation = WhatsappOrderConfirmation::query()->sole();
+        $this->assertSame(WhatsappOrderConfirmation::STATUS_PENDING, $confirmation->status);
+        $this->assertSame('whatsjet_unreachable', $confirmation->failure_reason);
+        $this->assertNull($confirmation->sent_at);
+
+        $this->whatsJetMode = 'success';
+        SendWhatsappOrderConfirmation::dispatchSync($order->id);
+        SendWhatsappOrderConfirmation::dispatchSync($order->id);
+
+        $this->assertSame(WhatsappOrderConfirmation::STATUS_SENT, $confirmation->fresh()->status);
+        $this->assertCount(2, $this->whatsJetCalls, 'One failed attempt during the outage and exactly one successful send.');
+    }
+
+    public function test_main_storefront_orders_never_send_a_webview_whatsapp_confirmation(): void
+    {
+        $shopper = $this->makeShopper('Padma', '+919876500016');
+        $user = $shopper['profile']->user;
+
+        $started = app(CheckoutPaymentAttemptService::class)->initiate($user, [
+            'customer_address_id' => $shopper['address']->id,
+            'scheduled_delivery_date' => '2026-12-22',
+            'delivery_slot' => 'morning',
+            'payment_method' => 'upi',
+            'idempotency_key' => 'main-site-key-1',
+        ]);
+        $attempt = $started['attempt'];
+
+        $this->postWebhook('evt_main', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_main', (int) $attempt->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'won']);
+
+        $this->assertSame(1, Order::query()->count());
+        $this->assertSame(0, WhatsappOrderConfirmation::query()->count());
+        $this->assertCount(0, $this->whatsJetCalls);
+    }
+
+    public function test_checkout_page_loads_plain_razorpay_script_without_browser_storage_keys(): void
+    {
+        $shopper = $this->makeShopper('Qamar', '+919876500017');
+
+        $html = $this->actingAs($shopper['profile']->user, 'webview')
+            ->get('/w/checkout')
+            ->assertOk()
+            ->assertSee('webview/js/razorpay-checkout.js', false)
+            ->assertSee('data-testid="checkout-pay-btn"', false)
+            ->assertDontSee('Payment coming next')
+            ->getContent();
+
+        $this->assertDoesNotMatchRegularExpression('/\b(localStorage|sessionStorage)\b/', (string) $html);
+
+        $script = File::get(public_path('webview/js/razorpay-checkout.js'));
+        $this->assertDoesNotMatchRegularExpression('/\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b/', $script);
+        $this->assertStringContainsString('checkout.razorpay.com/v1/checkout.js', $script);
+        $this->assertStringNotContainsString('key_secret', $script);
+    }
+
+    /**
+     * @return array<string, array{0: ?string, 1: OrderPaymentMethod, 2: string}>
+     */
+    public static function razorpayMethods(): array
+    {
+        return [
+            'card' => ['card', OrderPaymentMethod::Card, 'Card'],
+            'upi' => ['upi', OrderPaymentMethod::Upi, 'UPI'],
+            'netbanking' => ['netbanking', OrderPaymentMethod::Netbanking, 'Netbanking'],
+            'wallet' => ['wallet', OrderPaymentMethod::Wallet, 'Wallet'],
+            'unsupported method falls back to online' => ['paylater', OrderPaymentMethod::Online, 'Online payment'],
+            'missing method falls back to online' => [null, OrderPaymentMethod::Online, 'Online payment'],
+        ];
+    }
+
+    #[DataProvider('razorpayMethods')]
+    public function test_the_real_razorpay_method_from_the_verified_payment_is_stored_via_callback(?string $razorpayMethod, OrderPaymentMethod $expected, string $label): void
+    {
+        $shopper = $this->makeShopper('Rani', '+919876500018');
+        $component = $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+
+        $this->assertSame(OrderPaymentMethod::Online, $attempt->payment_method, 'The webview does not guess a method before Razorpay reports it.');
+
+        $this->registerRemotePayment('pay_method', $razorpayOrderId, (int) $attempt->amount_paise, 'captured', $razorpayMethod);
+        $component->call('confirmRazorpayPayment', 'pay_method', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_method'));
+
+        $this->assertStoredMethodAndLabels($expected, $label);
+    }
+
+    #[DataProvider('razorpayMethods')]
+    public function test_the_real_razorpay_method_from_the_webhook_payload_is_stored(?string $razorpayMethod, OrderPaymentMethod $expected, string $label): void
+    {
+        $shopper = $this->makeShopper('Sana', '+919876500019');
+        $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+
+        $this->postWebhook('evt_method', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_method_wh', (int) $attempt->amount_paise, 'captured', $razorpayMethod)
+            ->assertOk()
+            ->assertJson(['status' => 'won']);
+
+        $this->assertStoredMethodAndLabels($expected, $label);
+    }
+
+    public function test_storefront_attempts_with_a_chosen_method_keep_it_whatever_razorpay_reports(): void
+    {
+        $shopper = $this->makeShopper('Tara', '+919876500020');
+        $attempt = app(CheckoutPaymentAttemptService::class)->initiate($shopper['profile']->user, [
+            'customer_address_id' => $shopper['address']->id,
+            'scheduled_delivery_date' => '2026-12-22',
+            'delivery_slot' => 'morning',
+            'payment_method' => 'netbanking',
+            'idempotency_key' => 'main-site-method-key',
+        ])['attempt'];
+
+        $this->postWebhook('evt_main_method', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_main_method', (int) $attempt->amount_paise, 'captured', 'card')
+            ->assertOk()
+            ->assertJson(['status' => 'won']);
+
+        $this->assertSame(OrderPaymentMethod::Netbanking, OrderPayment::query()->sole()->payment_method);
+    }
+
+    public function test_webview_callback_audit_entries_name_the_customer_as_the_actor(): void
+    {
+        $shopper = $this->makeShopper('Uma', '+919876500021');
+        $customerId = (int) $shopper['profile']->user->id;
+        $component = $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+
+        $this->registerRemotePayment('pay_audit', $razorpayOrderId, (int) $attempt->amount_paise, 'captured', 'upi');
+        $component->call('confirmRazorpayPayment', 'pay_audit', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_audit'));
+
+        foreach (['webview.checkout.payment_started', 'checkout.payment_attempt_capture_processed', 'webview.checkout.payment_confirmed'] as $action) {
+            $log = AdminAuditLog::query()->where('action', $action)->sole();
+            $this->assertSame($customerId, (int) $log->actor_id, $action.' must name the customer.');
+        }
+
+        $this->assertNull(AdminAuditLog::query()->where('action', 'checkout.payment_attempt_capture_processed')->sole()->new_state['source'] ?? null);
+    }
+
+    public function test_webhook_finalized_payments_are_audited_with_the_system_source_and_no_actor(): void
+    {
+        $shopper = $this->makeShopper('Vani', '+919876500022');
+        $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+
+        $this->postWebhook('evt_audit_source', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_audit_wh', (int) $attempt->amount_paise, 'captured', 'card')
+            ->assertOk()
+            ->assertJson(['status' => 'won']);
+
+        $log = AdminAuditLog::query()->where('action', 'checkout.payment_attempt_capture_processed')->sole();
+        $this->assertNull($log->actor_id);
+        $this->assertSame('system/razorpay-webhook', $log->new_state['source']);
+        $this->assertSame('won', $log->new_state['outcome']);
+    }
+
+    public function test_audit_entries_outside_a_webview_or_webhook_context_are_unchanged(): void
+    {
+        $admin = User::factory()->create();
+        $this->actingAs($admin);
+
+        $entry = app(AuditLogger::class)->log(action: 'main.site.check', newState: ['k' => 'v']);
+
+        $this->assertSame((int) $admin->id, (int) $entry->actor_id);
+        $this->assertSame(['k' => 'v'], $entry->new_state);
+
+        $other = User::factory()->create();
+        $nested = AuditLogger::withContext(fn () => app(AuditLogger::class)->log(action: 'main.site.nested'), (int) $other->id, 'system/test');
+        $this->assertSame((int) $other->id, (int) $nested->actor_id);
+        $this->assertSame('system/test', $nested->new_state['source']);
+        $after = app(AuditLogger::class)->log(action: 'main.site.after');
+        $this->assertSame((int) $admin->id, (int) $after->actor_id);
+        $this->assertNull($after->new_state);
+    }
+
+    public function test_an_amount_mismatch_capture_raises_the_admin_alert_creates_no_order_and_triggers_no_refund(): void
+    {
+        Event::fake([AdminOperationalAlertOccurred::class]);
+
+        $shopper = $this->makeShopper('Wafa', '+919876500023');
+        $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $paidPaise = (int) $attempt->amount_paise - 5000;
+
+        $this->postWebhook('evt_mismatch', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_short', $paidPaise, 'captured', 'upi')
+            ->assertOk()
+            ->assertJson(['status' => 'mismatch']);
+
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(0, OrderPayment::query()->count());
+        $fresh = $attempt->fresh();
+        $this->assertSame(CheckoutPaymentAttemptStatus::Failed, $fresh->status);
+        $this->assertSame('amount_mismatch', $fresh->failure_code);
+        $this->assertSame([], $this->refundCalls, 'A mismatch is raised to an admin; it is never refunded automatically.');
+
+        Event::assertDispatchedTimes(AdminOperationalAlertOccurred::class, 1);
+        Event::assertDispatched(
+            AdminOperationalAlertOccurred::class,
+            fn (AdminOperationalAlertOccurred $event): bool => $event->type === AdminNotificationType::PaymentAmountMismatch
+                && $event->relatedId === $attempt->id
+                && ($event->meta['captured_paise'] ?? null) === $paidPaise
+                && ($event->meta['expected_paise'] ?? null) === (int) $attempt->amount_paise,
+        );
+
+        // A repeat of the same webhook neither creates an order nor raises a second refund or order.
+        $this->postWebhook('evt_mismatch_2', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_short', $paidPaise, 'captured', 'upi')->assertOk();
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame([], $this->refundCalls);
+    }
+
+    private function assertStoredMethodAndLabels(OrderPaymentMethod $expected, string $label): void
+    {
+        $order = Order::query()->sole();
+        $payment = OrderPayment::query()->where('order_id', $order->id)->sole();
+
+        $this->assertSame($expected, $payment->payment_method);
+        $this->assertSame($expected, CheckoutPaymentAttempt::query()->sole()->payment_method);
+        $this->assertSame($label, $payment->payment_method->label(), 'Admin order and payment screens use the enum label.');
+        $this->assertSame($label, StorefrontOrders::paymentMethodLabel($order->load('payments')), 'The storefront order page uses the same label.');
+    }
+
+    private function fakeExternalServices(): void
+    {
+        Http::fake(function (Request $request): PromiseInterface {
+            $url = $request->url();
+            $path = ltrim((string) parse_url($url, PHP_URL_PATH), '/');
+
+            if (str_contains($url, 'razorpay.test')) {
+                if ($request->method() === 'POST' && str_ends_with($url, '/orders')) {
+                    $this->razorpayOrderCounter++;
+
+                    return Http::response([
+                        'id' => 'order_wv_'.$this->razorpayOrderCounter,
+                        'amount' => (int) $request['amount'],
+                        'currency' => 'INR',
+                    ]);
+                }
+
+                if ($request->method() === 'POST' && str_contains($url, '/refund')) {
+                    $this->refundCalls[] = [
+                        'path' => preg_replace('#^v1/#', '', $path),
+                        'amount' => (int) $request['amount'],
+                    ];
+
+                    return Http::response(['id' => 'rfnd_test', 'status' => 'processed']);
+                }
+
+                if ($request->method() === 'GET' && str_contains($url, '/payments/')) {
+                    $paymentId = basename($path);
+                    $remote = $this->remotePayments[$paymentId] ?? null;
+
+                    if ($remote === null) {
+                        return Http::response(['error' => 'not found'], 404);
+                    }
+
+                    return Http::response(array_filter([
+                        'id' => $paymentId,
+                        'order_id' => $remote['order_id'],
+                        'amount' => $remote['amount'],
+                        'currency' => 'INR',
+                        'status' => $remote['status'],
+                        'method' => $remote['method'] ?? null,
+                    ], fn (mixed $value): bool => $value !== null));
+                }
+            }
+
+            if (str_contains($url, 'whatsjet.test')) {
+                $this->whatsJetCalls[] = $request->data();
+
+                return match ($this->whatsJetMode) {
+                    'failed' => Http::response(['result' => 'failed', 'message' => 'Outside the 24 hour window.'], 200),
+                    'down' => Http::response('Service unavailable', 503),
+                    default => Http::response(['result' => 'success']),
+                };
+            }
+
+            return Http::response(['error' => 'unexpected request'], 500);
+        });
+        Http::preventStrayRequests();
+    }
+
+    private function registerRemotePayment(string $paymentId, string $razorpayOrderId, int $amount, string $status = 'captured', ?string $method = null): void
+    {
+        $this->remotePayments[$paymentId] = ['order_id' => $razorpayOrderId, 'amount' => $amount, 'status' => $status, 'method' => $method];
+    }
+
+    private function signature(string $razorpayOrderId, string $paymentId): string
+    {
+        return hash_hmac('sha256', $razorpayOrderId.'|'.$paymentId, self::KEY_SECRET);
+    }
+
+    private function postWebhook(string $eventId, string $event, string $razorpayOrderId, string $paymentId, int $amount, string $status = 'captured', ?string $method = null): TestResponse
+    {
+        // The webhook is a separate server request: it never inherits the webview default guard of a prior test call.
+        $this->app['auth']->shouldUse('web');
+
+        $raw = json_encode([
+            'event' => $event,
+            'payload' => ['payment' => ['entity' => array_filter([
+                'id' => $paymentId,
+                'order_id' => $razorpayOrderId,
+                'amount' => $amount,
+                'currency' => 'INR',
+                'status' => $status,
+                'method' => $method,
+            ], fn (mixed $value): bool => $value !== null)]],
+        ], JSON_THROW_ON_ERROR);
+
+        return $this->call('POST', '/webhooks/razorpay', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_X_RAZORPAY_SIGNATURE' => hash_hmac('sha256', $raw, self::WEBHOOK_SECRET),
+            'HTTP_X_RAZORPAY_EVENT_ID' => $eventId,
+        ], $raw);
+    }
+
+    /**
+     * @param  array{profile: CustomerProfile, address: CustomerAddress}  $shopper
+     */
+    private function checkoutFor(array $shopper): Testable
+    {
+        return Livewire::actingAs($shopper['profile']->user, 'webview')->test(WebviewCheckout::class);
+    }
+
+    private function openedCheckoutJs(Testable $component): string
+    {
+        return (string) json_encode($component->effects['xjs'] ?? []);
+    }
+
+    /**
+     * A webview customer with a ₹1,200 basket, a serviceable ₹35-delivery address and a WhatsApp order link.
+     *
+     * @return array{profile: CustomerProfile, address: CustomerAddress}
+     */
+    private function makeShopper(string $name, string $mobile): array
+    {
+        $this->app['auth']->shouldUse('web');
+
+        $profile = app(CustomerPortalService::class)->registerFromWhatsapp($name, $mobile);
+        app(WhatsappOrderLinkService::class)->issue($profile, ltrim($mobile, '+'));
+
+        $city = City::query()->firstOrCreate(
+            ['name' => 'Bengaluru'],
+            ['state' => 'Karnataka', 'country_code' => 'IN', 'is_active' => true],
+        );
+        $area = Area::query()->firstOrCreate(
+            ['city_id' => $city->id, 'name' => 'W3 Area'],
+            ['is_active' => true],
+        );
+        $serviceArea = ServiceArea::query()->create([
+            'area_id' => $area->id,
+            'pincode' => '5604'.str_pad((string) random_int(10, 99), 2, '0', STR_PAD_LEFT),
+            'delivery_charge_paise' => self::DELIVERY_PAISE,
+            'is_active' => true,
+        ])->fresh(['area.city']);
+
+        $address = CustomerAddress::query()->create([
+            'customer_profile_id' => $profile->id,
+            'address_type' => AddressType::Home,
+            'recipient_name' => $name,
+            'recipient_mobile' => $mobile,
+            'address_line_1' => '7 Harvest Lane',
+            'city_id' => $city->id,
+            'area_id' => $area->id,
+            'service_area_id' => $serviceArea->id,
+            'city' => $city->name,
+            'area' => $area->name,
+            'pincode' => $serviceArea->pincode,
+            'is_default' => true,
+            'is_active' => true,
+        ]);
+
+        app(CartService::class)->add($profile->user, $this->product->id, $this->package->id, 1);
+
+        return ['profile' => $profile, 'address' => $address];
+    }
+
+    private function stockProduct(string $onHand, ?Product $product = null): void
+    {
+        $city = City::query()->firstOrCreate(
+            ['name' => 'Bengaluru'],
+            ['state' => 'Karnataka', 'country_code' => 'IN', 'is_active' => true],
+        );
+        $area = Area::query()->firstOrCreate(
+            ['city_id' => $city->id, 'name' => 'W3 Hub Area'],
+            ['is_active' => true],
+        );
+        $store = LocalStore::query()->firstOrCreate(
+            ['name' => 'W3 Hub'],
+            [
+                'store_code' => 'W3HUB01',
+                'contact_person' => 'Hub Lead',
+                'mobile_number' => '9876500998',
+                'email' => 'w3hub@naatibasket.test',
+                'address' => 'Hub Rd',
+                'city_id' => $city->id,
+                'area_id' => $area->id,
+                'is_active' => true,
+            ],
+        );
+
+        StoreInventory::query()->updateOrCreate(
+            ['local_store_id' => $store->id, 'product_id' => ($product ?? $this->product)->id],
+            ['quantity_on_hand' => $onHand, 'reserved_quantity' => '0.000', 'is_active' => true],
+        );
+    }
+}

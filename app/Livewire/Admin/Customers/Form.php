@@ -10,6 +10,7 @@ use App\Enums\RegistrationSource;
 use App\Enums\ServiceAreaMatchType;
 use App\Models\CustomerProfile;
 use App\Models\User;
+use App\Services\Auth\UserMobileDirectory;
 use App\Services\CustomerManagementService;
 use App\Support\ServiceabilityQuery;
 use Illuminate\Contracts\View\View;
@@ -136,8 +137,7 @@ class Form extends Component
                 'required',
                 'string',
                 'max:20',
-                'regex:/^[0-9+\-\s]{10,20}$/',
-                Rule::unique(User::class, 'mobile_number')->ignore($userId),
+                app(UserMobileDirectory::class)->rule($userId),
             ],
             'alternate_mobile_number' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s]{10,20}$/'],
             'date_of_birth' => ['nullable', 'date', 'before:today'],

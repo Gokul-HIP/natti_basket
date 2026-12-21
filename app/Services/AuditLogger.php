@@ -8,6 +8,14 @@ use Illuminate\Database\Eloquent\Model;
 class AuditLogger
 {
     /**
+     * Actor and source applied to every entry logged inside withContext(). Both are null outside it,
+     * which leaves the logger behaving exactly as before (actor = the default guard user).
+     */
+    private static ?int $contextActorId = null;
+
+    private static ?string $contextSource = null;
+
+    /**
      * Sensitive keys stripped before persisting audit state snapshots.
      *
      * @var list<string>
@@ -23,6 +31,34 @@ class AuditLogger
     ];
 
     /**
+     * Run a callback so that audit entries written inside it carry an explicit actor and/or source.
+     *
+     * Used where the default auth guard cannot identify who acted: /w (webview) work that runs under the
+     * storefront guard, and Razorpay webhooks, which have no user at all and are recorded with a system
+     * source instead. The previous context is restored afterwards, so calls may be nested.
+     *
+     * @template TReturn
+     *
+     * @param  callable(): TReturn  $callback
+     * @return TReturn
+     */
+    public static function withContext(callable $callback, ?int $actorId = null, ?string $source = null): mixed
+    {
+        $previousActorId = self::$contextActorId;
+        $previousSource = self::$contextSource;
+
+        self::$contextActorId = $actorId ?? $previousActorId;
+        self::$contextSource = $source ?? $previousSource;
+
+        try {
+            return $callback();
+        } finally {
+            self::$contextActorId = $previousActorId;
+            self::$contextSource = $previousSource;
+        }
+    }
+
+    /**
      * Record an administrative security or operations audit event.
      *
      * @param  array<string, mixed>|null  $previousState
@@ -36,8 +72,12 @@ class AuditLogger
         ?array $newState = null,
         ?string $reason = null,
     ): AdminAuditLog {
+        if (self::$contextSource !== null) {
+            $newState = ['source' => self::$contextSource, ...($newState ?? [])];
+        }
+
         return AdminAuditLog::create([
-            'actor_id' => auth()->id(),
+            'actor_id' => self::$contextActorId ?? auth()->id(),
             'action' => $action,
             'subject_type' => $subject ? $subject::class : null,
             'subject_id' => $subject?->getKey(),

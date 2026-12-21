@@ -38,6 +38,19 @@ class RazorpayWebhookService
             return ['status' => 'invalid_payload', 'http_status' => 400];
         }
 
+        // No user is behind a webhook: audit entries record the system source instead of an actor.
+        return AuditLogger::withContext(
+            fn (): array => $this->processVerifiedWebhook($payload, $eventId),
+            source: 'system/razorpay-webhook',
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{status: string, http_status: int}
+     */
+    private function processVerifiedWebhook(array $payload, string $eventId): array
+    {
         try {
             return DB::transaction(function () use ($payload, $eventId): array {
                 $existing = OrderPaymentEvent::query()

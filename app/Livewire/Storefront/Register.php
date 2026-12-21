@@ -4,6 +4,7 @@ namespace App\Livewire\Storefront;
 
 use App\Services\Auth\MobileNumberNormalizer;
 use App\Services\Auth\PostAuthenticationRedirector;
+use App\Services\Auth\UserMobileDirectory;
 use App\Services\CustomerPortalService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
@@ -36,23 +37,14 @@ class Register extends Component
         }
     }
 
-    public function register(CustomerPortalService $portal, MobileNumberNormalizer $mobileNormalizer, PostAuthenticationRedirector $redirector): mixed
+    public function register(CustomerPortalService $portal, MobileNumberNormalizer $mobileNormalizer, UserMobileDirectory $mobileDirectory, PostAuthenticationRedirector $redirector): mixed
     {
         $this->mobile_number = $mobileNormalizer->normalize($this->mobile_number);
         $this->email = mb_strtolower(trim($this->email));
 
         $validated = $this->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
-            'mobile_number' => [
-                'required',
-                'string',
-                function (string $attribute, mixed $value, \Closure $fail) use ($mobileNormalizer): void {
-                    if (! $mobileNormalizer->isValidIndianMobile((string) $value)) {
-                        $fail('Enter a valid 10-digit Indian mobile number.');
-                    }
-                },
-                Rule::unique('users', 'mobile_number'),
-            ],
+            'mobile_number' => ['required', 'string', $mobileDirectory->rule()],
             'email' => ['required', 'email:filter', 'max:255', Rule::unique('users', 'email')],
             'password' => ['required', 'confirmed', Password::defaults()],
             'terms' => ['accepted'],

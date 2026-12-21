@@ -5,10 +5,12 @@ namespace App\Models;
 use App\Enums\AccountStatus;
 use App\Enums\AdminRole;
 use App\Enums\CustomerRole;
+use App\Services\Auth\MobileNumberNormalizer;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -59,6 +61,32 @@ class User extends Authenticatable
             'account_status' => AccountStatus::class,
             'notification_sound_enabled' => 'boolean',
         ];
+    }
+
+    /**
+     * Every write stores the canonical +91XXXXXXXXXX form.
+     */
+    protected function mobileNumber(): Attribute
+    {
+        return Attribute::set(fn (mixed $value): ?string => app(MobileNumberNormalizer::class)->forStorage($value));
+    }
+
+    /**
+     * Match users by mobile number in the canonical form AND the legacy stored forms
+     * (10-digit, 91XXXXXXXXXX, +91XXXXXXXXXX), so rows that have not been cleaned up are still found.
+     * Input that is not a valid Indian mobile number only matches an identical stored value.
+     */
+    public function scopeWhereMobileNumber(Builder $query, ?string $raw): Builder
+    {
+        $variants = app(MobileNumberNormalizer::class)->lookupVariants($raw);
+
+        if ($variants === []) {
+            $exact = trim((string) $raw);
+
+            return $exact === '' ? $query->whereRaw('1 = 0') : $query->where('mobile_number', $exact);
+        }
+
+        return $query->whereIn('mobile_number', $variants);
     }
 
     /**

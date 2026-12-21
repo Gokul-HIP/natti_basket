@@ -7,6 +7,7 @@ use App\Enums\AdminRole;
 use App\Models\LocalStore;
 use App\Models\StaffProfile;
 use App\Models\User;
+use App\Services\Auth\UserMobileDirectory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
@@ -17,6 +18,7 @@ class StoreStaffService
 {
     public function __construct(
         private readonly AuditLogger $auditLogger,
+        private readonly UserMobileDirectory $mobileDirectory,
     ) {}
 
     /**
@@ -29,14 +31,11 @@ class StoreStaffService
         Gate::forUser($actor)->authorize('manageStaff', $store);
 
         $email = strtolower(trim((string) $data['email']));
-        $mobile = trim((string) ($data['mobile_number'] ?? '')) ?: null;
+        $mobile = $this->mobileDirectory->assertAvailableOrBlank((string) ($data['mobile_number'] ?? ''));
 
         $staffUser = DB::transaction(function () use ($store, $data, $email, $mobile): User {
             if (User::query()->where('email', $email)->exists()) {
                 throw ValidationException::withMessages(['email' => 'This email address is already registered.']);
-            }
-            if ($mobile !== null && User::query()->where('mobile_number', $mobile)->exists()) {
-                throw ValidationException::withMessages(['mobile_number' => 'This mobile number is already registered.']);
             }
 
             $user = User::create([
@@ -89,14 +88,11 @@ class StoreStaffService
         }
 
         $email = strtolower(trim((string) $data['email']));
-        $mobile = trim((string) ($data['mobile_number'] ?? '')) ?: null;
+        $mobile = $this->mobileDirectory->assertAvailableOrBlank((string) ($data['mobile_number'] ?? ''), $staffUser->id);
 
         $updated = DB::transaction(function () use ($staffUser, $profile, $data, $email, $mobile): User {
             if (User::query()->where('email', $email)->whereKeyNot($staffUser->id)->exists()) {
                 throw ValidationException::withMessages(['email' => 'This email address is already registered.']);
-            }
-            if ($mobile !== null && User::query()->where('mobile_number', $mobile)->whereKeyNot($staffUser->id)->exists()) {
-                throw ValidationException::withMessages(['mobile_number' => 'This mobile number is already registered.']);
             }
 
             $staffUser->update([

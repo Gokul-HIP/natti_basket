@@ -42,6 +42,12 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // Limited WhatsApp order-link session; never grants main-site access.
+        'webview' => [
+            'driver' => 'session',
+            'provider' => 'users',
+        ],
     ],
 
     /*

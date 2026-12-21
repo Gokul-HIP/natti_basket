@@ -13,10 +13,29 @@ use App\Services\DeliveryPartnerService;
 use App\Services\LocalStoreService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
+use Tests\Concerns\RemovesCommittedTestRows;
 use Tests\TestCase;
 
 class Phase6ConcurrencyTest extends TestCase
 {
+    use RemovesCommittedTestRows;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->snapshotCommittedRows();
+    }
+
+    protected function tearDown(): void
+    {
+        try {
+            $this->removeRowsCommittedSinceSnapshot();
+        } finally {
+            parent::tearDown();
+        }
+    }
+
     public function test_concurrent_sequence_generation_and_single_active_store_constraint_under_parallel_processes(): void
     {
         $this->seed(RoleSeeder::class);

@@ -11,6 +11,7 @@ use App\Models\LocalStore;
 use App\Models\LocalStoreDeliveryPartner;
 use App\Models\ServiceArea;
 use App\Models\User;
+use App\Services\Auth\UserMobileDirectory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
@@ -22,6 +23,7 @@ class DeliveryPartnerService
     public function __construct(
         private readonly CodeSequenceService $sequences,
         private readonly AuditLogger $auditLogger,
+        private readonly UserMobileDirectory $mobileDirectory,
     ) {}
 
     /**
@@ -73,9 +75,7 @@ class DeliveryPartnerService
                 if (User::query()->where('email', $email)->exists()) {
                     throw ValidationException::withMessages(['email' => 'This email address is already registered.']);
                 }
-                if (User::query()->where('mobile_number', $mobile)->exists()) {
-                    throw ValidationException::withMessages(['mobile_number' => 'This mobile number is already registered.']);
-                }
+                $mobile = $this->mobileDirectory->assertAvailable($mobile);
 
                 $this->assertActiveServiceAreas($cleanServiceAreaIds);
 
@@ -165,9 +165,7 @@ class DeliveryPartnerService
             if (User::query()->where('email', $email)->whereKeyNot($user->id)->exists()) {
                 throw ValidationException::withMessages(['email' => 'This email address is already registered.']);
             }
-            if (User::query()->where('mobile_number', $mobile)->whereKeyNot($user->id)->exists()) {
-                throw ValidationException::withMessages(['mobile_number' => 'This mobile number is already registered.']);
-            }
+            $mobile = $this->mobileDirectory->assertAvailable($mobile, $user->id);
 
             $user->update([
                 'name' => trim((string) $data['name']),

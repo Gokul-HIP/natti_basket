@@ -18,6 +18,7 @@ use App\Models\Order;
 use App\Models\OrderPayment;
 use App\Models\OrderRefund;
 use App\Models\User;
+use App\Services\Auth\UserMobileDirectory;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -35,6 +36,7 @@ class CustomerPortalService
         private readonly CustomerManagementService $customerManagementService,
         private readonly CustomerAddressService $addressService,
         private readonly CustomerPreferenceService $preferenceService,
+        private readonly UserMobileDirectory $mobileDirectory,
     ) {}
 
     /**
@@ -44,11 +46,13 @@ class CustomerPortalService
      */
     public function registerFromStorefront(array $data): CustomerProfile
     {
-        return DB::transaction(function () use ($data): CustomerProfile {
+        $mobileNumber = $this->mobileDirectory->assertAvailable((string) $data['mobile_number']);
+
+        return DB::transaction(function () use ($data, $mobileNumber): CustomerProfile {
             $user = User::create([
                 'name' => trim((string) $data['name']),
                 'email' => mb_strtolower(trim((string) $data['email'])),
-                'mobile_number' => trim((string) $data['mobile_number']),
+                'mobile_number' => $mobileNumber,
                 'password' => Hash::make((string) $data['password']),
                 'account_status' => AccountStatus::Active,
                 'password_changed_at' => now(),
@@ -72,6 +76,41 @@ class CustomerPortalService
             ]);
 
             return $profile->fresh(['user', 'preference']);
+        });
+    }
+
+    /**
+     * Passwordless registration for a customer who first reached us on WhatsApp.
+     * The mobile number is verified because the message came from it.
+     */
+    public function registerFromWhatsapp(string $name, string $mobileNumber): CustomerProfile
+    {
+        return DB::transaction(function () use ($name, $mobileNumber): CustomerProfile {
+            $user = User::create([
+                'name' => $name,
+                'email' => null,
+                'mobile_number' => $mobileNumber,
+                'password' => null,
+                'account_status' => AccountStatus::Active,
+                'mobile_verified_at' => now(),
+            ]);
+
+            $user->assignRole(CustomerRole::Customer->value);
+
+            $profile = CustomerProfile::create([
+                'user_id' => $user->id,
+                'customer_code' => $this->customerManagementService->nextCustomerCode(),
+                'customer_type' => CustomerType::Retail->value,
+                'registration_source' => RegistrationSource::Whatsapp->value,
+                'preferred_contact_method' => ContactChannel::Whatsapp->value,
+            ]);
+
+            CustomerPreference::create([
+                'customer_profile_id' => $profile->id,
+                'preferred_channel' => ContactChannel::Whatsapp->value,
+            ]);
+
+            return $profile->fresh(['user']);
         });
     }
 

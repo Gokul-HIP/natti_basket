@@ -30,6 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->validateCsrfTokens(except: [
             'webhooks/razorpay',
+            'webhooks/whatsjet/*',
         ]);
 
         $middleware->redirectGuestsTo(fn () => route('login'));

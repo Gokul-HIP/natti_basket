@@ -7,6 +7,7 @@ use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Models\Order;
+use App\Services\Auth\MobileNumberNormalizer;
 use App\Services\SystemSettingService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
@@ -265,9 +266,12 @@ class Index extends Component
 
         if ($this->search !== '') {
             $term = '%'.trim($this->search).'%';
-            $query->where(function ($q) use ($term): void {
+            $mobilePattern = app(MobileNumberNormalizer::class)->searchPattern($this->search);
+            $query->where(function ($q) use ($term, $mobilePattern): void {
                 $q->where('order_code', 'like', $term)
-                    ->orWhereHas('customerProfile.user', fn ($uq) => $uq->where('name', 'like', $term)->orWhere('mobile_number', 'like', $term));
+                    ->orWhereHas('customerProfile.user', fn ($uq) => $uq->where('name', 'like', $term)
+                        ->orWhere('mobile_number', 'like', $term)
+                        ->when($mobilePattern !== null, fn ($mobile) => $mobile->orWhere('mobile_number', 'like', $mobilePattern)));
             });
         }
 

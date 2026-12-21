@@ -3,6 +3,7 @@
 namespace App\Actions\Fortify;
 
 use App\Models\User;
+use App\Services\Auth\UserMobileDirectory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
@@ -37,7 +38,7 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
                 'nullable',
                 'string',
                 'max:20',
-                Rule::unique('users', 'mobile_number')->ignore($user->id),
+                app(UserMobileDirectory::class)->rule($user->id),
             ];
         }
 

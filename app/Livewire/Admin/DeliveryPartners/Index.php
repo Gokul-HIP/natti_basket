@@ -7,6 +7,7 @@ use App\Enums\VehicleType;
 use App\Models\DeliveryPartner;
 use App\Models\LocalStore;
 use App\Models\ServiceArea;
+use App\Services\Auth\MobileNumberNormalizer;
 use App\Services\DeliveryPartnerService;
 use App\Services\PartnerMediaService;
 use Illuminate\Contracts\View\View;
@@ -111,12 +112,14 @@ class Index extends Component
             })
             ->when(trim($this->search) !== '', function (Builder $q): void {
                 $term = '%'.trim($this->search).'%';
-                $q->where(static function (Builder $sub) use ($term): void {
+                $mobilePattern = app(MobileNumberNormalizer::class)->searchPattern($this->search);
+                $q->where(static function (Builder $sub) use ($term, $mobilePattern): void {
                     $sub->where('delivery_partners.partner_code', 'like', $term)
                         ->orWhere('delivery_partners.vehicle_registration_number', 'like', $term)
-                        ->orWhereHas('user', static function (Builder $u) use ($term): void {
+                        ->orWhereHas('user', static function (Builder $u) use ($term, $mobilePattern): void {
                             $u->where('users.name', 'like', $term)
                                 ->orWhere('users.mobile_number', 'like', $term)
+                                ->when($mobilePattern !== null, static fn (Builder $mobile) => $mobile->orWhere('users.mobile_number', 'like', $mobilePattern))
                                 ->orWhere('users.email', 'like', $term);
                         });
                 });

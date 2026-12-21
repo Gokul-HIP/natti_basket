@@ -1,15 +1,12 @@
-TASK: Remove the sandbox payment gateway from normal app use. Razorpay only. Small, focused change.
+TASK: Fix mobile-number storage and duplicate detection. The same number is stored in different formats in users.mobile_number (e.g. id 1 = "6381987483", id 13 = "+916381987483"), so registration does not detect an existing number.
 
-STEP 1 - FIND OUT (report in 5 lines before changing anything)
-- For payment NB-PAY-00039 (order NB-ORD-00041), what is its stored gateway/provider value, and what decides the "Payments (Prepaid Sandbox)" label?
-- Which gateway handled the retry of refund NB-REF-00008, and where does the text "Refunds cannot be created on your account." come from?
-- How does the app choose between Razorpay and SandboxPaymentGateway (config/env/setting)?
+SAFETY: git status first. Preserve existing work. No commits. Do NOT write to or migrate the dev DB naatibasket (read-only SELECTs are fine). Test only on naatibasket_test. No scratch files left behind. One test process at a time; run focused tests, then the full suite once at the end. No screenshots.
 
-STEP 2 - CHANGE
-- The app must use Razorpay for payments and refunds in every non-testing environment. SandboxPaymentGateway stays in the code for automated tests only; it must not be selectable or active at runtime outside APP_ENV=testing, and there must be no admin or env setting that turns it on.
-- If the "Sandbox" label only means Razorpay test mode, relabel it clearly (for example "Razorpay (test mode)"). Otherwise show the real gateway name.
-- Do NOT delete or edit existing payment, order or refund records. Do NOT change the refund idempotency or concurrency logic.
+1. AUDIT (read-only, report briefly): every place that writes or reads a mobile/phone number (users.mobile_number, customer_profiles, partners/delivery staff, addresses, login by mobile, OTP, password reset, registration, admin customer create/edit, WhatsApp webhook lookup, MobileNumberNormalizer). Report which format each place stores today and which duplicates currently exist in naatibasket (SELECT only: group by canonical number).
+2. CANONICAL FORMAT: use ONE format everywhere: +91XXXXXXXXXX (E.164 for India). Use the single existing MobileNumberNormalizer; accept input as 10 digits, 91XXXXXXXXXX, +91XXXXXXXXXX, with spaces/dashes/leading 0, and reject invalid numbers with a clear validation message. Normalize on EVERY write (prefer a model mutator or one shared service so no path can forget). Do not duplicate normalization logic.
+3. LOOKUPS: every lookup by mobile (login, OTP, password reset, registration duplicate check, admin search, WhatsApp webhook customer lookup) must normalize the input and match the canonical value AND legacy variants (10-digit, 91..., +91...) until old rows are cleaned, so an old "6381987483" row is still found.
+4. REGISTRATION and admin create/edit: if the number already exists in ANY format, on ANY account (customer or staff), reject with a friendly message ("This mobile number is already registered. Please log in."). One number = one account. For a WhatsApp-created account that has no password yet, show the same message for now (password setup comes in a later stage); do not create a duplicate.
+5. CLEANUP COMMAND (do NOT run it on naatibasket): artisan command `users:normalize-mobile-numbers` with --dry-run as the default. It lists rows whose format is not canonical and lists groups of DUPLICATE accounts (same canonical number) with ids, names, emails, roles, last login. It normalizes only non-duplicate rows when run with --force, writes an audit log, and never merges, deletes or changes duplicate accounts (a human decides). Add the DB unique index on the canonical number only if it can be done safely: write it as a migration that FAILS CLEARLY with the list of duplicates if any exist, and that I run only after cleanup. Report what you chose.
+6. TESTS: normalizer accepts/rejects each format; saving stores canonical; lookups find a legacy-format row; registration rejects every format variant of an existing number (customer and staff accounts); admin create/edit rejects duplicates; OTP/login/password-reset find the account by any variant; WhatsApp greeting still finds the right customer and still ignores staff numbers; dry-run command lists duplicates and does not change data; --force normalizes only non-duplicates.
 
-TESTS: focused only (gateway selection per environment, label, refund routing). Run Pint. Do not run the full suite. No screenshots. No scratch files.
-
-REPORT (short): what Step 1 found, the files changed, and the test results.
+REPORT (short): audit result (formats and duplicate groups found in naatibasket), what changed, the command usage, the migration/index decision, test and Pint results, confirmation naatibasket was not written to.

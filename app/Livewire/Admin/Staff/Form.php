@@ -7,6 +7,7 @@ use App\Enums\AdminRole;
 use App\Enums\CustomerRole;
 use App\Models\StaffProfile;
 use App\Models\User;
+use App\Services\Auth\UserMobileDirectory;
 use App\Services\StaffManagementService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
@@ -89,7 +90,7 @@ class Form extends Component
                 'required',
                 'string',
                 'max:20',
-                Rule::unique(User::class, 'mobile_number')->ignore($userId),
+                app(UserMobileDirectory::class)->rule($userId),
             ],
             'employee_code' => [
                 'required',

@@ -6,6 +6,7 @@ use App\Enums\AccountStatus;
 use App\Enums\AgronomistRole;
 use App\Models\Agronomist;
 use App\Models\User;
+use App\Services\Auth\UserMobileDirectory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
@@ -17,6 +18,7 @@ class AgronomistService
 {
     public function __construct(
         private readonly AuditLogger $auditLogger,
+        private readonly UserMobileDirectory $mobileDirectory,
     ) {}
 
     public function generateNextCode(): string
@@ -200,6 +202,8 @@ class AgronomistService
             throw ValidationException::withMessages(['email' => 'An account with this email address already exists.']);
         }
 
+        $mobileNumber = $this->mobileDirectory->assertAvailableOrBlank($mobileNumber);
+
         $hasPassword = is_string($password) && trim($password) !== '';
 
         $linked = DB::transaction(function () use ($actor, $agronomist, $cleanEmail, $password, $mobileNumber, $hasPassword): Agronomist {
@@ -212,7 +216,7 @@ class AgronomistService
             $user = User::query()->create([
                 'name' => $locked->name,
                 'email' => $cleanEmail,
-                'mobile_number' => trim((string) $mobileNumber) ?: null,
+                'mobile_number' => $mobileNumber,
                 'password' => Hash::make($hasPassword ? $password : Str::random(40)),
                 'account_status' => $hasPassword ? AccountStatus::Active : AccountStatus::PendingActivation,
             ]);

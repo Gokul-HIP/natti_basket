@@ -1,0 +1,357 @@
+<?php
+
+namespace App\Livewire\Webview;
+
+use App\Enums\CartGiftClaimStatus;
+use App\Enums\DeliverySlot;
+use App\Livewire\Webview\Concerns\InteractsWithWebview;
+use App\Services\CartGiftService;
+use App\Services\CartService;
+use App\Services\StorefrontCartPromotionService;
+use App\Services\WebviewCheckoutPaymentService;
+use App\Services\WhatsappOrderLinkService;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Js;
+use Illuminate\Validation\ValidationException;
+use Livewire\Component;
+use Throwable;
+
+/**
+ * Webview checkout: address selection, delivery date/slot selection using the existing
+ * tomorrow+6-days IST rule, server-calculated totals, and (Stage W3) Razorpay payment.
+ * Orders are created only after verified payment, by the shared storefront payment pipeline.
+ */
+class Checkout extends Component
+{
+    use InteractsWithWebview;
+
+    public int $customerAddressId = 0;
+
+    public string $scheduledDeliveryDate = '';
+
+    public string $deliverySlot = 'morning';
+
+    public string $deliveryInstructions = '';
+
+    public string $couponCodeInput = '';
+
+    public string $couponMessage = '';
+
+    public string $paymentMessage = '';
+
+    public function mount(): void
+    {
+        $user = $this->webviewUser();
+
+        $allowedDates = collect($this->upcomingDeliveryDates())->pluck('iso')->all();
+        $storedDate = (string) session(WhatsappOrderLinkService::SESSION_CHECKOUT_DATE_KEY, '');
+        $this->scheduledDeliveryDate = in_array($storedDate, $allowedDates, true)
+            ? $storedDate
+            : ($allowedDates[0] ?? Carbon::now('Asia/Kolkata')->startOfDay()->addDay()->toDateString());
+
+        $storedSlot = (string) session(WhatsappOrderLinkService::SESSION_CHECKOUT_SLOT_KEY, '');
+        $this->deliverySlot = DeliverySlot::tryFrom($storedSlot)?->value ?? DeliverySlot::Morning->value;
+
+        $this->deliveryInstructions = (string) session(WhatsappOrderLinkService::SESSION_CHECKOUT_INSTRUCTIONS_KEY, '');
+
+        $selectedAddress = $this->resolveSelectedAddress($user, $this->customerAddressId > 0 ? $this->customerAddressId : null);
+        $this->customerAddressId = (int) ($selectedAddress?->id ?? 0);
+    }
+
+    public function selectAddress(int $addressId): void
+    {
+        $user = $this->webviewUser();
+        $owned = $this->activeCustomerAddresses($user)->firstWhere('id', $addressId);
+
+        if ($owned === null) {
+            $this->addError('customerAddressId', 'You are not allowed to select that address.');
+
+            return;
+        }
+
+        $this->customerAddressId = $owned->id;
+        session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_ADDRESS_KEY, $owned->id);
+        $this->resetErrorBag('customerAddressId');
+    }
+
+    public function selectDeliveryDate(string $isoDate): void
+    {
+        $allowedDates = collect($this->upcomingDeliveryDates())->pluck('iso')->all();
+
+        if (! in_array($isoDate, $allowedDates, true)) {
+            $this->addError('scheduledDeliveryDate', 'Select an upcoming delivery date.');
+
+            return;
+        }
+
+        $this->scheduledDeliveryDate = $isoDate;
+        session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_DATE_KEY, $isoDate);
+        $this->resetErrorBag('scheduledDeliveryDate');
+    }
+
+    public function selectDeliverySlot(string $slot): void
+    {
+        $resolved = DeliverySlot::tryFrom($slot);
+
+        if ($resolved === null) {
+            return;
+        }
+
+        $this->deliverySlot = $resolved->value;
+        session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_SLOT_KEY, $resolved->value);
+        $this->resetErrorBag('deliverySlot');
+    }
+
+    public function updatedDeliveryInstructions(string $value): void
+    {
+        $this->deliveryInstructions = mb_substr($value, 0, 500);
+        session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_INSTRUCTIONS_KEY, $this->deliveryInstructions);
+    }
+
+    public function applyCoupon(StorefrontCartPromotionService $promotions): void
+    {
+        $user = $this->webviewUser();
+        $this->couponMessage = '';
+        $this->resetErrorBag('couponCodeInput');
+
+        try {
+            $promotions->assertStorefrontCouponsEnabled();
+        } catch (ValidationException $exception) {
+            $this->addError('couponCodeInput', $exception->errors()['coupon_code'][0] ?? 'Coupons are currently unavailable.');
+
+            return;
+        }
+
+        $nextCode = $promotions->normalizeEnteredCode($this->couponCodeInput);
+        if ($nextCode === null) {
+            $this->addError('couponCodeInput', 'Enter a coupon code to apply.');
+
+            return;
+        }
+
+        $priced = $promotions->priceForUser($user, $nextCode);
+        $winner = $priced['coupon'];
+
+        if ($winner === null || (int) $priced['coupon_discount_paise'] <= 0) {
+            $this->addError('couponCodeInput', $promotions->rejectionMessageForUser($user, $nextCode));
+
+            return;
+        }
+
+        session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_KEY, $winner->code);
+        $this->couponCodeInput = $winner->code;
+        $this->couponMessage = 'Coupon '.$winner->code.' applied.';
+    }
+
+    public function removeCoupon(): void
+    {
+        session()->forget(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_KEY);
+        $this->couponCodeInput = '';
+        $this->couponMessage = 'Coupon removed.';
+        $this->resetErrorBag('couponCodeInput');
+    }
+
+    /**
+     * Re-validates everything on the server, then creates or reuses the single payment attempt for this
+     * exact basket and opens Razorpay Checkout for the server-created Razorpay order. No order exists yet.
+     */
+    public function startPayment(
+        WebviewCheckoutPaymentService $payments,
+        CartService $carts,
+        StorefrontCartPromotionService $promotions,
+    ): void {
+        $user = $this->webviewUser();
+        $this->paymentMessage = '';
+        $this->resetErrorBag();
+
+        $address = $this->resolveSelectedAddress($user, $this->customerAddressId > 0 ? $this->customerAddressId : null);
+
+        if ($address === null) {
+            $this->addError('customerAddressId', 'Add a delivery address to continue.');
+
+            return;
+        }
+
+        $allowedDates = collect($this->upcomingDeliveryDates())->pluck('iso')->all();
+
+        if (! in_array($this->scheduledDeliveryDate, $allowedDates, true)) {
+            $this->addError('scheduledDeliveryDate', 'Select an upcoming delivery date.');
+
+            return;
+        }
+
+        if (DeliverySlot::tryFrom($this->deliverySlot) === null) {
+            $this->addError('deliverySlot', 'Choose a delivery slot.');
+
+            return;
+        }
+
+        $totals = $this->computeWebviewTotals($user, $carts, $promotions, $address);
+
+        try {
+            $started = $payments->start($user, [
+                'customer_address_id' => $address->id,
+                'scheduled_delivery_date' => $this->scheduledDeliveryDate,
+                'delivery_slot' => $this->deliverySlot,
+                'delivery_instructions' => mb_substr($this->deliveryInstructions, 0, 500),
+                'coupon_code' => $totals['applied_coupon_code'] !== '' ? $totals['applied_coupon_code'] : null,
+            ]);
+        } catch (ValidationException $exception) {
+            $this->mapPaymentErrors($exception);
+
+            return;
+        } catch (Throwable $exception) {
+            report($exception);
+            $this->paymentMessage = 'Unable to start the payment. Please try again.';
+
+            return;
+        }
+
+        $attempt = $started['attempt'];
+
+        $this->js('window.webviewOpenRazorpay('.Js::from([
+            'keyId' => $started['key_id'],
+            'orderId' => (string) $attempt->razorpay_order_id,
+            'amount' => (int) $attempt->amount_paise,
+            'currency' => 'INR',
+            'reference' => $attempt->public_reference,
+            'brand' => brand()->name(),
+            'name' => (string) $address->recipient_name,
+            'contact' => (string) $address->recipient_mobile,
+        ]).', $wire)');
+    }
+
+    /**
+     * Razorpay success callback. The browser result is never trusted: the server verifies the signature,
+     * fetches the payment from Razorpay, checks the amount and attempt ownership, then runs the shared
+     * idempotent finalize.
+     */
+    public function confirmRazorpayPayment(
+        WebviewCheckoutPaymentService $payments,
+        string $razorpayPaymentId,
+        string $razorpayOrderId,
+        string $razorpaySignature,
+    ): void {
+        $user = $this->webviewUser();
+        $this->paymentMessage = '';
+
+        $result = $payments->confirmCallback($user, $razorpayOrderId, $razorpayPaymentId, $razorpaySignature);
+
+        if ($result['status'] === WebviewCheckoutPaymentService::STATUS_REJECTED || $result['attempt'] === null) {
+            $this->paymentMessage = 'We could not verify that payment. If money was deducted it will be refunded automatically. Your basket is unchanged.';
+
+            return;
+        }
+
+        $this->redirect(route('whatsapp.webview.order-confirmation', [
+            'publicReference' => $result['attempt']->public_reference,
+        ]), navigate: false);
+    }
+
+    public function paymentDismissed(): void
+    {
+        $this->webviewUser();
+        $this->paymentMessage = 'Payment was not completed. Your basket is unchanged — tap Pay to try again.';
+    }
+
+    public function paymentFailed(): void
+    {
+        $this->webviewUser();
+        $this->paymentMessage = 'The payment did not go through. No order was placed and your basket is unchanged — tap Pay to try again.';
+    }
+
+    public function render(
+        CartService $carts,
+        StorefrontCartPromotionService $promotions,
+        CartGiftService $gifts,
+    ): View {
+        $user = $this->webviewUser();
+        $addresses = $this->activeCustomerAddresses($user);
+        $selectedAddress = $this->resolveSelectedAddress($user, $this->customerAddressId > 0 ? $this->customerAddressId : null);
+        $this->customerAddressId = (int) ($selectedAddress?->id ?? 0);
+
+        $totals = $this->computeWebviewTotals($user, $carts, $promotions, $selectedAddress);
+        $summary = $totals['summary'];
+
+        $giftPresentation = $gifts->presentForUser($user, (int) $summary['purchasable_subtotal_paise']);
+        $claimedGifts = collect($giftPresentation['claims'] ?? [])
+            ->filter(static fn (array $claim): bool => ($claim['status'] ?? '') === CartGiftClaimStatus::Claimed->value)
+            ->values()
+            ->all();
+
+        $selectedServiceable = $selectedAddress !== null
+            && $selectedAddress->isServiceable()
+            && ($totals['delivery']['is_configured'] ?? false)
+            && $totals['delivery']['amount_paise'] !== null;
+
+        return view('webview.pages.checkout', [
+            'addresses' => $addresses,
+            'selectedAddress' => $selectedAddress,
+            'selectedServiceable' => $selectedServiceable,
+            'dates' => $this->upcomingDeliveryDates(),
+            'slots' => DeliverySlot::checkoutOptions(),
+            'totals' => $totals,
+            'summary' => $summary,
+            'claimedGifts' => $claimedGifts,
+            'couponsEnabled' => $promotions->storefrontCouponsEnabled(),
+        ])->layout('webview.layouts.app', [
+            'title' => 'Checkout — '.brand()->name(),
+            'bodyClass' => 'page-checkout',
+            'styles' => ['pages', 'checkout-pages'],
+            'showSearch' => false,
+            'scripts' => ['razorpay-checkout'],
+            'showFooter' => true,
+            'cartCount' => $totals['total_quantity'],
+        ]);
+    }
+
+    private function mapPaymentErrors(ValidationException $exception): void
+    {
+        $map = [
+            'customer_address_id' => 'customerAddressId',
+            'delivery_slot' => 'deliverySlot',
+            'scheduled_delivery_date' => 'scheduledDeliveryDate',
+            'coupon' => 'couponCodeInput',
+            'coupon_code' => 'couponCodeInput',
+        ];
+
+        foreach ($exception->errors() as $key => $messages) {
+            $target = $map[$key] ?? 'payment';
+
+            foreach ($messages as $message) {
+                $this->addError($target, $message);
+
+                if ($target === 'payment') {
+                    $this->paymentMessage = $message;
+                }
+            }
+        }
+    }
+
+    /**
+     * Same delivery-date rule as StorefrontCheckoutService / Storefront\Checkout:
+     * 7 upcoming days starting tomorrow in Asia/Kolkata.
+     *
+     * @return list<array{iso: string, eyebrow: string, weekdayShort: string, dayNumber: string, monthShort: string, fullLabel: string}>
+     */
+    private function upcomingDeliveryDates(): array
+    {
+        $start = Carbon::now('Asia/Kolkata')->startOfDay()->addDay();
+        $dates = [];
+
+        for ($i = 0; $i < 7; $i++) {
+            $day = $start->copy()->addDays($i);
+            $dates[] = [
+                'iso' => $day->toDateString(),
+                'eyebrow' => $i === 0 ? 'Tomorrow' : $day->format('D'),
+                'weekdayShort' => $day->format('D'),
+                'dayNumber' => $day->format('j'),
+                'monthShort' => $day->format('M'),
+                'fullLabel' => $day->format('l, j F Y'),
+            ];
+        }
+
+        return $dates;
+    }
+}

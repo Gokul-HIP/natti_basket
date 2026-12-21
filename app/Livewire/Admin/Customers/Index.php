@@ -6,6 +6,7 @@ use App\Enums\AccountStatus;
 use App\Enums\CustomerType;
 use App\Enums\RegistrationSource;
 use App\Models\CustomerProfile;
+use App\Services\Auth\MobileNumberNormalizer;
 use App\Services\CustomerManagementService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
@@ -141,11 +142,13 @@ class Index extends Component
             ->withCount('addresses')
             ->when($this->search !== '', function ($q): void {
                 $term = '%'.trim($this->search).'%';
-                $q->where(function ($sub) use ($term): void {
+                $mobilePattern = app(MobileNumberNormalizer::class)->searchPattern($this->search);
+                $q->where(function ($sub) use ($term, $mobilePattern): void {
                     $sub->where('customer_profiles.customer_code', 'like', $term)
                         ->orWhere('users.name', 'like', $term)
                         ->orWhere('users.email', 'like', $term)
-                        ->orWhere('users.mobile_number', 'like', $term);
+                        ->orWhere('users.mobile_number', 'like', $term)
+                        ->when($mobilePattern !== null, fn ($mobile) => $mobile->orWhere('users.mobile_number', 'like', $mobilePattern));
                 });
             })
             ->when($this->statusFilter !== '', fn ($q) => $q->where('users.account_status', $this->statusFilter))

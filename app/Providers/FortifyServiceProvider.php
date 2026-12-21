@@ -121,5 +121,9 @@ class FortifyServiceProvider extends ServiceProvider
         RateLimiter::for('otp', function (Request $request) {
             return Limit::perMinute(3)->by($request->ip());
         });
+
+        RateLimiter::for('whatsapp-order-link', function (Request $request) {
+            return Limit::perMinute(10)->by($request->ip());
+        });
     }
 }

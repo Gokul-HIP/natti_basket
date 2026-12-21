@@ -15,6 +15,7 @@ use App\Enums\OrderRefundStatus;
 use App\Enums\OrderStatus;
 use App\Enums\RazorpayPaymentStatus;
 use App\Events\AdminOperationalAlertOccurred;
+use App\Events\CheckoutOrderPaid;
 use App\Models\Cart;
 use App\Models\CartGiftClaim;
 use App\Models\CartItem;
@@ -41,6 +42,18 @@ class CheckoutPaymentAttemptService
 {
     /** failure_code stored on an attempt whose capture was voided because the final payable changed. */
     public const FAILURE_PAYABLE_AMOUNT_CHANGED = 'payable_amount_changed';
+
+    /** failure_code stored when a verified capture could not become an order (stock, address, cart changed). */
+    public const FAILURE_ORDER_NOT_CREATED = 'order_creation_failed';
+
+    /** failure_code stored when a verified capture arrived for an attempt that was already replaced. */
+    public const FAILURE_SUPERSEDED_CAPTURE = 'superseded_capture';
+
+    /** Attempts whose captured money is being returned without an order. */
+    public const UNFULFILLED_FAILURE_CODES = [
+        self::FAILURE_ORDER_NOT_CREATED,
+        self::FAILURE_SUPERSEDED_CAPTURE,
+    ];
 
     public function __construct(
         private readonly CartService $carts,
@@ -269,11 +282,22 @@ class CheckoutPaymentAttemptService
                     ];
                 }
 
-                if (in_array($locked->status, [
-                    CheckoutPaymentAttemptStatus::Superseded,
-                    CheckoutPaymentAttemptStatus::Abandoned,
-                ], true)) {
-                    return ['outcome' => 'superseded', 'order' => null, 'auto_refund' => false, 'payment' => null];
+                // A capture already recorded as unfulfilled: never place an order, never queue a second refund.
+                if (in_array($locked->failure_code, self::UNFULFILLED_FAILURE_CODES, true)) {
+                    return ['outcome' => 'unfulfilled', 'order' => null, 'auto_refund' => false, 'payment' => null, 'unfulfilled' => true];
+                }
+
+                // Money was captured for a checkout that was replaced (cart changed): it cannot become an
+                // order, so it is recorded and returned instead of being dropped silently.
+                if ($locked->status === CheckoutPaymentAttemptStatus::Superseded) {
+                    return $this->recordCaptureWithoutOrder(
+                        $locked,
+                        $razorpayPaymentId,
+                        $capturedPaise,
+                        $snapshot,
+                        self::FAILURE_SUPERSEDED_CAPTURE,
+                        'Payment arrived after this checkout was replaced by a newer one.',
+                    );
                 }
 
                 if (strtoupper($currency) !== 'INR' || $capturedPaise !== (int) $locked->amount_paise) {
@@ -290,16 +314,30 @@ class CheckoutPaymentAttemptService
                 }
 
                 $customerUser = $this->customerUserFor($locked);
-                $order = $this->checkout->placeStorefrontOrder($customerUser, [
-                    'customer_address_id' => (int) $locked->customer_address_id,
-                    'scheduled_delivery_date' => $locked->scheduled_delivery_date?->toDateString() ?? (string) $locked->scheduled_delivery_date,
-                    'delivery_slot' => $locked->delivery_slot instanceof DeliverySlot
-                        ? $locked->delivery_slot->value
-                        : (string) $locked->delivery_slot,
-                    'delivery_instructions' => $locked->delivery_instructions,
-                    'idempotency_key' => 'paid-'.$locked->public_reference,
-                    'coupon_code' => $locked->entered_coupon_code,
-                ]);
+
+                try {
+                    $order = $this->checkout->placeStorefrontOrder($customerUser, [
+                        'customer_address_id' => (int) $locked->customer_address_id,
+                        'scheduled_delivery_date' => $locked->scheduled_delivery_date?->toDateString() ?? (string) $locked->scheduled_delivery_date,
+                        'delivery_slot' => $locked->delivery_slot instanceof DeliverySlot
+                            ? $locked->delivery_slot->value
+                            : (string) $locked->delivery_slot,
+                        'delivery_instructions' => $locked->delivery_instructions,
+                        'idempotency_key' => 'paid-'.$locked->public_reference,
+                        'coupon_code' => $locked->entered_coupon_code,
+                    ]);
+                } catch (ValidationException $exception) {
+                    // The order transaction has already rolled back to its savepoint. The money is
+                    // captured, so record that fact and return it rather than losing it.
+                    return $this->recordCaptureWithoutOrder(
+                        $locked,
+                        $razorpayPaymentId,
+                        $capturedPaise,
+                        $snapshot,
+                        self::FAILURE_ORDER_NOT_CREATED,
+                        collect($exception->errors())->flatten()->first() ?? 'The order could not be created after payment.',
+                    );
+                }
 
                 // The order is repriced live above. It may only become paid when that final
                 // server-calculated amount equals the verified captured amount.
@@ -315,9 +353,7 @@ class CheckoutPaymentAttemptService
                     );
                 }
 
-                $method = $locked->payment_method instanceof OrderPaymentMethod
-                    ? $locked->payment_method
-                    : OrderPaymentMethod::from((string) $locked->payment_method);
+                $method = $this->capturedPaymentMethod($locked, $snapshot);
 
                 $payloadHash = hash('sha256', (string) json_encode([
                     'checkout_payment_attempt_id' => $locked->id,
@@ -388,6 +424,7 @@ class CheckoutPaymentAttemptService
 
                 $locked->update([
                     'status' => CheckoutPaymentAttemptStatus::Completed,
+                    'payment_method' => $method,
                     'order_id' => $order->id,
                     'razorpay_payment_id' => $razorpayPaymentId,
                     'signature_verified_at' => $verifiedVia === 'signature' ? now() : $locked->signature_verified_at,
@@ -424,6 +461,24 @@ class CheckoutPaymentAttemptService
             && ($result['voided_order'] ?? null) instanceof Order
             && ($result['payment'] ?? null) instanceof OrderPayment) {
             $this->refundVoidedCapture($actor, $attempt, $result['voided_order'], $result['payment']);
+        }
+
+        if (($result['unfulfilled'] ?? false) === true) {
+            // Deferred until the outermost transaction commits: the webhook path calls this method
+            // inside its own transaction, and a gateway refund must never run before that commits.
+            $attemptId = (int) $attempt->id;
+            DB::afterCommit(function () use ($attemptId): void {
+                $fresh = CheckoutPaymentAttempt::query()->find($attemptId);
+                if ($fresh !== null) {
+                    $this->refundUnfulfilledCapture($fresh);
+                }
+            });
+        }
+
+        if (in_array($result['outcome'] ?? null, ['won', 'duplicate'], true)
+            && ($result['order'] ?? null) instanceof Order
+            && ! ($result['auto_refund'] ?? false)) {
+            event(new CheckoutOrderPaid((int) $attempt->id, (int) $result['order']->id));
         }
 
         if (($result['outcome'] ?? null) === 'won' && ($result['order'] ?? null) instanceof Order) {
@@ -488,6 +543,145 @@ class CheckoutPaymentAttemptService
     }
 
     /**
+     * The method to record for a verified capture. Attempts that were opened with an undetermined method
+     * (Online, as /w checkout does because Razorpay Checkout lets the customer choose) take the real method
+     * from the verified Razorpay payment entity, falling back to Online. Attempts opened with a chosen
+     * method keep it, so the main storefront is unchanged.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    private function capturedPaymentMethod(CheckoutPaymentAttempt $attempt, array $snapshot): OrderPaymentMethod
+    {
+        $chosen = $attempt->payment_method instanceof OrderPaymentMethod
+            ? $attempt->payment_method
+            : OrderPaymentMethod::from((string) $attempt->payment_method);
+
+        return $chosen === OrderPaymentMethod::Online
+            ? OrderPaymentMethod::fromRazorpay($snapshot['method'] ?? null)
+            : $chosen;
+    }
+
+    /**
+     * Record a verified capture that cannot become an order (no orders row exists, so the order refund
+     * lifecycle has nothing to attach to). Runs inside the capture transaction and never calls the gateway;
+     * the refund itself is issued after commit by refundUnfulfilledCapture().
+     *
+     * @param  array<string, mixed>  $snapshot
+     * @return array{outcome: string, order: null, auto_refund: bool, payment: null, unfulfilled: bool}
+     */
+    private function recordCaptureWithoutOrder(
+        CheckoutPaymentAttempt $attempt,
+        string $razorpayPaymentId,
+        int $capturedPaise,
+        array $snapshot,
+        string $failureCode,
+        string $reason,
+    ): array {
+        $attempt->update([
+            'status' => CheckoutPaymentAttemptStatus::Failed,
+            'failed_at' => now(),
+            'failure_code' => $failureCode,
+            'failure_message' => mb_substr($reason, 0, 500),
+            'razorpay_payment_id' => $razorpayPaymentId,
+            'gateway_response_snapshot' => array_merge($snapshot, [
+                'unfulfilled_refund' => [
+                    'status' => 'pending',
+                    'captured_paise' => $capturedPaise,
+                ],
+            ]),
+        ]);
+
+        return ['outcome' => 'unfulfilled', 'order' => null, 'auto_refund' => false, 'payment' => null, 'unfulfilled' => true];
+    }
+
+    /**
+     * Return money that was captured for an attempt that produced no order.
+     *
+     * The refund is claimed under a row lock (status "requested") before the gateway is called, and settled
+     * afterwards, so repeated callbacks or webhooks can never send a second refund. A failed gateway call is
+     * left as "failed" for a retry on the next callback or webhook; an operator is alerted either way.
+     */
+    private function refundUnfulfilledCapture(CheckoutPaymentAttempt $attempt): void
+    {
+        $claim = DB::transaction(function () use ($attempt): ?array {
+            $row = CheckoutPaymentAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+            $snapshot = (array) $row->gateway_response_snapshot;
+            $refund = (array) ($snapshot['unfulfilled_refund'] ?? []);
+            $status = (string) ($refund['status'] ?? '');
+
+            if (! in_array($row->failure_code, self::UNFULFILLED_FAILURE_CODES, true) || ! in_array($status, ['pending', 'failed'], true)) {
+                return null;
+            }
+
+            $refund['status'] = 'requested';
+            $refund['requested_at'] = now()->toIso8601String();
+            $snapshot['unfulfilled_refund'] = $refund;
+            $row->update(['gateway_response_snapshot' => $snapshot]);
+
+            return [
+                'payment_id' => (string) $row->razorpay_payment_id,
+                'amount_paise' => (int) ($refund['captured_paise'] ?? $row->amount_paise),
+            ];
+        }, 5);
+
+        if ($claim === null) {
+            return;
+        }
+
+        $settled = ['status' => 'processed', 'gateway_refund_id' => null];
+
+        try {
+            $settled['gateway_refund_id'] = $this->gateway->isSandbox()
+                ? 'sandbox_refund_'.substr(hash('sha256', $claim['payment_id']), 0, 16)
+                : $this->razorpay()->refundCapturedPayment($claim['payment_id'], $claim['amount_paise']);
+        } catch (Throwable $exception) {
+            report($exception);
+            $settled['status'] = 'failed';
+        }
+
+        DB::transaction(function () use ($attempt, $settled): void {
+            $row = CheckoutPaymentAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+            $snapshot = (array) $row->gateway_response_snapshot;
+            $snapshot['unfulfilled_refund'] = array_merge((array) ($snapshot['unfulfilled_refund'] ?? []), $settled, [
+                'settled_at' => now()->toIso8601String(),
+            ]);
+            $row->update(['gateway_response_snapshot' => $snapshot]);
+        }, 5);
+
+        $fresh = $attempt->fresh() ?? $attempt;
+        $refunded = $settled['status'] === 'processed';
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::PaymentAmountMismatch,
+            title: $refunded ? 'Captured payment refunded without an order' : 'Captured payment needs a manual refund',
+            message: $refunded
+                ? "Checkout attempt {$fresh->public_reference} was paid but no order could be created ({$fresh->failure_code}); the amount was refunded."
+                : "Checkout attempt {$fresh->public_reference} was paid but no order could be created ({$fresh->failure_code}) and the automatic refund failed. Refund it in Razorpay.",
+            actionUrl: route('admin.notifications.index'),
+            relatedType: CheckoutPaymentAttempt::class,
+            relatedId: $fresh->id,
+            meta: [
+                'razorpay_payment_id' => $fresh->razorpay_payment_id,
+                'failure_code' => $fresh->failure_code,
+                'amount_paise' => $claim['amount_paise'],
+                'refund_status' => $settled['status'],
+            ],
+            dedupeKey: 'payment.unfulfilled_refund:'.$fresh->id.':'.$settled['status'],
+        );
+
+        $this->auditLogger->log(
+            action: 'checkout.payment_attempt_unfulfilled_refund',
+            subject: $fresh,
+            targetLabel: $fresh->public_reference,
+            newState: [
+                'failure_code' => $fresh->failure_code,
+                'refund_status' => $settled['status'],
+                'amount_paise' => $claim['amount_paise'],
+            ],
+        );
+    }
+
+    /**
      * Void the just-placed order when its final payable amount differs from the verified capture.
      *
      * Runs inside the capture transaction and never calls the gateway. It reuses the existing
@@ -522,9 +716,7 @@ class CheckoutPaymentAttemptService
         // Unpaid commitments are only released while no captured funds are recorded, so this runs first.
         app(StorefrontCartCommitmentService::class)->releaseUnpaidCommitments($order);
 
-        $method = $attempt->payment_method instanceof OrderPaymentMethod
-            ? $attempt->payment_method
-            : OrderPaymentMethod::from((string) $attempt->payment_method);
+        $method = $this->capturedPaymentMethod($attempt, $snapshot);
 
         $payment = OrderPayment::query()->create([
             'payment_reference' => $this->sequences->nextCode('payment_reference', 'NB-PAY-', 5),
@@ -765,6 +957,9 @@ class CheckoutPaymentAttemptService
                 CheckoutPaymentAttemptStatus::Failed->value,
                 CheckoutPaymentAttemptStatus::Abandoned->value,
             ])
+            ->where(function ($query): void {
+                $query->whereNull('failure_code')->orWhereNotIn('failure_code', self::UNFULFILLED_FAILURE_CODES);
+            })
             ->orderByDesc('id')
             ->get()
             ->filter(function (CheckoutPaymentAttempt $attempt) use ($user): bool {

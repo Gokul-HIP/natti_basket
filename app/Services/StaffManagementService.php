@@ -7,6 +7,7 @@ use App\Enums\AdminRole;
 use App\Models\StaffProfile;
 use App\Models\User;
 use App\Notifications\StaffAccountInvitationNotification;
+use App\Services\Auth\UserMobileDirectory;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -18,6 +19,7 @@ class StaffManagementService
 {
     public function __construct(
         private readonly AuditLogger $auditLogger,
+        private readonly UserMobileDirectory $mobileDirectory,
     ) {}
 
     /**
@@ -37,11 +39,13 @@ class StaffManagementService
 
         $status = AccountStatus::from((string) ($data['account_status'] ?? AccountStatus::PendingActivation->value));
 
-        $user = DB::transaction(function () use ($data, $roleName, $status): User {
+        $mobileNumber = $this->mobileDirectory->assertAvailable((string) $data['mobile_number']);
+
+        $user = DB::transaction(function () use ($data, $roleName, $status, $mobileNumber): User {
             $user = User::create([
                 'name' => trim((string) $data['name']),
                 'email' => mb_strtolower(trim((string) $data['email'])),
-                'mobile_number' => trim((string) $data['mobile_number']),
+                'mobile_number' => $mobileNumber,
                 // Random high-entropy password until the staff member completes activation link
                 'password' => Str::random(48),
                 'account_status' => $status,
@@ -54,7 +58,7 @@ class StaffManagementService
                 'designation' => trim((string) $data['designation']),
                 'department' => trim((string) $data['department']),
                 'joining_date' => $data['joining_date'] ?: null,
-                'contact_number' => $data['contact_number'] ?? $data['mobile_number'],
+                'contact_number' => $data['contact_number'] ?? $mobileNumber,
                 'alternate_contact_number' => $data['alternate_contact_number'] ?? null,
                 'address' => $data['address'] ?? null,
                 'employment_status' => $status->value,
@@ -123,11 +127,13 @@ class StaffManagementService
             'department' => $target->staffProfile?->department,
         ];
 
-        DB::transaction(function () use ($target, $data, $newRole, $newStatus): void {
+        $mobileNumber = $this->mobileDirectory->assertAvailable((string) $data['mobile_number'], $target->id);
+
+        DB::transaction(function () use ($target, $data, $newRole, $newStatus, $mobileNumber): void {
             $target->forceFill([
                 'name' => trim((string) $data['name']),
                 'email' => mb_strtolower(trim((string) $data['email'])),
-                'mobile_number' => trim((string) $data['mobile_number']),
+                'mobile_number' => $mobileNumber,
                 'account_status' => $newStatus,
             ])->save();
 
@@ -138,7 +144,7 @@ class StaffManagementService
                     'designation' => trim((string) $data['designation']),
                     'department' => trim((string) $data['department']),
                     'joining_date' => $data['joining_date'] ?: null,
-                    'contact_number' => $data['contact_number'] ?? $data['mobile_number'],
+                    'contact_number' => $data['contact_number'] ?? $mobileNumber,
                     'alternate_contact_number' => $data['alternate_contact_number'] ?? null,
                     'address' => $data['address'] ?? null,
                     'employment_status' => $newStatus->value,

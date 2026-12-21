@@ -1,0 +1,267 @@
+/*
+ * Shared chrome: sticky header and footer.
+ * Login and register do not mount the header, matching the React auth screens.
+ */
+
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  border-bottom-width: 1px;
+  background: color-mix(in oklch, var(--background) 90%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.site-header__bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 0.75rem;
+}
+
+.logo {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--primary);
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.logo svg,
+.header-actions svg,
+.deliver-to svg {
+  flex-shrink: 0;
+}
+
+.deliver-to {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 16rem;
+  border-width: 1px;
+  border-radius: 9999px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.deliver-to:hover {
+  background: var(--secondary);
+}
+
+.deliver-to--desktop {
+  display: none;
+}
+
+.deliver-to__pulse {
+  display: block;
+  width: 6rem;
+  height: 0.75rem;
+  border-radius: 0.25rem;
+  background: var(--secondary);
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.deliver-to b {
+  font-weight: 700;
+}
+
+.site-header__mobile-deliver {
+  display: flex;
+  padding-bottom: 0.5rem;
+}
+
+.site-header__mobile-deliver .deliver-to {
+  max-width: 100%;
+}
+
+.search {
+  display: none;
+  margin-left: auto;
+  max-width: 28rem;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  background: var(--secondary);
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.search input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+
+.search input:focus-visible {
+  outline: none;
+}
+
+.search svg {
+  color: var(--muted-foreground);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-left: auto;
+}
+
+.site-header--home .header-actions {
+  margin-left: auto;
+}
+
+.icon-link {
+  position: relative;
+  display: grid;
+  place-items: center;
+  color: var(--foreground);
+}
+
+.icon-count {
+  position: absolute;
+  top: -0.5rem;
+  right: -0.5rem;
+  display: grid;
+  width: 1rem;
+  height: 1rem;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.avatar-link {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.category-nav {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding-bottom: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.category-nav a {
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+  padding: 0.25rem 0.75rem;
+}
+
+.category-nav a:hover {
+  background: var(--secondary);
+}
+
+.category-nav a[aria-current="page"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.category-nav a[aria-current="page"]:hover {
+  background: var(--primary);
+}
+
+.site-footer {
+  border-top-width: 1px;
+}
+
+.site-footer__grid {
+  display: grid;
+  gap: 2rem;
+  padding-block: 3rem;
+}
+
+.site-footer__brand {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.site-footer__blurb {
+  margin-top: 0.5rem;
+  max-width: 20rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--muted-foreground);
+}
+
+.site-footer h2 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.site-footer__links {
+  margin-top: 0.75rem;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.site-footer__social {
+  margin-top: 0.75rem;
+  display: flex;
+  gap: 1rem;
+}
+
+.site-footer__copy {
+  margin-top: 1rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--muted-foreground);
+}
+
+@media (min-width: 640px) {
+  .search {
+    display: flex;
+  }
+
+  .site-header--home .header-actions {
+    margin-left: 0;
+  }
+}
+
+@media (min-width: 768px) {
+  .deliver-to--desktop {
+    display: flex;
+  }
+
+  .site-header__mobile-deliver {
+    display: none;
+  }
+
+  .site-footer__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}

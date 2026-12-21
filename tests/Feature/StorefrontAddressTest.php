@@ -254,7 +254,7 @@ class StorefrontAddressTest extends TestCase
         $profile = app(CustomerPortalService::class)->registerFromStorefront([
             'name' => 'Address Customer',
             'email' => $email,
-            'mobile_number' => '+91'.str_pad((string) (abs(crc32($email)) % 10000000000), 10, '0', STR_PAD_LEFT),
+            'mobile_number' => '+919'.str_pad((string) (abs(crc32($email)) % 1000000000), 9, '0', STR_PAD_LEFT),
             'password' => 'Customer#2026',
         ]);
 

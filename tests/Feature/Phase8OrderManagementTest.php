@@ -366,7 +366,7 @@ class Phase8OrderManagementTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(Create::class)
-            ->assertSee('Kiran Rao (9876501234)')
+            ->assertSee('Kiran Rao (+919876501234)')
             ->assertSee('Abhishek')
             ->assertDontSee('Abhishek ()');
     }
