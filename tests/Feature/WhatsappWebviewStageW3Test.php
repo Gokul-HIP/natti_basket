@@ -739,6 +739,55 @@ class WhatsappWebviewStageW3Test extends TestCase
         $this->assertGreaterThanOrEqual(96, $info[1], 'Stored high enough to stay crisp at ~30px on 3x screens.');
     }
 
+    public function test_layout_has_a_plain_viewport_and_checkout_js_is_only_loaded_from_razorpay_over_https(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500048');
+        $html = $this->actingAs($shopper['profile']->user, 'webview')->get('/w/checkout')->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/<meta name="viewport" content="width=device-width, initial-scale=1[^"]*">/', $html);
+        $this->assertDoesNotMatchRegularExpression('/<meta name="viewport"[^>]*(maximum-scale|minimum-scale|user-scalable)/', $html);
+
+        // The page itself never embeds checkout.js; the bridge loads it lazily, from one https URL.
+        $this->assertStringNotContainsString('checkout.razorpay.com', $html);
+
+        $js = File::get(public_path('webview/js/razorpay-checkout.js'));
+        $this->assertSame(1, substr_count($js, 'checkout.razorpay.com'));
+        $this->assertStringContainsString("'https://checkout.razorpay.com/v1/checkout.js'", $js);
+        $this->assertStringNotContainsString('http://', $js);
+        $this->assertStringNotContainsString('checkout.razorpay.com/v1/checkout-', $js);
+    }
+
+    public function test_razorpay_bridge_passes_only_the_standard_options(): void
+    {
+        $js = File::get(public_path('webview/js/razorpay-checkout.js'));
+
+        foreach (['key: payload.keyId', 'order_id: payload.orderId', 'amount: payload.amount', "currency: payload.currency || 'INR'",
+            "name: payload.brand || 'Naati Fresh'", 'description:', 'prefill: {', 'name: payload.name', 'contact: payload.contact',
+            "theme: { color: '#1a4a2e' }", 'modal: {', 'ondismiss: function', 'wire.paymentDismissed()', 'handler: function', 'wire.confirmRazorpayPayment('] as $expected) {
+            $this->assertStringContainsString($expected, $js);
+        }
+
+        // No compact-sheet forcing: no display/config blocks, method restrictions or UPI-only prefill.
+        foreach (['config:', 'display:', 'method:', 'blocks:', 'hide:', 'prefill.method', 'vpa', 'redirect', 'callback_url'] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $js);
+        }
+    }
+
+    public function test_webview_css_cannot_clip_or_cover_the_razorpay_overlay(): void
+    {
+        foreach (File::files(public_path('webview/css')) as $file) {
+            $css = File::get($file->getPathname());
+
+            $this->assertDoesNotMatchRegularExpression('/razorpay/i', $css, $file->getFilename());
+            $this->assertDoesNotMatchRegularExpression('/(^|\})\s*(html|body)\s*\{[^}]*(transform|filter|zoom|contain|will-change|perspective)\s*:/', $css, $file->getFilename());
+
+            preg_match_all('/z-index:\s*(\d+)/', $css, $matches);
+            foreach ($matches[1] as $zIndex) {
+                $this->assertLessThan(1000, (int) $zIndex, $file->getFilename().' must stay below Razorpay\'s overlay.');
+            }
+        }
+    }
+
     public function test_webview_scripts_never_use_browser_storage(): void
     {
         foreach (File::files(public_path('webview/js')) as $file) {

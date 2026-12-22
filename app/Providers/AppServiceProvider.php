@@ -60,6 +60,36 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
+     * Generate https URLs when this request is for the public https host.
+     *
+     * The same .env can then serve a tunnel (APP_URL=https://tunnel…) and a direct local request
+     * (http://127.0.0.1:8000): only a request whose host equals the APP_URL host is forced to https.
+     * FORCE_HTTPS=true is an explicit override that forces https for every host. Trusted-proxy
+     * X-Forwarded-Proto / CF-Visitor https requests are handled by the proxy middleware.
+     */
+    private function forceHttpsSchemeWhenRequired(): void
+    {
+        if ((bool) config('app.force_https') || $this->requestHostMatchesHttpsAppUrl()) {
+            URL::forceScheme('https');
+        }
+    }
+
+    private function requestHostMatchesHttpsAppUrl(): bool
+    {
+        $appUrl = trim((string) config('app.url'));
+
+        if (! str_starts_with(strtolower($appUrl), 'https://')) {
+            return false;
+        }
+
+        $appHost = parse_url($appUrl, PHP_URL_HOST);
+
+        return is_string($appHost)
+            && $appHost !== ''
+            && strtolower(rtrim($appHost, '.')) === strtolower(rtrim($this->app->make('request')->getHost(), '.'));
+    }
+
+    /**
      * Bootstrap any application services.
      */
     public function boot(): void
@@ -68,12 +98,8 @@ class AppServiceProvider extends ServiceProvider
             EnsureWebviewSession::class,
         ]);
 
-        // Opt-in (FORCE_HTTPS=true) for a proxy that does not send X-Forwarded-Proto. Never on by default:
-        // it would break direct local http requests, and trusted proxies already provide the right scheme.
-        if ((bool) config('app.force_https')
-            && ! $this->app->runningInConsole()
-            && ! $this->app->environment('testing')) {
-            URL::forceScheme('https');
+        if (! $this->app->runningInConsole() && ! $this->app->environment('testing')) {
+            $this->forceHttpsSchemeWhenRequired();
         }
 
         Paginator::defaultView('vendor.pagination.default');

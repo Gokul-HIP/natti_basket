@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\CheckSystemMaintenance;
+use App\Http\Middleware\TrustCloudflareVisitorScheme;
 use App\Services\Auth\PostAuthenticationRedirector;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -29,6 +30,8 @@ return Application::configure(basePath: dirname(__DIR__))
                     : array_values(array_filter(array_map('trim', explode(',', $trustedProxies)))),
             );
         }
+
+        $middleware->append(TrustCloudflareVisitorScheme::class);
 
         $middleware->web(append: [
             CheckSystemMaintenance::class,
