@@ -1,8 +1,14 @@
 <header id="site-header" class="site-header{{ ($showSearch ?? false) ? ' site-header--home' : '' }}">
     <div class="wrap site-header__bar">
-        <a class="logo" href="{{ route('whatsapp.webview.home') }}" aria-label="{{ brand()->name() }} home">
-            @include('webview.partials.icon', ['name' => 'leaf', 'class' => 'icon-5'])
-            <span>{{ strtoupper(brand()->name()) }}</span>
+        <a class="logo" href="{{ route('whatsapp.webview.home') }}">
+            <img
+                src="{{ asset('webview/images/naati-fresh-logo.png') }}"
+                alt="Naati Fresh"
+                class="logo__img"
+                width="47"
+                height="30"
+                decoding="async"
+            >
         </a>
 
         @if ($showSearch ?? false)
@@ -21,9 +27,7 @@
         @endif
 
         <div class="header-actions">
-            <a class="icon-link" href="{{ route('whatsapp.webview.address') }}" aria-label="Delivery addresses" data-testid="address-link">
-                @include('webview.partials.icon', ['name' => 'map-pin', 'class' => 'icon-5'])
-            </a>
+            @livewire(\App\Livewire\Webview\HeaderAddress::class, ['opensSheet' => (bool) ($opensAddressSheet ?? false)])
             <a class="icon-link" href="{{ route('whatsapp.webview.cart') }}" aria-label="Open basket" data-testid="cart-count" data-count-link="cart">
                 @include('webview.partials.icon', ['name' => 'shopping-basket', 'class' => 'icon-5'])
                 @if (($cartCount ?? 0) > 0)

@@ -73,6 +73,9 @@ class Checkout extends Component
         $this->customerAddressId = $owned->id;
         session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_ADDRESS_KEY, $owned->id);
         $this->resetErrorBag('customerAddressId');
+
+        // Closes the sheet (JS) and refreshes the header address pill (HeaderAddress component).
+        $this->dispatch('webview-address-selected');
     }
 
     public function selectDeliveryDate(string $isoDate): void
@@ -169,6 +172,12 @@ class Checkout extends Component
 
         if ($address === null) {
             $this->addError('customerAddressId', 'Add a delivery address to continue.');
+
+            return;
+        }
+
+        if (! $address->isServiceable()) {
+            $this->addError('customerAddressId', 'This address is not currently serviceable. Please choose or add a serviceable address.');
 
             return;
         }
@@ -300,6 +309,7 @@ class Checkout extends Component
             'bodyClass' => 'page-checkout',
             'styles' => ['pages', 'checkout-pages'],
             'showSearch' => false,
+            'opensAddressSheet' => true,
             'scripts' => ['razorpay-checkout'],
             'showFooter' => true,
             'cartCount' => $totals['total_quantity'],

@@ -372,6 +372,8 @@
 /* ------------------------------------------------------------------ */
 
 .bsheet { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
+/* `.bsheet { display: flex }` beats the UA [hidden] rule, so without this the sheet could never be hidden. */
+.bsheet[hidden] { display: none; }
 .bsheet__backdrop { position: absolute; inset: 0; background: rgb(5 20 13 / 55%); animation: bsheet-fade 240ms ease both; }
 .bsheet__panel {
   position: relative;

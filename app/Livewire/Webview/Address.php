@@ -238,6 +238,7 @@ class Address extends Component
         $this->resetForm();
         $this->prefillCreateDefaults($user);
         $this->dispatch('webview-toast', message: $this->notice);
+        $this->dispatch('webview-address-selected');
     }
 
     public function setDefault(int $addressId, CustomerPortalService $portal): void
@@ -250,6 +251,7 @@ class Address extends Component
             session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_ADDRESS_KEY, $address->id);
             $this->notice = $address->displayLabel().' address is now your default.';
             $this->dispatch('webview-toast', message: $this->notice);
+            $this->dispatch('webview-address-selected');
         } catch (AuthorizationException) {
             $this->addError('recipient_name', 'You are not allowed to change this address.');
         }
@@ -299,6 +301,7 @@ class Address extends Component
                 $this->mode = 'form';
             }
             $this->dispatch('webview-toast', message: $this->notice);
+            $this->dispatch('webview-address-selected');
         } catch (AuthorizationException) {
             $this->addError('recipient_name', 'You are not allowed to delete this address.');
             $this->confirmingDeleteId = null;

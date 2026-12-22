@@ -14,6 +14,7 @@ use App\Events\AdminOperationalAlertOccurred;
 use App\Jobs\SendWhatsappOrderConfirmation;
 use App\Livewire\Storefront\Orders as StorefrontOrders;
 use App\Livewire\Webview\Checkout as WebviewCheckout;
+use App\Livewire\Webview\HeaderAddress;
 use App\Models\AdminAuditLog;
 use App\Models\Area;
 use App\Models\CartItem;
@@ -617,6 +618,167 @@ class WhatsappWebviewStageW3Test extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b/', $script);
         $this->assertStringContainsString('checkout.razorpay.com/v1/checkout.js', $script);
         $this->assertStringNotContainsString('key_secret', $script);
+    }
+
+    public function test_selecting_an_address_stores_it_server_side_dispatches_the_event_and_pay_uses_it(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500041');
+        $second = $this->addSecondAddress($shopper, 'Indiranagar Test', '9 Second Street');
+
+        $component = $this->checkoutFor($shopper)
+            ->assertSet('customerAddressId', $shopper['address']->id)
+            ->call('selectAddress', $second->id)
+            ->assertHasNoErrors()
+            ->assertSet('customerAddressId', $second->id)
+            ->assertDispatched('webview-address-selected')
+            ->assertSee('9 Second Street');
+
+        $this->assertSame($second->id, (int) session(WhatsappOrderLinkService::SESSION_CHECKOUT_ADDRESS_KEY));
+
+        // A fresh page load (new component) keeps the selection, and Pay creates its attempt for it.
+        $reloaded = $this->checkoutFor($shopper)->assertSet('customerAddressId', $second->id);
+        $reloaded->call('startPayment')->assertHasNoErrors();
+
+        $attempt = CheckoutPaymentAttempt::query()->latest('id')->firstOrFail();
+        $this->assertSame($second->id, (int) $attempt->customer_address_id);
+        $this->assertNotSame($shopper['address']->id, (int) $attempt->customer_address_id);
+        $this->assertStringContainsString('Second Recipient', $this->openedCheckoutJs($reloaded));
+    }
+
+    public function test_another_customers_address_id_cannot_be_selected(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500042');
+        $other = $this->makeShopper('Chitra', '+919876500043');
+
+        $this->checkoutFor($shopper)
+            ->call('selectAddress', $other['address']->id)
+            ->assertHasErrors('customerAddressId')
+            ->assertNotDispatched('webview-address-selected')
+            ->assertSet('customerAddressId', $shopper['address']->id);
+
+        $this->assertNotSame($other['address']->id, (int) session(WhatsappOrderLinkService::SESSION_CHECKOUT_ADDRESS_KEY));
+    }
+
+    public function test_the_default_address_is_used_when_nothing_valid_is_selected(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500044');
+        $second = $this->addSecondAddress($shopper, 'Jayanagar Test', '11 Default Road');
+        CustomerAddress::query()->whereKey($shopper['address']->id)->update(['is_default' => false]);
+        $second->forceFill(['is_default' => true])->save();
+
+        $this->checkoutFor($shopper)->assertSet('customerAddressId', $second->id);
+
+        // A selection that no longer belongs to the customer falls back to the default as well.
+        session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_ADDRESS_KEY, 999999);
+        $this->checkoutFor($shopper)->assertSet('customerAddressId', $second->id);
+    }
+
+    public function test_header_pill_shows_the_selected_area_and_pin_updates_on_selection_and_falls_back_to_add_address(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500045');
+        $second = $this->addSecondAddress($shopper, 'Indiranagar Test', '9 Second Street');
+        $first = $shopper['address'];
+
+        $pill = Livewire::actingAs($shopper['profile']->user, 'webview')
+            ->test(HeaderAddress::class)
+            ->assertSee($first->area.' · '.$first->pincode)
+            ->assertDontSee('Add address');
+
+        session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_ADDRESS_KEY, $second->id);
+        $pill->dispatch('webview-address-selected')
+            ->assertSee('Indiranagar Test · '.$second->pincode)
+            ->assertDontSee($first->area.' · ');
+
+        CustomerAddress::query()->where('customer_profile_id', $shopper['profile']->id)->update(['is_active' => false]);
+        Livewire::actingAs($shopper['profile']->user, 'webview')
+            ->test(HeaderAddress::class)
+            ->assertSee('Add address');
+    }
+
+    public function test_pages_render_the_header_pill_and_only_checkout_opens_the_sheet_from_it(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500046');
+        $label = $shopper['address']->area.' · '.$shopper['address']->pincode;
+
+        $cart = $this->actingAs($shopper['profile']->user, 'webview')->get('/w/cart')->assertOk()
+            ->assertSee('data-testid="header-address-label"', false)
+            ->assertSee($label);
+        $this->assertStringNotContainsString('aria-haspopup="dialog"', (string) $cart->getContent());
+
+        $checkout = $this->actingAs($shopper['profile']->user, 'webview')->get('/w/checkout')->assertOk()
+            ->assertSee($label)
+            ->assertSee('id="address-sheet" hidden wire:ignore.self', false);
+        $this->assertMatchesRegularExpression('/<a[^>]+class="address-pill[^>]+data-sheet/s', (string) $checkout->getContent());
+    }
+
+    public function test_the_sheet_can_actually_be_hidden_and_its_state_survives_livewire_morphs(): void
+    {
+        // Root cause of the sheet never closing: `.bsheet { display: flex }` overrides the UA [hidden] rule.
+        $css = File::get(public_path('webview/css/checkout-pages.css'));
+        $this->assertMatchesRegularExpression('/\.bsheet\[hidden\]\s*\{\s*display:\s*none/', $css);
+
+        $js = File::get(public_path('webview/js/address-sheet.js'));
+        $this->assertStringContainsString('webview-address-selected', $js);
+        $this->assertStringContainsString('data-close-sheet', $js);
+        $this->assertStringContainsString('"Escape"', $js);
+    }
+
+    public function test_header_shows_the_real_logo_from_public_webview_images(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500047');
+
+        $this->actingAs($shopper['profile']->user, 'webview')->get('/w')->assertOk()
+            ->assertSee('src="'.asset('webview/images/naati-fresh-logo.png').'"', false)
+            ->assertSee('alt="Naati Fresh"', false)
+            ->assertSee('href="'.route('whatsapp.webview.home').'"', false);
+
+        $logo = public_path('webview/images/naati-fresh-logo.png');
+        $this->assertFileExists($logo);
+        $info = getimagesize($logo);
+        $this->assertSame('image/png', $info['mime']);
+        $this->assertGreaterThanOrEqual(96, $info[1], 'Stored high enough to stay crisp at ~30px on 3x screens.');
+    }
+
+    public function test_webview_scripts_never_use_browser_storage(): void
+    {
+        foreach (File::files(public_path('webview/js')) as $file) {
+            $this->assertDoesNotMatchRegularExpression(
+                '/\b(localStorage|sessionStorage)\b/',
+                File::get($file->getPathname()),
+                $file->getFilename().' must not use browser storage.',
+            );
+        }
+    }
+
+    /**
+     * @param  array{profile: CustomerProfile, address: CustomerAddress}  $shopper
+     */
+    private function addSecondAddress(array $shopper, string $areaName, string $line1): CustomerAddress
+    {
+        $city = City::query()->where('name', 'Bengaluru')->firstOrFail();
+        $area = Area::query()->create(['city_id' => $city->id, 'name' => $areaName, 'is_active' => true]);
+        $serviceArea = ServiceArea::query()->create([
+            'area_id' => $area->id,
+            'pincode' => '56'.str_pad((string) random_int(1000, 9999), 4, '0', STR_PAD_LEFT),
+            'delivery_charge_paise' => self::DELIVERY_PAISE,
+            'is_active' => true,
+        ])->fresh(['area.city']);
+
+        return CustomerAddress::query()->create([
+            'customer_profile_id' => $shopper['profile']->id,
+            'address_type' => AddressType::Home,
+            'recipient_name' => 'Second Recipient',
+            'recipient_mobile' => '9876500099',
+            'address_line_1' => $line1,
+            'city_id' => $city->id,
+            'area_id' => $area->id,
+            'service_area_id' => $serviceArea->id,
+            'city' => $city->name,
+            'area' => $area->name,
+            'pincode' => $serviceArea->pincode,
+            'is_default' => false,
+            'is_active' => true,
+        ]);
     }
 
     /**

@@ -5,43 +5,63 @@
 
 const CLOSE_MS = 240;
 let closeTimer = null;
+// Only release the scroll lock this sheet took, so another dialog's lock is never stolen.
+let holdsScrollLock = false;
 
 function sheetRoot() {
   return document.getElementById("address-sheet");
 }
 
-export function openAddressSheet() {
-  const sheet = sheetRoot();
-  if (!sheet) return;
+function releaseScrollLock() {
+  if (holdsScrollLock) {
+    document.body.classList.remove("modal-open");
+    holdsScrollLock = false;
+  }
+}
+
+function clearCloseTimer() {
   if (closeTimer) {
     window.clearTimeout(closeTimer);
     closeTimer = null;
   }
+}
+
+export function openAddressSheet() {
+  const sheet = sheetRoot();
+  if (!sheet) return;
+  clearCloseTimer();
   sheet.classList.remove("is-closing");
   const panel = sheet.querySelector(".bsheet__panel");
   if (panel) panel.style.translate = "";
   sheet.hidden = false;
-  document.body.classList.add("modal-open");
+  if (!document.body.classList.contains("modal-open")) {
+    document.body.classList.add("modal-open");
+    holdsScrollLock = true;
+  }
   const target = sheet.querySelector('[aria-checked="true"]') ?? panel;
   target?.focus({ preventScroll: true });
 }
 
 export function closeAddressSheet({ instant = false } = {}) {
   const sheet = sheetRoot();
+  releaseScrollLock();
+
   if (!sheet || sheet.hidden) {
-    document.body.classList.remove("modal-open");
+    clearCloseTimer();
     return;
   }
-  document.body.classList.remove("modal-open");
+
   const panel = sheet.querySelector(".bsheet__panel");
   if (panel) panel.style.translate = "";
 
   if (instant) {
+    clearCloseTimer();
     sheet.classList.remove("is-closing");
     sheet.hidden = true;
     return;
   }
 
+  clearCloseTimer();
   sheet.classList.add("is-closing");
   document.querySelector("[data-sheet]")?.focus({ preventScroll: true });
   closeTimer = window.setTimeout(() => {
@@ -62,7 +82,9 @@ export function bindAddressSheet(signal) {
   document.addEventListener(
     "click",
     (event) => {
-      if (event.target.closest("[data-sheet]")) {
+      if (event.target.closest("[data-sheet]") && sheetRoot()) {
+        // The header pill is a link to /w/address everywhere except checkout, where it opens the sheet.
+        event.preventDefault();
         openAddressSheet();
         return;
       }
@@ -74,6 +96,10 @@ export function bindAddressSheet(signal) {
     },
     opts,
   );
+
+  // The server confirms a selection (Checkout::selectAddress dispatches this): close even if the tap
+  // that triggered it was handled elsewhere, and after any Livewire re-render.
+  window.addEventListener("webview-address-selected", () => closeAddressSheet(), opts);
 
   document.addEventListener(
     "keydown",

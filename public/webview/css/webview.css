@@ -42,6 +42,77 @@ img {
   min-height: 2.75rem;
 }
 
+.logo__img {
+  display: block;
+  width: auto;
+  height: 1.875rem; /* 30px; the file is 128px high so it stays crisp at 3x */
+  max-width: none;
+  object-fit: contain;
+}
+
+/* Delivery address pill (map pin + "Area · PIN"), truncated so logo, pill and basket fit at 360px. */
+.header-address {
+  display: flex;
+  min-width: 0;
+}
+
+.address-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 9.5rem;
+  min-height: 2.25rem;
+  margin-right: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--secondary);
+  padding: 0.25rem 0.625rem 0.25rem 0.5rem;
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+}
+
+.address-pill svg {
+  flex-shrink: 0;
+}
+
+.address-pill__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.address-pill--empty {
+  border-style: dashed;
+  color: var(--muted-foreground);
+}
+
+.header-actions {
+  min-width: 0;
+}
+
+/* The home header also carries the search field: give it its own row on narrow phones. */
+@media (max-width: 479px) {
+  .site-header--home .site-header__bar {
+    flex-wrap: wrap;
+  }
+
+  .site-header--home .search {
+    order: 3;
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+  }
+
+  .site-header--home .header-actions {
+    min-width: 0;
+    margin-left: auto;
+  }
+}
+
 .search {
   display: flex;
   min-width: 0;

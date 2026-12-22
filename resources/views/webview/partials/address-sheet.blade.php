@@ -1,7 +1,7 @@
 @php
     $selectedId = (int) ($selectedAddress?->id ?? 0);
 @endphp
-<div class="bsheet" id="address-sheet" hidden>
+<div class="bsheet" id="address-sheet" hidden wire:ignore.self>
     <div class="bsheet__backdrop" data-close-sheet></div>
     <div class="bsheet__panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-describedby="sheet-desc" tabindex="-1">
         <div class="bsheet__head">
