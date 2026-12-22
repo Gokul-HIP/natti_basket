@@ -770,10 +770,18 @@ class WhatsappWebviewStageW3Test extends TestCase
         $js = File::get(public_path('webview/js/razorpay-checkout.js'));
 
         foreach (['key: payload.keyId', 'order_id: payload.orderId', 'amount: payload.amount', "currency: payload.currency || 'INR'",
-            "name: payload.brand || 'Naati Fresh'", 'description:', 'prefill: {', 'name: payload.name', 'contact: payload.contact',
-            "theme: { color: '#1a4a2e' }", 'modal: {', 'ondismiss: function', 'wire.paymentDismissed()', 'handler: function', 'wire.confirmRazorpayPayment('] as $expected) {
+            "name: payload.brand || 'Naati Fresh'", 'description:', 'prefill: buildPrefill(payload)', 'remember_customer: false',
+            "theme: { color: '#1a4a2e' }", 'modal: {', 'confirm_close: true', 'ondismiss: function', 'wire.paymentDismissed()', 'handler: function', 'wire.confirmRazorpayPayment('] as $expected) {
             $this->assertStringContainsString($expected, $js);
         }
+
+        // Prefill sends name, contact (+91 form) and email when available, behind the single constant.
+        $this->assertStringContainsString('var PREFILL_CONTACT_AND_EMAIL = true;', $js);
+        $this->assertMatchesRegularExpression("/var prefill = \{ name: payload\.name \|\| '' \};\s*if \(PREFILL_CONTACT_AND_EMAIL\) \{.*?toInternationalContact\(payload\.contact\).*?prefill\.contact = contact;.*?prefill\.email = payload\.email;/s", $js);
+        $this->assertStringContainsString("return '+91' + digits;", $js);
+        preg_match('/new Razorpay\(\{(.*?)\n      \}\);/s', $js, $options);
+        $this->assertNotEmpty($options[1] ?? '', 'The Razorpay options block must be found.');
+        $this->assertStringNotContainsString('contact', $options[1], 'Contact only flows through buildPrefill().');
 
         // No compact-sheet forcing: no display/config blocks, method restrictions or UPI-only prefill.
         foreach (['config:', 'display:', 'method:', 'blocks:', 'hide:', 'prefill.method', 'vpa', 'redirect', 'callback_url'] as $forbidden) {
@@ -781,12 +789,48 @@ class WhatsappWebviewStageW3Test extends TestCase
         }
     }
 
+    public function test_the_razorpay_payload_carries_the_customers_canonical_91_mobile(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500050');
+        $second = $this->addSecondAddress($shopper, 'Prefill Area', '8 Prefill Street');
+
+        $js = $this->openedCheckoutJs(
+            $this->checkoutFor($shopper)->call('selectAddress', $second->id)->call('startPayment')->assertHasNoErrors(),
+        );
+
+        $this->assertMatchesRegularExpression('/contact\\\\+u0022:\\\\+u0022\+919876500050\\\\+u0022/', $js);
+        $this->assertStringNotContainsString('9876500099', $js, 'The recipient number of the address is not the prefill contact.');
+        $this->assertMatchesRegularExpression('/email\\\\+u0022:\\\\+u0022\\\\+u0022/', $js, 'No email on a WhatsApp customer: an empty value the JS ignores.');
+    }
+
+    public function test_webview_css_forces_the_razorpay_overlay_to_the_full_viewport_and_is_cache_busted_on_checkout(): void
+    {
+        $css = File::get(public_path('webview/css/webview.css'));
+
+        $this->assertMatchesRegularExpression('/\.razorpay-container\s*\{[^}]*position:\s*fixed\s*!important[^}]*inset:\s*0\s*!important[^}]*width:\s*100%\s*!important[^}]*height:\s*100%\s*!important[^}]*max-width:\s*none\s*!important[^}]*z-index:\s*2147483000\s*!important/s', $css);
+        $this->assertMatchesRegularExpression('/\.razorpay-container\s+iframe\.razorpay-checkout-frame\s*\{[^}]*width:\s*100%\s*!important[^}]*height:\s*100%\s*!important[^}]*max-width:\s*none\s*!important/s', $css);
+
+        // No webview rule may shrink or transform a body-level child (the Razorpay container is one).
+        foreach (File::files(public_path('webview/css')) as $file) {
+            $this->assertDoesNotMatchRegularExpression('/(^|\})\s*(body\s*>\s*\*|body\s+\*|\*)\s*\{[^}]*(max-width|width|transform|filter|zoom|contain)\s*:/', File::get($file->getPathname()), $file->getFilename());
+        }
+
+        $shopper = $this->makeShopper('Ritu', '+919876500049');
+        $html = $this->actingAs($shopper['profile']->user, 'webview')->get('/w/checkout')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<link rel="stylesheet" href="[^"]*/webview/css/webview\.css\?v=\d+">#', $html);
+        $this->assertSame(
+            (int) filemtime(public_path('webview/css/webview.css')),
+            (int) preg_replace('/^.*webview\/css\/webview\.css\?v=(\d+).*$/s', '$1', $html),
+        );
+    }
+
     public function test_webview_css_cannot_clip_or_cover_the_razorpay_overlay(): void
     {
         foreach (File::files(public_path('webview/css')) as $file) {
-            $css = File::get($file->getPathname());
+            // The one deliberate .razorpay-container block (full-viewport overlay) is covered by its own test.
+            $css = preg_replace('/\.razorpay-container[^{]*\{[^}]*\}/', '', File::get($file->getPathname()));
 
-            $this->assertDoesNotMatchRegularExpression('/razorpay/i', $css, $file->getFilename());
+            $this->assertDoesNotMatchRegularExpression('/razorpay/i', preg_replace('#/\*.*?\*/#s', '', $css), $file->getFilename());
             $this->assertDoesNotMatchRegularExpression('/(^|\})\s*(html|body)\s*\{[^}]*(transform|filter|zoom|contain|will-change|perspective)\s*:/', $css, $file->getFilename());
 
             preg_match_all('/z-index:\s*(\d+)/', $css, $matches);

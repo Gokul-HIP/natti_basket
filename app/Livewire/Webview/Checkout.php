@@ -6,6 +6,7 @@ use App\Enums\CartGiftClaimStatus;
 use App\Enums\DeliverySlot;
 use App\Livewire\Webview\Concerns\InteractsWithWebview;
 use App\Models\User;
+use App\Services\Auth\MobileNumberNormalizer;
 use App\Services\CartGiftService;
 use App\Services\CartService;
 use App\Services\StorefrontCartPromotionService;
@@ -281,7 +282,9 @@ class Checkout extends Component
             'reference' => $attempt->public_reference,
             'brand' => brand()->name(),
             'name' => (string) $address->recipient_name,
-            'contact' => (string) $address->recipient_mobile,
+            // Razorpay prefill only: the customer's canonical +91XXXXXXXXXX (never trusted for verification).
+            'contact' => $this->canonicalContact($user, (string) $address->recipient_mobile),
+            'email' => (string) ($user->email ?? ''),
         ]).', $wire)');
     }
 
@@ -370,6 +373,15 @@ class Checkout extends Component
             'showFooter' => true,
             'cartCount' => $totals['total_quantity'],
         ]);
+    }
+
+    private function canonicalContact(User $user, string $fallbackMobile): string
+    {
+        $normalizer = app(MobileNumberNormalizer::class);
+
+        return $normalizer->canonical($user->mobile_number)
+            ?? $normalizer->canonical($fallbackMobile)
+            ?? '';
     }
 
     private function isOfferedDeliverySlot(string $slot): bool

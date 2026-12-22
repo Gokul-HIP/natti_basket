@@ -13,6 +13,33 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/*
+ * Razorpay Checkout overlay. checkout.js appends .razorpay-container to <body>; whatever the page
+ * does, it must cover the whole viewport and fill it with the checkout iframe (never a narrow strip).
+ * Its own z-index is above every webview layer (ours stay below 100).
+ */
+.razorpay-container {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  transform: none !important;
+  zoom: 1 !important;
+  z-index: 2147483000 !important;
+}
+
+.razorpay-container iframe.razorpay-checkout-frame {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+}
+
 button,
 a,
 input,

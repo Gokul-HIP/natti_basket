@@ -1,12 +1,7 @@
-TASK: WhatsApp webview checkout (/w/checkout) must match the main storefront checkout for delivery time slots and coupons. Compare with the storefront checkout page and its services and REUSE them; do not re-implement rules.
+TASK: Restore Razorpay prefill after the popup experiment. Do not change W3 server logic or the full-viewport CSS.
 
-SAFETY: git status first. Preserve existing work. No commits. No migrations. Test only on naatibasket_test; one test process at a time. No screenshots. Keep JS idempotent and Livewire-navigation safe, no localStorage/sessionStorage. Do not change the W3 finalize/webhook logic except to carry the new fields. Run only focused tests (W2, W3, new tests), node --check and Pint; no full suite.
+1. In public/webview/js/razorpay-checkout.js set the PREFILL_CONTACT_AND_EMAIL constant back to true, so prefill sends name, contact and email when available. Send contact in international format +91XXXXXXXXXX (the customer's canonical mobile number). Keep remember_customer: false and modal.confirm_close: true.
+2. Update the existing Razorpay options test accordingly (contact present in +91 format, remember_customer false, confirm_close true, no method/config/display blocks).
+3. Run node --check, the W3 test and Pint only.
 
-1. TIME SLOTS. After the delivery date chips, the page shows the heading "Available Time Slots" with nothing under it. Find why (slots not loaded for the selected date, wrong Livewire property, or hidden by CSS such as a display rule overriding [hidden]) and report the cause in one line. Show the same slots the storefront shows for the selected date and service area (e.g. Morning 7-10 AM, Afternoon 12-3 PM, Evening 4-7 PM) using the existing delivery-slot rules (cutoffs, capacity, closed dates). Preselect the first available slot like the storefront does, require a slot to Pay, show "Delivery fee: Rs X" for the chosen slot, and recompute totals on the server when date or slot changes.
-2. COUPONS. Show the same "available offers" list as the storefront checkout: automatic offers and manual coupons, each with title, code chip, "Save Rs X" and a Use/Applied button, plus the manual code input with Apply, and a way to remove an applied coupon. Use the existing coupon/promotion services for validation and amounts. Totals always come from the server. Show clear messages for invalid or ineligible coupons.
-3. PAYMENT SNAPSHOT. The selected date, slot, delivery instructions, coupon and address must be part of the cart snapshot used by the payment attempt (a change creates a new attempt, per W3), be validated again at Pay time, and end up on the created order exactly as on the storefront. Pay must be disabled with a clear hint while slot or address is missing.
-4. Layout: mobile-first, same look as the other /w sections, no horizontal scroll at 360px.
-
-TESTS: slots are listed for a date and service area and follow the storefront rules; paying without a slot is rejected; changing slot or coupon changes server totals and creates a new payment attempt; coupon list shows eligible offers and Use applies them; invalid coupon is rejected; the created order has the chosen date, slot, instructions and coupon discount; another customer's data is never used.
-
-REPORT (short): cause of the empty slots, files changed, test and Pint results.
+REPORT (short): the final options and files changed.

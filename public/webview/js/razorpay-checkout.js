@@ -16,6 +16,44 @@
   var LOAD_TIMEOUT_MS = 12000;
   var opening = false;
 
+  /**
+   * Single switch for sending the customer's phone/email to Razorpay (name is always sent). Prefill is
+   * only a convenience: payment verification never depends on what the browser prefilled.
+   */
+  var PREFILL_CONTACT_AND_EMAIL = true;
+
+  /** The server sends +91XXXXXXXXXX; a bare 10-digit or 91XXXXXXXXXX number is upgraded to that form. */
+  function toInternationalContact(raw) {
+    var digits = String(raw || '').replace(/\D+/g, '');
+
+    if (digits.length === 10) {
+      return '+91' + digits;
+    }
+
+    if (digits.length === 12 && digits.indexOf('91') === 0) {
+      return '+' + digits;
+    }
+
+    return digits === '' ? '' : String(raw).trim();
+  }
+
+  function buildPrefill(payload) {
+    var prefill = { name: payload.name || '' };
+
+    if (PREFILL_CONTACT_AND_EMAIL) {
+      var contact = toInternationalContact(payload.contact);
+
+      if (contact) {
+        prefill.contact = contact;
+      }
+      if (payload.email) {
+        prefill.email = payload.email;
+      }
+    }
+
+    return prefill;
+  }
+
   function loadRazorpay() {
     return new Promise(function (resolve, reject) {
       if (window.Razorpay) {
@@ -80,12 +118,11 @@
         currency: payload.currency || 'INR',
         name: payload.brand || 'Naati Fresh',
         description: payload.reference ? 'Order payment ' + payload.reference : 'Order payment',
-        prefill: {
-          name: payload.name || '',
-          contact: payload.contact || ''
-        },
+        prefill: buildPrefill(payload),
+        remember_customer: false,
         theme: { color: '#1a4a2e' },
         modal: {
+          confirm_close: true,
           ondismiss: function () {
             opening = false;
             wire.paymentDismissed();
