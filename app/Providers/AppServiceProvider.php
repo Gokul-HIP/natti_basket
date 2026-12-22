@@ -38,6 +38,7 @@ use App\Services\RazorpayPaymentGateway;
 use App\Services\SandboxPaymentGateway;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
@@ -66,6 +67,14 @@ class AppServiceProvider extends ServiceProvider
         Livewire::addPersistentMiddleware([
             EnsureWebviewSession::class,
         ]);
+
+        // Opt-in (FORCE_HTTPS=true) for a proxy that does not send X-Forwarded-Proto. Never on by default:
+        // it would break direct local http requests, and trusted proxies already provide the right scheme.
+        if ((bool) config('app.force_https')
+            && ! $this->app->runningInConsole()
+            && ! $this->app->environment('testing')) {
+            URL::forceScheme('https');
+        }
 
         Paginator::defaultView('vendor.pagination.default');
         Paginator::defaultSimpleView('vendor.pagination.default-simple');

@@ -18,6 +18,18 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Behind a reverse proxy or tunnel (Cloudflare Tunnel, load balancer) honour X-Forwarded-Proto/Host/For
+        // so URLs are generated as https. Nothing is trusted unless TRUSTED_PROXIES is set in .env.
+        $trustedProxies = trim((string) env('TRUSTED_PROXIES', ''));
+
+        if ($trustedProxies !== '') {
+            $middleware->trustProxies(
+                at: $trustedProxies === '*'
+                    ? '*'
+                    : array_values(array_filter(array_map('trim', explode(',', $trustedProxies)))),
+            );
+        }
+
         $middleware->web(append: [
             CheckSystemMaintenance::class,
         ]);

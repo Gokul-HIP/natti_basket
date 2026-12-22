@@ -56,6 +56,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Force HTTPS URLs
+    |--------------------------------------------------------------------------
+    |
+    | Opt-in only. Leave false locally and when behind trusted proxies (the
+    | forwarded scheme is honoured). Enable only when a proxy does not send
+    | X-Forwarded-Proto, so every generated URL is https.
+    |
+    */
+
+    'force_https' => (bool) env('FORCE_HTTPS', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |
