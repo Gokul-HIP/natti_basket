@@ -93,6 +93,9 @@ trait InteractsWithWebview
      *     deal_discount_paise: int,
      *     coupon_discount_paise: int,
      *     applied_coupon_code: string,
+     *     applied_coupon_title: string,
+     *     coupon_application_message: string,
+     *     available_automatic_offers: list<array{code: string, title: string, description: ?string, benefit_paise: int, application_mode: string}>,
      *     merchandise_net_paise: int,
      *     delivery: array{amount_paise: ?int, is_free: bool, is_configured: bool, source: string, label: string},
      *     delivery_paise: int,
@@ -174,6 +177,11 @@ trait InteractsWithWebview
             'deal_discount_paise' => $dealDiscountPaise,
             'coupon_discount_paise' => $couponDiscountPaise,
             'applied_coupon_code' => $appliedCouponCode,
+            'applied_coupon_title' => $appliedCouponCode !== '' ? (string) ($promo['coupon']->title ?: $promo['coupon']->code) : '',
+            'coupon_application_message' => (string) ($promo['application_message'] ?? ''),
+            'available_automatic_offers' => $promotions->storefrontCouponsEnabled()
+                ? array_values($promo['available_automatic_offers'] ?? [])
+                : [],
             'merchandise_net_paise' => $merchandiseNetPaise,
             'delivery' => $delivery,
             'delivery_paise' => $deliveryPaise,

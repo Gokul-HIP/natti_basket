@@ -6,12 +6,16 @@ use App\Contracts\PaymentGatewayInterface;
 use App\Enums\AddressType;
 use App\Enums\AdminNotificationType;
 use App\Enums\CheckoutPaymentAttemptStatus;
+use App\Enums\CouponApplicationMode;
+use App\Enums\CouponEligibilityScope;
+use App\Enums\DeliverySlot;
 use App\Enums\OrderPaymentMethod;
 use App\Enums\OrderPaymentRecordStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\UnitOfMeasure;
 use App\Events\AdminOperationalAlertOccurred;
 use App\Jobs\SendWhatsappOrderConfirmation;
+use App\Livewire\Storefront\Checkout as StorefrontCheckout;
 use App\Livewire\Storefront\Orders as StorefrontOrders;
 use App\Livewire\Webview\Checkout as WebviewCheckout;
 use App\Livewire\Webview\HeaderAddress;
@@ -21,6 +25,7 @@ use App\Models\CartItem;
 use App\Models\Category;
 use App\Models\CheckoutPaymentAttempt;
 use App\Models\City;
+use App\Models\Coupon;
 use App\Models\CustomerAddress;
 use App\Models\CustomerProfile;
 use App\Models\LocalStore;
@@ -69,6 +74,9 @@ class WhatsappWebviewStageW3Test extends TestCase
     private const GRAND_TOTAL_PAISE = 123500;
 
     private int $razorpayOrderCounter = 0;
+
+    /** Keeps the PIN codes of the shoppers created in one test unique. */
+    private int $shopperCounter = 0;
 
     /** @var array<string, array{order_id: string, amount: int, status: string}> */
     private array $remotePayments = [];
@@ -788,6 +796,201 @@ class WhatsappWebviewStageW3Test extends TestCase
         }
     }
 
+    public function test_time_slots_are_listed_like_the_storefront_with_the_first_preselected_and_the_delivery_fee(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500051');
+
+        $component = $this->checkoutFor($shopper)
+            ->assertSet('deliverySlot', DeliverySlot::checkoutOptions()[0]['value'])
+            ->assertSeeHtml('data-testid="checkout-slot-grid"')
+            ->assertSeeHtml('Delivery fee: <b>₹35</b>')
+            ->assertDontSeeHtml('data-testid="checkout-slots-empty"');
+
+        foreach (DeliverySlot::checkoutOptions() as $option) {
+            $component->assertSeeHtml('data-testid="checkout-slot-'.$option['value'].'"')
+                ->assertSee($option['label'])
+                ->assertSee($option['window']);
+        }
+
+        $component->assertSee('7:00 AM – 10:00 AM')->assertSee('12:00 PM – 3:00 PM')->assertSee('4:00 PM – 7:00 PM');
+
+        // A differently priced service area changes the shown fee.
+        $second = $this->addSecondAddress($shopper, 'Fee Area', '3 Fee Street');
+        $second->serviceArea->forceFill(['delivery_charge_paise' => 6000])->save();
+        $component->call('selectAddress', $second->id)->assertSeeHtml('Delivery fee: <b>₹60</b>');
+
+        // The storefront renders the very same slot set for the same customer.
+        $storefront = Livewire::actingAs($shopper['profile']->user)->test(StorefrontCheckout::class);
+        foreach (DeliverySlot::checkoutOptions() as $option) {
+            $storefront->assertSee($option['window']);
+        }
+    }
+
+    public function test_paying_without_a_valid_slot_is_rejected_and_pay_is_disabled_with_a_hint(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500052');
+
+        foreach (['', 'midnight'] as $badSlot) {
+            $component = $this->checkoutFor($shopper)
+                ->set('deliverySlot', $badSlot)
+                ->assertSeeHtml('data-testid="checkout-slot-hint"')
+                ->call('startPayment')
+                ->assertHasErrors(['deliverySlot']);
+
+            $this->assertMatchesRegularExpression('/<button[^>]*data-testid="checkout-pay-btn"[^>]*disabled|<button[^>]*disabled[^>]*data-testid="checkout-pay-btn"/s', $component->html());
+        }
+
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+
+        $this->checkoutFor($shopper)->assertDontSeeHtml('data-testid="checkout-slot-hint"');
+    }
+
+    public function test_changing_the_slot_or_the_date_creates_a_new_payment_attempt_with_that_snapshot(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500053');
+        $component = $this->checkoutFor($shopper);
+
+        $component->call('startPayment')->assertHasNoErrors();
+        $component->call('startPayment');
+        $this->assertSame(1, CheckoutPaymentAttempt::query()->count(), 'Same selection reuses the open attempt.');
+
+        $component->call('selectDeliverySlot', DeliverySlot::Evening->value)->call('startPayment')->assertHasNoErrors();
+        $this->assertSame(2, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame('evening', CheckoutPaymentAttempt::query()->latest('id')->firstOrFail()->delivery_slot->value);
+
+        $component->call('selectDeliveryDate', '2026-12-24')->call('startPayment')->assertHasNoErrors();
+        $latest = CheckoutPaymentAttempt::query()->latest('id')->firstOrFail();
+        $this->assertSame(3, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame('2026-12-24', $latest->scheduled_delivery_date->toDateString());
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) $latest->amount_paise, 'Slot and date never change the server totals.');
+    }
+
+    public function test_coupon_list_shows_eligible_offers_and_use_applies_them_with_server_totals_and_a_new_attempt(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500054');
+        $this->makeAutomaticOffer('NB-FRESH-W20', 'Harvest Twenty', 20000);
+
+        $component = $this->checkoutFor($shopper)
+            ->assertSeeHtml('data-testid="checkout-coupon-offers"')
+            ->assertSee('Harvest Twenty')
+            ->assertSee('NB-FRESH-W20')
+            ->assertSee('Save ₹200')
+            ->assertSeeHtml('data-testid="checkout-coupon-offer-use-NB-FRESH-W20"')
+            ->assertSeeHtml('data-testid="checkout-coupon-input"')
+            ->assertSeeHtml('data-testid="checkout-coupon-apply"');
+
+        $component->call('startPayment');
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) CheckoutPaymentAttempt::query()->sole()->amount_paise);
+
+        $component->call('useAutomaticOffer', 'NB-FRESH-W20')
+            ->assertHasNoErrors()
+            ->assertSeeHtml('data-testid="checkout-coupon-applied"')
+            ->assertSeeHtml('data-testid="checkout-coupon-remove"')
+            ->assertDontSeeHtml('data-testid="checkout-coupon-offer-use-NB-FRESH-W20"')
+            ->assertSeeHtml('<dd data-testid="checkout-grand-total">₹1,035</dd>');
+
+        $component->call('startPayment')->assertHasNoErrors();
+        $this->assertSame(2, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(self::GRAND_TOTAL_PAISE - 20000, (int) CheckoutPaymentAttempt::query()->latest('id')->firstOrFail()->amount_paise);
+
+        $component->call('useAutomaticOffer', 'NB-FRESH-W20')->assertSee('Offer already applied');
+
+        $component->call('removeCoupon')
+            ->assertDontSeeHtml('data-testid="checkout-coupon-applied"')
+            ->assertSeeHtml('data-testid="checkout-coupon-offer-use-NB-FRESH-W20"')
+            ->assertSeeHtml('<dd data-testid="checkout-grand-total">₹1,235</dd>');
+    }
+
+    public function test_invalid_and_ineligible_coupons_are_rejected_with_a_clear_message_and_change_nothing(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500055');
+        Coupon::factory()->fixed(5000)->create([
+            'code' => 'DORMANT50',
+            'application_mode' => CouponApplicationMode::Manual,
+            'eligibility_scope' => CouponEligibilityScope::AllProducts,
+            'is_active' => false,
+        ]);
+
+        $component = $this->checkoutFor($shopper);
+
+        foreach (['NOPE123', 'DORMANT50'] as $code) {
+            $component->set('couponCodeInput', $code)
+                ->call('applyCoupon')
+                ->assertHasErrors(['couponCodeInput'])
+                ->assertSeeHtml('data-testid="checkout-coupon-error"')
+                ->assertDontSeeHtml('data-testid="checkout-coupon-applied"');
+        }
+
+        $component->call('useAutomaticOffer', 'NB-FRESH-GONE')->assertHasErrors(['couponCodeInput']);
+        $component->set('couponCodeInput', '')->call('applyCoupon')->assertHasErrors(['couponCodeInput']);
+
+        $this->assertNull(session(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_KEY));
+        $component->call('startPayment');
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) CheckoutPaymentAttempt::query()->sole()->amount_paise);
+    }
+
+    public function test_the_created_order_carries_the_chosen_date_slot_instructions_coupon_and_address(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500056');
+        $second = $this->addSecondAddress($shopper, 'Order Area', '5 Order Street');
+        $coupon = $this->makeAutomaticOffer('NB-FRESH-ORD20', 'Order Twenty', 20000);
+
+        $component = $this->checkoutFor($shopper)
+            ->call('selectAddress', $second->id)
+            ->call('selectDeliveryDate', '2026-12-24')
+            ->call('selectDeliverySlot', DeliverySlot::Evening->value)
+            ->set('deliveryInstructions', 'Ring the bell twice')
+            ->call('useAutomaticOffer', 'NB-FRESH-ORD20')
+            ->call('startPayment')
+            ->assertHasNoErrors();
+
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $expectedPayable = self::ITEM_PAISE - 20000 + self::DELIVERY_PAISE;
+        $this->assertSame($expectedPayable, (int) $attempt->amount_paise);
+        $this->assertSame($second->id, (int) $attempt->customer_address_id);
+        $this->assertSame('Ring the bell twice', $attempt->delivery_instructions);
+
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+        $this->registerRemotePayment('pay_slots', $razorpayOrderId, $expectedPayable);
+        $component->call('confirmRazorpayPayment', 'pay_slots', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_slots'));
+
+        $order = Order::query()->sole();
+        $this->assertSame('2026-12-24', $order->scheduled_delivery_date->toDateString());
+        $this->assertSame('evening', $order->delivery_slot instanceof DeliverySlot ? $order->delivery_slot->value : (string) $order->delivery_slot);
+        $this->assertSame('Ring the bell twice', $order->delivery_instructions);
+        $this->assertSame(20000, (int) $order->coupon_discount_paise);
+        $this->assertSame('NB-FRESH-ORD20', $order->applied_coupon_code_snapshot);
+        $this->assertSame($coupon->id, (int) $order->applied_coupon_id);
+        $this->assertSame($expectedPayable, (int) $order->payable_amount_paise);
+    }
+
+    public function test_another_customers_address_and_coupon_selection_are_never_used(): void
+    {
+        $shopper = $this->makeShopper('Ritu', '+919876500057');
+        $other = $this->makeShopper('Chitra', '+919876500058');
+
+        $this->checkoutFor($shopper)
+            ->set('customerAddressId', $other['address']->id)
+            ->assertDontSee('Chitra')
+            ->call('startPayment')
+            ->assertHasNoErrors();
+
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $this->assertSame($shopper['address']->id, (int) $attempt->customer_address_id);
+        $this->assertSame($shopper['profile']->id, (int) $attempt->customer_profile_id);
+    }
+
+    private function makeAutomaticOffer(string $code, string $title, int $paise): Coupon
+    {
+        return Coupon::factory()->automatic()->fixed($paise)->create([
+            'code' => $code,
+            'title' => $title,
+            'eligibility_scope' => CouponEligibilityScope::AllProducts,
+            'is_active' => true,
+        ]);
+    }
+
     public function test_webview_scripts_never_use_browser_storage(): void
     {
         foreach (File::files(public_path('webview/js')) as $file) {
@@ -1123,7 +1326,7 @@ class WhatsappWebviewStageW3Test extends TestCase
         );
         $serviceArea = ServiceArea::query()->create([
             'area_id' => $area->id,
-            'pincode' => '5604'.str_pad((string) random_int(10, 99), 2, '0', STR_PAD_LEFT),
+            'pincode' => '5604'.str_pad((string) (10 + $this->shopperCounter++), 2, '0', STR_PAD_LEFT),
             'delivery_charge_paise' => self::DELIVERY_PAISE,
             'is_active' => true,
         ])->fresh(['area.city']);

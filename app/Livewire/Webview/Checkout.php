@@ -5,6 +5,7 @@ namespace App\Livewire\Webview;
 use App\Enums\CartGiftClaimStatus;
 use App\Enums\DeliverySlot;
 use App\Livewire\Webview\Concerns\InteractsWithWebview;
+use App\Models\User;
 use App\Services\CartGiftService;
 use App\Services\CartService;
 use App\Services\StorefrontCartPromotionService;
@@ -50,8 +51,10 @@ class Checkout extends Component
             ? $storedDate
             : ($allowedDates[0] ?? Carbon::now('Asia/Kolkata')->startOfDay()->addDay()->toDateString());
 
+        // Same slot list as the storefront; keep the remembered slot if still offered, else preselect the first.
         $storedSlot = (string) session(WhatsappOrderLinkService::SESSION_CHECKOUT_SLOT_KEY, '');
-        $this->deliverySlot = DeliverySlot::tryFrom($storedSlot)?->value ?? DeliverySlot::Morning->value;
+        $offered = collect(DeliverySlot::checkoutOptions())->pluck('value')->all();
+        $this->deliverySlot = in_array($storedSlot, $offered, true) ? $storedSlot : (string) ($offered[0] ?? '');
 
         $this->deliveryInstructions = (string) session(WhatsappOrderLinkService::SESSION_CHECKOUT_INSTRUCTIONS_KEY, '');
 
@@ -133,18 +136,69 @@ class Checkout extends Component
             return;
         }
 
+        $this->selectCouponCode($user, $promotions, $nextCode, fromAutomaticOffer: false);
+    }
+
+    /**
+     * "Use" on an available offer. Same rules and wording as the storefront checkout.
+     */
+    public function useAutomaticOffer(string $code, StorefrontCartPromotionService $promotions): void
+    {
+        $user = $this->webviewUser();
+        $this->couponMessage = '';
+        $this->resetErrorBag('couponCodeInput');
+
+        try {
+            $promotions->assertStorefrontCouponsEnabled();
+        } catch (ValidationException $exception) {
+            $this->addError('couponCodeInput', $exception->errors()['coupon_code'][0] ?? 'Coupons are currently unavailable.');
+
+            return;
+        }
+
+        $nextCode = $promotions->normalizeEnteredCode($code);
+
+        if ($nextCode === null) {
+            $this->addError('couponCodeInput', 'This offer is not available.');
+
+            return;
+        }
+
+        if (strtoupper((string) session(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_KEY, '')) === $nextCode) {
+            $this->couponMessage = 'Offer already applied.';
+
+            return;
+        }
+
+        $this->selectCouponCode($user, $promotions, $nextCode, fromAutomaticOffer: true);
+    }
+
+    private function selectCouponCode(
+        User $user,
+        StorefrontCartPromotionService $promotions,
+        string $nextCode,
+        bool $fromAutomaticOffer,
+    ): void {
         $priced = $promotions->priceForUser($user, $nextCode);
         $winner = $priced['coupon'];
 
         if ($winner === null || (int) $priced['coupon_discount_paise'] <= 0) {
-            $this->addError('couponCodeInput', $promotions->rejectionMessageForUser($user, $nextCode));
+            $this->addError(
+                'couponCodeInput',
+                $fromAutomaticOffer
+                    ? 'This offer is not valid for the current cart.'
+                    : $promotions->rejectionMessageForUser($user, $nextCode),
+            );
 
             return;
         }
 
         session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_KEY, $winner->code);
-        $this->couponCodeInput = $winner->code;
-        $this->couponMessage = 'Coupon '.$winner->code.' applied.';
+        $this->couponCodeInput = $fromAutomaticOffer ? '' : (string) $winner->code;
+
+        $this->couponMessage = (! $priced['entered_coupon_applied'] && ! $fromAutomaticOffer)
+            ? 'A better automatic offer is applied instead of '.$nextCode.'.'
+            : (string) ($priced['application_message'] ?? ('Coupon '.$winner->code.' applied.'));
     }
 
     public function removeCoupon(): void
@@ -190,7 +244,7 @@ class Checkout extends Component
             return;
         }
 
-        if (DeliverySlot::tryFrom($this->deliverySlot) === null) {
+        if (! $this->isOfferedDeliverySlot($this->deliverySlot)) {
             $this->addError('deliverySlot', 'Choose a delivery slot.');
 
             return;
@@ -299,7 +353,9 @@ class Checkout extends Component
             'selectedAddress' => $selectedAddress,
             'selectedServiceable' => $selectedServiceable,
             'dates' => $this->upcomingDeliveryDates(),
-            'slots' => DeliverySlot::checkoutOptions(),
+            // Not "slots": that name is reserved by Blade/Livewire layouts and rendered an empty list.
+            'availableDeliverySlots' => DeliverySlot::checkoutOptions(),
+            'hasDeliverySlot' => $this->isOfferedDeliverySlot($this->deliverySlot),
             'totals' => $totals,
             'summary' => $summary,
             'claimedGifts' => $claimedGifts,
@@ -316,9 +372,15 @@ class Checkout extends Component
         ]);
     }
 
+    private function isOfferedDeliverySlot(string $slot): bool
+    {
+        return in_array($slot, array_column(DeliverySlot::checkoutOptions(), 'value'), true);
+    }
+
     private function mapPaymentErrors(ValidationException $exception): void
     {
         $map = [
+            'delivery_instructions' => 'deliveryInstructions',
             'customer_address_id' => 'customerAddressId',
             'delivery_slot' => 'deliverySlot',
             'scheduled_delivery_date' => 'scheduledDeliveryDate',

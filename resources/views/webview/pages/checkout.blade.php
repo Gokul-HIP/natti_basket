@@ -151,37 +151,50 @@
                             @enderror
 
                             <p class="group-label">Available Time Slots</p>
-                            <div class="slot-grid" role="radiogroup" aria-label="Available Time Slots" data-testid="checkout-slot-grid">
-                                @foreach ($slots as $slot)
-                                    @php
-                                        $activeSlot = $deliverySlot === $slot['id'];
-                                    @endphp
-                                    <button
-                                        type="button"
-                                        role="radio"
-                                        wire:click="selectDeliverySlot('{{ $slot['id'] }}')"
-                                        data-slot="{{ $slot['id'] }}"
-                                        aria-checked="{{ $activeSlot ? 'true' : 'false' }}"
-                                        class="slot-btn{{ $activeSlot ? ' is-active' : '' }}"
-                                    >
-                                        @include('webview.partials.icon', [
-                                            'name' => $slot['id'] === 'evening' ? 'moon' : 'sun',
-                                            'class' => 'icon-5',
-                                        ])
-                                        <span class="slot-btn__text">
-                                            <b>{{ $slot['label'] }}</b>
-                                            <small>{{ $slot['timeRange'] }}</small>
-                                        </span>
-                                        <span class="radio-dot" aria-hidden="true">
-                                            @if ($activeSlot)
-                                                @include('webview.partials.icon', ['name' => 'check', 'class' => 'icon-3'])
-                                            @endif
-                                        </span>
-                                    </button>
-                                @endforeach
-                            </div>
+                            @if ($availableDeliverySlots === [])
+                                <p class="review-hint" data-testid="checkout-slots-empty" role="status">
+                                    No delivery time slots are available for the selected address and date. Please choose another date or update your address.
+                                </p>
+                            @else
+                                <div class="slot-grid" role="radiogroup" aria-label="Available Time Slots" data-testid="checkout-slot-grid">
+                                    @foreach ($availableDeliverySlots as $slotOption)
+                                        @php
+                                            $activeSlot = $deliverySlot === $slotOption['value'];
+                                        @endphp
+                                        <button
+                                            type="button"
+                                            role="radio"
+                                            wire:key="checkout-slot-{{ $slotOption['value'] }}"
+                                            wire:click="selectDeliverySlot('{{ $slotOption['value'] }}')"
+                                            data-slot="{{ $slotOption['value'] }}"
+                                            data-testid="checkout-slot-{{ $slotOption['value'] }}"
+                                            aria-checked="{{ $activeSlot ? 'true' : 'false' }}"
+                                            class="slot-btn{{ $activeSlot ? ' is-active' : '' }}"
+                                        >
+                                            @include('webview.partials.icon', [
+                                                'name' => $slotOption['value'] === 'evening' ? 'moon' : 'sun',
+                                                'class' => 'icon-5',
+                                            ])
+                                            <span class="slot-btn__text">
+                                                <b>{{ $slotOption['label'] }}</b>
+                                                <small>{{ $slotOption['window'] }}</small>
+                                            </span>
+                                            <span class="radio-dot" aria-hidden="true">
+                                                @if ($activeSlot)
+                                                    @include('webview.partials.icon', ['name' => 'check', 'class' => 'icon-3'])
+                                                @endif
+                                            </span>
+                                        </button>
+                                    @endforeach
+                                </div>
+                                @if ($delivery['is_configured'] ?? false)
+                                    <p class="slot-hint" data-testid="checkout-delivery-fee-note">
+                                        Delivery fee: <b>{{ (int) $totals['delivery_paise'] > 0 ? $fmt((int) $totals['delivery_paise']) : 'Free' }}</b>
+                                    </p>
+                                @endif
+                            @endif
                             @error('deliverySlot')
-                                <p class="field-error" role="alert">{{ $message }}</p>
+                                <p class="field-error" role="alert" data-testid="checkout-slot-error">{{ $message }}</p>
                             @enderror
 
                             <label class="group-label" for="instructions">Delivery Instructions <span>(Optional)</span></label>
@@ -192,6 +205,97 @@
                                 maxlength="500"
                                 placeholder="e.g. Leave the basket with the security guard or ring the bell once."
                             ></textarea>
+                            @error('deliveryInstructions')
+                                <p class="field-error" role="alert">{{ $message }}</p>
+                            @enderror
+
+                            @if ($couponsEnabled)
+                                <p class="group-label">Coupon</p>
+                                <div class="coupon-box" data-testid="checkout-coupon">
+                                    @if (($totals['available_automatic_offers'] ?? []) !== [])
+                                        <div class="coupon-offers" data-testid="checkout-coupon-offers">
+                                            @foreach ($totals['available_automatic_offers'] as $offer)
+                                                {{-- The applied offer is shown once, in the applied block below. --}}
+                                                @continue($totals['applied_coupon_code'] !== '' && strtoupper($totals['applied_coupon_code']) === strtoupper($offer['code']))
+                                                <div class="coupon-offer" wire:key="checkout-offer-{{ $offer['code'] }}" data-testid="checkout-coupon-offer-{{ $offer['code'] }}">
+                                                    <div class="coupon-offer__body">
+                                                        <div class="coupon-offer__head">
+                                                            <b>{{ $offer['title'] }}</b>
+                                                            <code class="coupon-code-chip">{{ $offer['code'] }}</code>
+                                                        </div>
+                                                        <p class="coupon-offer__save">Save {{ $fmt((int) $offer['benefit_paise']) }}</p>
+                                                        @if (filled($offer['description'] ?? null))
+                                                            <p class="coupon-offer__meta">{{ $offer['description'] }}</p>
+                                                        @endif
+                                                    </div>
+                                                    <div class="coupon-offer__actions">
+                                                        <button
+                                                            type="button"
+                                                            class="btn btn-outline coupon-action-btn"
+                                                            wire:click="useAutomaticOffer('{{ $offer['code'] }}')"
+                                                            wire:loading.attr="disabled"
+                                                            wire:target="useAutomaticOffer"
+                                                            data-testid="checkout-coupon-offer-use-{{ $offer['code'] }}"
+                                                        >
+                                                            <span class="btn-label" wire:loading.remove wire:target="useAutomaticOffer">Use</span>
+                                                            <span class="btn-loading" wire:loading.inline-flex wire:target="useAutomaticOffer">
+                                                                <span class="btn-spinner" aria-hidden="true"></span>
+                                                                Applying…
+                                                            </span>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    @endif
+
+                                    <div class="coupon-row">
+                                        <label class="sr-only" for="checkout-coupon-code">Coupon code</label>
+                                        <input
+                                            id="checkout-coupon-code"
+                                            type="text"
+                                            maxlength="32"
+                                            autocomplete="off"
+                                            placeholder="Enter coupon code"
+                                            wire:model="couponCodeInput"
+                                            data-testid="checkout-coupon-input"
+                                        >
+                                        <button
+                                            type="button"
+                                            class="btn btn-outline coupon-action-btn"
+                                            wire:click="applyCoupon"
+                                            wire:loading.attr="disabled"
+                                            wire:target="applyCoupon"
+                                            data-testid="checkout-coupon-apply"
+                                        >
+                                            <span class="btn-label" wire:loading.remove wire:target="applyCoupon">Apply</span>
+                                            <span class="btn-loading" wire:loading.inline-flex wire:target="applyCoupon">
+                                                <span class="btn-spinner" aria-hidden="true"></span>
+                                                Applying…
+                                            </span>
+                                        </button>
+                                    </div>
+
+                                    @if ($totals['applied_coupon_code'] !== '')
+                                        <div class="coupon-applied" data-testid="checkout-coupon-applied">
+                                            <div>
+                                                <b>{{ $totals['applied_coupon_title'] }} <code class="coupon-code-chip">{{ $totals['applied_coupon_code'] }}</code></b>
+                                                <span data-testid="checkout-coupon-applied-detail">Applied · Saving {{ $fmt((int) $totals['coupon_discount_paise']) }}</span>
+                                            </div>
+                                            <button type="button" class="btn btn-outline" wire:click="removeCoupon" data-testid="checkout-coupon-remove">Remove</button>
+                                        </div>
+                                    @endif
+
+                                    @error('couponCodeInput')
+                                        <p class="field-error" role="alert" data-testid="checkout-coupon-error">{{ $message }}</p>
+                                    @enderror
+                                    @if ($couponMessage !== '')
+                                        <p class="review-hint" role="status" data-testid="checkout-coupon-message">{{ $couponMessage }}</p>
+                                    @elseif (($totals['coupon_application_message'] ?? '') !== '')
+                                        <p class="review-hint" role="status" data-testid="checkout-coupon-message">{{ $totals['coupon_application_message'] }}</p>
+                                    @endif
+                                </div>
+                            @endif
                         </section>
                     </div>
 
@@ -254,34 +358,6 @@
                             @endforeach
                         </ul>
 
-                        @if ($couponsEnabled)
-                            <div class="field" style="margin-top: 0.75rem;">
-                                <label for="checkout-coupon">Coupon Code</label>
-                                <div style="display: flex; gap: 0.5rem;">
-                                    <div class="control" style="flex: 1;">
-                                        <input
-                                            id="checkout-coupon"
-                                            type="text"
-                                            wire:model="couponCodeInput"
-                                            placeholder="Enter code"
-                                            maxlength="40"
-                                        >
-                                    </div>
-                                    @if ($totals['applied_coupon_code'] !== '')
-                                        <button type="button" class="btn btn-outline" wire:click="removeCoupon">Remove</button>
-                                    @else
-                                        <button type="button" class="btn btn-outline" wire:click="applyCoupon">Apply</button>
-                                    @endif
-                                </div>
-                                @error('couponCodeInput')
-                                    <p class="field-error" role="alert">{{ $message }}</p>
-                                @enderror
-                                @if ($couponMessage !== '')
-                                    <p class="muted" style="font-size: 0.8125rem; margin-top: 0.25rem;">{{ $couponMessage }}</p>
-                                @endif
-                            </div>
-                        @endif
-
                         <dl class="totals">
                             <div>
                                 <dt>Item Subtotal</dt>
@@ -340,8 +416,13 @@
                             $payDisabled = $totals['below_minimum']
                                 || $selectedAddress === null
                                 || ! $selectedServiceable
+                                || ! $hasDeliverySlot
                                 || (bool) ($summary['has_unavailable'] ?? false);
                         @endphp
+
+                        @if ($selectedAddress !== null && ! $hasDeliverySlot && ! $totals['below_minimum'])
+                            <p class="review-hint" role="status" data-testid="checkout-slot-hint">Choose a delivery time slot to continue.</p>
+                        @endif
 
                         @if ($summary['has_unavailable'] ?? false)
                             <p class="field-error" role="alert" data-testid="checkout-unavailable-note">Remove unavailable items from your basket before paying.</p>
