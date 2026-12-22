@@ -59,6 +59,19 @@
                         </div>
                     @endif
                 @else
+                    @if ($cartSummary['has_stock_issue'] ?? false)
+                        <div class="min-note stock-banner" role="alert" data-testid="cart-stock-banner">
+                            <x-storefront.icon name="info" class="icon-4 icon-fill" />
+                            <div>
+                                <b>Some items are not available in the quantity you chose</b>
+                                @foreach ($cartSummary['stock_messages'] as $stockMessage)
+                                    <p>{{ $stockMessage }}</p>
+                                @endforeach
+                                <p><b>{{ \App\Services\CartAvailabilityService::HINT }}.</b></p>
+                            </div>
+                        </div>
+                    @endif
+
                     <div class="cart-layout">
                         <div class="stack">
                             @foreach ($basketLines as $basketLine)
@@ -151,12 +164,14 @@
                                                 @endif
                                             </span>
                                             @if (! empty($line['availability_message']))
-                                                <span class="cart-line__status" data-testid="cart-line-status-{{ $line['id'] }}">
+                                                <span class="cart-line__status" data-testid="cart-line-status-{{ $line['id'] }}" data-stock-status="{{ $line['stock_status'] ?? '' }}">
                                                     @unless ($line['is_purchasable'] && $line['availability_value'] === 'available')
                                                         <span class="status-pill">{{ $line['availability_label'] }}</span>
                                                     @endunless
                                                     {{ $line['availability_message'] }}
                                                 </span>
+                                            @elseif (($line['stock_status'] ?? null) === 'ok' && ! empty($line['stock_label']))
+                                                <span class="cart-line__stock" data-testid="cart-line-stock-{{ $line['id'] }}" data-stock-status="ok">{{ $line['stock_label'] }}</span>
                                             @endif
                                         </span>
                                     </button>
@@ -233,7 +248,11 @@
                                     <x-storefront.icon name="info" class="icon-4 icon-fill" />
                                     <div>
                                         <b>{{ $cartSummary['unavailable_count'] }} unavailable {{ $cartSummary['unavailable_count'] === 1 ? 'item' : 'items' }}</b>
-                                        <p>Remove unavailable items before checkout. They are excluded from the subtotal.</p>
+                                        <p>
+                                            {{ ($cartSummary['has_stock_issue'] ?? false)
+                                                ? \App\Services\CartAvailabilityService::HINT.'. They are excluded from the subtotal.'
+                                                : 'Remove unavailable items before checkout. They are excluded from the subtotal.' }}
+                                        </p>
                                     </div>
                                 </div>
                             @endif

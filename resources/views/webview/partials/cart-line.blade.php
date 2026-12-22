@@ -31,9 +31,11 @@
             @endif
         </p>
         @if (! empty($line['availability_message']))
-            <p class="field-error">{{ $line['availability_message'] }}</p>
+            <p class="field-error" data-testid="cart-line-stock-{{ $lineId }}" data-stock-status="{{ $line['stock_status'] ?? '' }}">{{ $line['availability_message'] }}</p>
         @elseif (! $isPurchasable && ! empty($line['availability_explanation']))
-            <p class="field-error">{{ $line['availability_explanation'] }}</p>
+            <p class="field-error" data-testid="cart-line-stock-{{ $lineId }}">{{ $line['availability_explanation'] }}</p>
+        @elseif (! $isBasket && ($line['stock_status'] ?? null) === 'ok' && ! empty($line['stock_label']))
+            <p class="cart-line__stock" data-testid="cart-line-stock-{{ $lineId }}" data-stock-status="ok">{{ $line['stock_label'] }}</p>
         @endif
     </div>
 

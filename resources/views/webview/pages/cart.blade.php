@@ -30,6 +30,19 @@
                 </p>
             @endif
 
+            @if ($summary['has_stock_issue'] ?? false)
+                <div class="stock-banner" role="alert" data-testid="cart-stock-banner">
+                    @include('webview.partials.icon', ['name' => 'alert-triangle', 'class' => 'icon-4'])
+                    <div>
+                        <b>Some items are not available in the quantity you chose</b>
+                        @foreach ($summary['stock_messages'] as $stockMessage)
+                            <p>{{ $stockMessage }}</p>
+                        @endforeach
+                        <p><b>{{ \App\Services\CartAvailabilityService::HINT }}.</b></p>
+                    </div>
+                </div>
+            @endif
+
             @if (! $hasLines)
                 <section class="empty">
                     <span class="empty-icon">
@@ -94,7 +107,7 @@
                             </div>
                         @endif
 
-                        @if ($summary['has_unavailable'] ?? false)
+                        @if (($summary['has_unavailable'] ?? false) && ! ($summary['has_stock_issue'] ?? false))
                             <div class="min-note">
                                 @include('webview.partials.icon', ['name' => 'alert-triangle', 'class' => 'icon-4'])
                                 <div>
@@ -102,6 +115,10 @@
                                     <p>Please remove unavailable items to proceed to checkout.</p>
                                 </div>
                             </div>
+                        @endif
+
+                        @if ($summary['has_stock_issue'] ?? false)
+                            <p class="field-error" role="status" data-testid="cart-stock-hint">{{ \App\Services\CartAvailabilityService::HINT }}</p>
                         @endif
 
                         <div class="summary-total">

@@ -439,7 +439,7 @@ class Checkout extends Component
     public function render(CartService $carts, CartGiftService $gifts, StorefrontCartPromotionService $promotions): View
     {
         $user = Auth::user();
-        $summary = $user !== null ? $carts->summarizeForUser($user) : null;
+        $summary = null;
         $addresses = collect();
         $selected = null;
         $deliveryPaise = 0;
@@ -460,6 +460,8 @@ class Checkout extends Component
                 $deliveryPaise = $deliveryConfigured ? max(0, (int) $resolved['amount_paise']) : 0;
             }
         }
+
+        $summary = $user !== null ? $carts->summarizeForUser($user, $selected?->serviceArea) : null;
 
         $storefrontCouponsEnabled = $promotions->storefrontCouponsEnabled();
         $selectedCode = $storefrontCouponsEnabled && $this->appliedCouponCode !== ''

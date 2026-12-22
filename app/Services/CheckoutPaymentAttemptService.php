@@ -16,6 +16,7 @@ use App\Enums\OrderStatus;
 use App\Enums\RazorpayPaymentStatus;
 use App\Events\AdminOperationalAlertOccurred;
 use App\Events\CheckoutOrderPaid;
+use App\Exceptions\CartStockException;
 use App\Models\Cart;
 use App\Models\CartGiftClaim;
 use App\Models\CartItem;
@@ -45,6 +46,9 @@ class CheckoutPaymentAttemptService
 
     /** failure_code stored when a verified capture could not become an order (stock, address, cart changed). */
     public const FAILURE_ORDER_NOT_CREATED = 'order_creation_failed';
+
+    /** failure_code noted on a completed attempt whose order could not reserve stock (refund requested). */
+    public const FAILURE_RESERVATION_FAILED = 'reservation_failed';
 
     /** failure_code stored when a verified capture arrived for an attempt that was already replaced. */
     public const FAILURE_SUPERSEDED_CAPTURE = 'superseded_capture';
@@ -335,7 +339,8 @@ class CheckoutPaymentAttemptService
                         $capturedPaise,
                         $snapshot,
                         self::FAILURE_ORDER_NOT_CREATED,
-                        collect($exception->errors())->flatten()->first() ?? 'The order could not be created after payment.',
+                        ($exception instanceof CartStockException ? 'Insufficient stock after payment: ' : '')
+                            .(collect($exception->errors())->flatten()->first() ?? 'The order could not be created after payment.'),
                     );
                 }
 
@@ -433,6 +438,15 @@ class CheckoutPaymentAttemptService
                 ]);
 
                 $needsAutoRefund = $this->payments->runPostPaymentFulfillmentForOrder($actor, $order->fresh() ?? $order);
+
+                if ($needsAutoRefund) {
+                    // Last-mile race: stock ran out between the pre-payment check and the reservation. The refund
+                    // record and admin alert are created below; this note keeps the reason on the attempt itself.
+                    $locked->update([
+                        'failure_code' => self::FAILURE_RESERVATION_FAILED,
+                        'failure_message' => 'Insufficient stock after payment: inventory reservation failed and an automatic refund was requested.',
+                    ]);
+                }
 
                 return [
                     'outcome' => 'won',
@@ -655,8 +669,8 @@ class CheckoutPaymentAttemptService
             type: AdminNotificationType::PaymentAmountMismatch,
             title: $refunded ? 'Captured payment refunded without an order' : 'Captured payment needs a manual refund',
             message: $refunded
-                ? "Checkout attempt {$fresh->public_reference} was paid but no order could be created ({$fresh->failure_code}); the amount was refunded."
-                : "Checkout attempt {$fresh->public_reference} was paid but no order could be created ({$fresh->failure_code}) and the automatic refund failed. Refund it in Razorpay.",
+                ? "Checkout attempt {$fresh->public_reference} was paid but no order could be created ({$fresh->failure_code}: {$fresh->failure_message}); the amount was refunded."
+                : "Checkout attempt {$fresh->public_reference} was paid but no order could be created ({$fresh->failure_code}: {$fresh->failure_message}) and the automatic refund failed. Refund it in Razorpay.",
             actionUrl: route('admin.notifications.index'),
             relatedType: CheckoutPaymentAttempt::class,
             relatedId: $fresh->id,
@@ -1204,7 +1218,10 @@ class CheckoutPaymentAttemptService
             }
         }
 
-        $summary = $this->carts->summarizeForUser($customerUser);
+        // Same stock rule the order uses after payment: nothing is charged for items that are not available.
+        app(CartAvailabilityService::class)->assertCartPayable($customerUser, $serviceArea);
+
+        $summary = $this->carts->summarizeForUser($customerUser, $serviceArea);
         if ($summary['has_unavailable']) {
             throw ValidationException::withMessages([
                 'cart' => 'Remove unavailable items before placing your order.',

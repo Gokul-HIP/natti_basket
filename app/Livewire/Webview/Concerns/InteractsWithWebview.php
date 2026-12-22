@@ -112,10 +112,10 @@ trait InteractsWithWebview
         StorefrontCartPromotionService $promotions,
         ?CustomerAddress $selectedAddress = null,
     ): array {
-        $summary = $carts->summarizeForUser($user);
         $selectedAddress ??= $this->resolveSelectedAddress($user);
 
         $serviceArea = $selectedAddress?->serviceArea;
+        $summary = $carts->summarizeForUser($user, $serviceArea);
         $delivery = $serviceArea !== null
             ? ServiceabilityQuery::resolveDeliveryCharge($serviceArea)
             : [

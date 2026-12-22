@@ -16,6 +16,7 @@
                 $lines = $summary['lines'] ?? [];
                 $basketLines = $summary['basket_lines'] ?? [];
                 $hasLines = $lines !== [] || $basketLines !== [];
+                $hasStockIssue = (bool) ($summary['has_unavailable'] ?? false);
                 $formatPaise = static function (int $paise): string {
                     $rupees = $paise / 100;
 
@@ -43,6 +44,18 @@
                     </div>
                 </section>
             @else
+                @if ($hasStockIssue && ($summary['has_stock_issue'] ?? false))
+                    <div class="min-note stock-banner" role="alert" data-testid="checkout-stock-banner">
+                        <div>
+                            <p><b>Some items are not available in the quantity you chose</b></p>
+                            @foreach ($summary['stock_messages'] as $stockMessage)
+                                <p>{{ $stockMessage }}</p>
+                            @endforeach
+                            <p><b>{{ \App\Services\CartAvailabilityService::HINT }}.</b> <a href="{{ route('storefront.cart') }}">Go to basket</a></p>
+                        </div>
+                    </div>
+                @endif
+
                 <div class="checkout-layout">
                     <div class="stack">
                         <section class="plain-card" aria-label="Delivery Address">
@@ -350,6 +363,13 @@
                                     <div class="review-line__copy">
                                         <b>{{ $line['name'] }}</b>
                                         <span>{{ $line['quantity'] }} × {{ $line['package_label'] }}</span>
+                                        @if (! empty($line['stock_label']))
+                                            <span
+                                                class="review-line__stock {{ ($line['stock_status'] ?? 'ok') === 'ok' ? 'is-ok' : 'is-bad' }}"
+                                                data-testid="checkout-line-stock-{{ $line['id'] }}"
+                                                data-stock-status="{{ $line['stock_status'] ?? '' }}"
+                                            >{{ $line['stock_label'] }}</span>
+                                        @endif
                                     </div>
                                     <strong>{{ $formatPaise((int) ($line['line_total_paise'] ?? 0)) }}</strong>
                                 </li>
@@ -419,6 +439,10 @@
                             </div>
                         @endif
 
+                        @if ($summary['has_stock_issue'] ?? false)
+                            <p class="submit-error" role="alert" data-testid="checkout-stock-hint">{{ \App\Services\CartAvailabilityService::HINT }}</p>
+                        @endif
+
                         @if ($awaitingGateway)
                             <p class="review-hint" data-testid="checkout-razorpay-ready">
                                 Razorpay Checkout should open for {{ $checkoutAttemptReference !== '' ? $checkoutAttemptReference : 'your payment' }}. If it does not, use the button below. No order is created until payment is verified on the server.
@@ -430,7 +454,7 @@
                             wire:click="placeOrder"
                             wire:loading.attr="disabled"
                             data-testid="{{ $awaitingGateway ? 'checkout-razorpay-open' : 'checkout-place' }}"
-                            @disabled($belowMinimum || $addresses->isEmpty() || ! $deliveryConfigured || $availableDeliverySlots === [])
+                            @disabled($belowMinimum || $addresses->isEmpty() || ! $deliveryConfigured || $availableDeliverySlots === [] || $hasStockIssue)
                         >
                             <span class="btn-label" wire:loading.remove wire:target="placeOrder">
                                 <x-storefront.icon name="lock" class="icon-4" />
@@ -456,7 +480,7 @@
                         class="place-btn"
                         wire:click="placeOrder"
                         wire:loading.attr="disabled"
-                        @disabled($belowMinimum || $addresses->isEmpty() || ! $deliveryConfigured || $availableDeliverySlots === [])
+                        @disabled($belowMinimum || $addresses->isEmpty() || ! $deliveryConfigured || $availableDeliverySlots === [] || $hasStockIssue)
                     >
                         <span class="btn-label" wire:loading.remove wire:target="placeOrder">
                             <x-storefront.icon name="lock" class="icon-4" />

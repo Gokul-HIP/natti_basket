@@ -136,6 +136,7 @@ Route::livewire('/cart', StorefrontCart::class)->name('storefront.cart');
 Route::livewire('/checkout', StorefrontCheckout::class)->name('storefront.checkout');
 Route::livewire('/order-confirmation', StorefrontOrderConfirmation::class)->name('storefront.order-confirmation');
 Route::post('/webhooks/razorpay', RazorpayWebhookController::class)->name('webhooks.razorpay');
+
 // WhatsApp webhook & isolated /w webview ordering pages
 Route::post('/webhooks/whatsjet/{secret}', WhatsJetWebhookController::class)->name('webhooks.whatsjet');
 

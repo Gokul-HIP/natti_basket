@@ -869,6 +869,9 @@
   line-height: 1.2;
   color: #92400e;
 }
+.page-cart .cart-line__stock { margin-top: 0.375rem; font-size: 0.75rem; font-weight: 600; line-height: 1.2; color: var(--primary); }
+.page-cart .stock-banner { margin-bottom: 1rem; border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+.page-cart .stock-banner p { margin: 0.125rem 0 0; }
 .page-cart .mini-tag {
   display: inline-block;
   max-width: 100%;

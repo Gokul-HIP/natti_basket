@@ -90,7 +90,9 @@ class StorefrontCheckoutService
         $deliveryDate = $this->resolveDeliveryDate((string) ($data['scheduled_delivery_date'] ?? ''));
         $instructions = $this->normalizeInstructions($data['delivery_instructions'] ?? null);
 
-        $summary = $this->carts->summarizeForUser($customerUser);
+        app(CartAvailabilityService::class)->assertCartPayable($customerUser, $serviceArea);
+
+        $summary = $this->carts->summarizeForUser($customerUser, $serviceArea);
         if ($summary['has_unavailable']) {
             throw ValidationException::withMessages([
                 'cart' => 'Remove unavailable items before placing your order.',

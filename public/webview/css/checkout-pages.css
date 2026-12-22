@@ -336,6 +336,10 @@
 .page-checkout .min-note svg { flex-shrink: 0; fill: #b45309; stroke: #fffced; }
 .page-checkout .min-note a { font-weight: 600; text-decoration: underline; }
 .page-checkout .review-hint { margin-top: 0.75rem; font-size: 0.75rem; color: var(--muted-foreground); }
+.page-checkout .stock-ok { display: block; margin-top: 0.125rem; font-size: 0.6875rem; font-weight: 600; color: var(--primary); }
+.page-checkout .stock-bad { display: block; margin-top: 0.125rem; font-size: 0.6875rem; font-weight: 600; color: var(--danger); }
+.page-checkout .stock-banner { display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 1rem; border: 1px solid #fca5a5; border-radius: 0.5rem; background: #fef2f2; padding: 0.75rem 1rem; font-size: 0.8125rem; color: #991b1b; }
+.page-checkout .stock-banner p { margin: 0.125rem 0 0; }
 .page-checkout .submit-error { margin-top: 0.75rem; border-radius: 0.5rem; background: #fdecec; padding: 0.5rem 0.75rem; font-size: 0.75rem; color: var(--danger); }
 .page-checkout .place-btn {
   display: flex;

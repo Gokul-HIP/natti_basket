@@ -41,6 +41,19 @@
                     </div>
                 </section>
             @else
+                @if ($summary['has_stock_issue'] ?? false)
+                    <div class="stock-banner" role="alert" data-testid="checkout-stock-banner">
+                        @include('webview.partials.icon', ['name' => 'alert-triangle', 'class' => 'icon-4'])
+                        <div>
+                            <b>Some items are not available in the quantity you chose</b>
+                            @foreach ($summary['stock_messages'] as $stockMessage)
+                                <p>{{ $stockMessage }}</p>
+                            @endforeach
+                            <p><b>{{ \App\Services\CartAvailabilityService::HINT }}.</b> <a href="{{ route('whatsapp.webview.cart') }}">Go to basket</a></p>
+                        </div>
+                    </div>
+                @endif
+
                 <div class="checkout-layout">
                     <div class="stack">
                         <section class="plain-card" aria-label="Delivery Address">
@@ -323,6 +336,13 @@
                                                 • {{ $fmt((int) $line['unit_price_paise']) }}
                                             @endif
                                         </span>
+                                        @if (! empty($line['stock_label']))
+                                            <span
+                                                class="{{ ($line['stock_status'] ?? 'ok') === 'ok' ? 'stock-ok' : 'stock-bad' }}"
+                                                data-testid="checkout-line-stock-{{ $line['id'] }}"
+                                                data-stock-status="{{ $line['stock_status'] ?? '' }}"
+                                            >{{ $line['stock_label'] }}</span>
+                                        @endif
                                     </div>
                                     <strong>{{ $line['line_total_paise'] !== null ? $fmt((int) $line['line_total_paise']) : '—' }}</strong>
                                 </li>
@@ -424,7 +444,9 @@
                             <p class="review-hint" role="status" data-testid="checkout-slot-hint">Choose a delivery time slot to continue.</p>
                         @endif
 
-                        @if ($summary['has_unavailable'] ?? false)
+                        @if ($summary['has_stock_issue'] ?? false)
+                            <p class="field-error" role="alert" data-testid="checkout-unavailable-note">{{ \App\Services\CartAvailabilityService::HINT }}</p>
+                        @elseif ($summary['has_unavailable'] ?? false)
                             <p class="field-error" role="alert" data-testid="checkout-unavailable-note">Remove unavailable items from your basket before paying.</p>
                         @endif
 

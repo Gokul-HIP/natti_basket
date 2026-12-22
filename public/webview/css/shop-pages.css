@@ -844,6 +844,9 @@
   white-space: nowrap;
 }
 .page-cart .cart-line__pack { font-size: 0.75rem; line-height: 1rem; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.page-cart .cart-line__stock { margin: 0.125rem 0 0; font-size: 0.75rem; line-height: 1rem; font-weight: 600; color: var(--primary); }
+.page-cart .stock-banner { display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 1rem; border: 1px solid #fca5a5; border-radius: var(--radius-lg); background: #fef2f2; padding: 0.75rem 1rem; font-size: 0.8125rem; color: #991b1b; }
+.page-cart .stock-banner p { margin: 0.125rem 0 0; }
 
 .page-cart .cart-line__controls {
   grid-column: 1 / -1;

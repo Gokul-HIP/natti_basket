@@ -1,7 +1,15 @@
-TASK: Restore Razorpay prefill after the popup experiment. Do not change W3 server logic or the full-viewport CSS.
+TASK: Check stock BEFORE payment on both the WhatsApp webview (/w) and the main storefront, so a customer is never charged for items that are not available. Today the stock check happens only after payment is captured, so the customer pays, the order fails and a refund starts (example: Onion 11 x 5 kg in the cart, payment attempt NB-PAYATT-00016 ended with "We could not place your order").
 
-1. In public/webview/js/razorpay-checkout.js set the PREFILL_CONTACT_AND_EMAIL constant back to true, so prefill sends name, contact and email when available. Send contact in international format +91XXXXXXXXXX (the customer's canonical mobile number). Keep remember_customer: false and modal.confirm_close: true.
-2. Update the existing Razorpay options test accordingly (contact present in +91 format, remember_customer false, confirm_close true, no method/config/display blocks).
-3. Run node --check, the W3 test and Pint only.
+SAFETY: git status first. Preserve existing work. No commits. No migrations unless truly needed. Test only on naatibasket_test; one test process at a time. No screenshots. Reuse the SAME stock/availability logic the order creation uses (StorefrontCheckoutService / inventory reservation); do not write a second stock rule. Keep the post-payment refund path as the last safety net; do not remove it. Run only focused tests (W2, W3, storefront checkout/cart tests, new tests), Pint and node --check; full suite once at the very end.
 
-REPORT (short): the final options and files changed.
+1. FIND OUT WHY NB-PAYATT-00016 FAILED (read-only on naatibasket): which item, requested quantity vs available stock, and where the failure came from. Report it in two lines.
+2. ONE SHARED AVAILABILITY CHECK: a single service method that, for a cart (items, package sizes, quantities, service area/store), returns per line: requested quantity, available quantity (in the same units as the cart), status (ok / limited / out_of_stock) and a short customer message. Used by every place below.
+3. EVERYWHERE THE CUSTOMER CAN SEE IT, in webview and storefront:
+   - Add to cart and quantity steppers: never allow more than available; show "Only X kg left" when limited.
+   - Cart page and checkout page: show availability per line ("In stock", "Only X left", "Out of stock") and a clear top banner when something must be changed.
+   - Disable the Pay / Place Order button while any line is limited or out of stock, with the hint "Reduce or remove the marked items to continue".
+4. HARD CHECK AT PAY TIME (server): before creating the payment attempt or opening Razorpay, run the same availability check inside the payment start action. If any line is unavailable, do not create a Razorpay order, keep the cart, and return the per-line messages. This must hold even if the browser is out of date or tampered with.
+5. LAST-MILE RACE: keep the existing post-payment check and refund path unchanged. Add a clear admin visibility: an admin alert plus a visible record (payment attempt marked failed with reason "insufficient stock" and the refund) so staff can see it; report where it shows in admin today and, if nowhere obvious, add it to the Refunds list or the notification bell.
+6. TESTS (both channels): a limited item blocks Pay and shows the available quantity; out of stock blocks Pay; stepper cannot exceed stock; the server rejects a forged payment start with too much quantity and creates no Razorpay order or payment attempt; a fully available cart can pay; stock exactly equal to the requested quantity is allowed; the post-payment refund path still works when stock vanishes after the check.
+
+REPORT (short): why NB-PAYATT-00016 failed, the shared method name, files changed, test and Pint results.

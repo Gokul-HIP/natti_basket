@@ -712,6 +712,10 @@
 .page-checkout .review-line__copy { min-width: 0; flex: 1; }
 .page-checkout .review-line__copy b { display: block; font-size: 0.8125rem; color: var(--foreground); }
 .page-checkout .review-line__copy span { display: block; font-size: 0.72rem; color: var(--muted-foreground); }
+.page-checkout .review-line__copy .review-line__stock { font-weight: 600; }
+.page-checkout .review-line__copy .review-line__stock.is-ok { color: var(--primary); }
+.page-checkout .review-line__copy .review-line__stock.is-bad { color: var(--danger, #b91c1c); }
+.page-checkout .stock-banner { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
 .page-checkout .review-lines li > strong { flex-shrink: 0; font-weight: 600; }
 
 .page-checkout .checkout-mobile-bar {

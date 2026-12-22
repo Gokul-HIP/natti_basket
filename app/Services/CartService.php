@@ -9,6 +9,7 @@ use App\Models\CartWeeklyBasketLine;
 use App\Models\DealCampaignProduct;
 use App\Models\Product;
 use App\Models\ProductPackage;
+use App\Models\ServiceArea;
 use App\Models\StoreInventory;
 use App\Models\User;
 use App\Support\QuantityScale;
@@ -80,17 +81,71 @@ class CartService
     /**
      * @return list<array<string, mixed>>
      */
-    public function presentLinesForUser(User $user): array
+    public function presentLinesForUser(User $user, ?ServiceArea $serviceArea = null): array
+    {
+        return $this->presentLinesWithStock($user, $serviceArea)['lines'];
+    }
+
+    /**
+     * @return array{lines: list<array<string, mixed>>, shortfalls: list<string>}
+     */
+    private function presentLinesWithStock(User $user, ?ServiceArea $serviceArea): array
     {
         $items = $this->itemsForUser($user);
         $liveDeals = $this->deals->liveDealsForProducts(
             $items->pluck('product')->filter()->values(),
         );
 
-        return $items
-            ->map(fn (CartItem $item): array => $this->presentLine($item, $liveDeals))
-            ->values()
-            ->all();
+        $check = app(CartAvailabilityService::class)->checkForUser($user, $serviceArea);
+
+        return [
+            'lines' => $items
+                ->map(fn (CartItem $item): array => $this->applyStockAvailability(
+                    $this->presentLine($item, $liveDeals),
+                    $check['lines'][(int) $item->id] ?? null,
+                ))
+                ->values()
+                ->all(),
+            'shortfalls' => $check['shortfalls'],
+        ];
+    }
+
+    /**
+     * Overlay the shared cart stock rule (CartAvailabilityService) on a presented line.
+     *
+     * @param  array<string, mixed>  $line
+     * @param  array<string, mixed>|null  $stock
+     * @return array<string, mixed>
+     */
+    private function applyStockAvailability(array $line, ?array $stock): array
+    {
+        if ($stock === null) {
+            return $line + ['stock_status' => null, 'stock_label' => null];
+        }
+
+        $line['stock_status'] = $stock['status'];
+        $line['stock_label'] = $stock['message'];
+        $line['stock_available_units'] = $stock['available_units'];
+        $line['stock_available_display'] = $stock['available_display'];
+
+        if (($line['availability'] ?? null) !== CartItemAvailability::Available) {
+            return $line;
+        }
+
+        $line['max_quantity'] = $stock['max_units'];
+        $line['can_increase'] = (bool) $stock['can_increase'];
+
+        if ($stock['status'] !== CartAvailabilityService::STATUS_OK) {
+            $line['is_purchasable'] = false;
+            $line['availability_message'] = $stock['message'];
+            $line['availability_explanation'] = $stock['message'];
+        } elseif (! $stock['can_increase']) {
+            $line['availability_message'] = $stock['message'];
+        } else {
+            $line['availability_message'] = null;
+        }
+
+        return $line;
     }
 
     /**
@@ -136,11 +191,27 @@ class CartService
      *     total_payable_paise: int
      * }
      */
-    public function summarizeForUser(User $user): array
+    public function summarizeForUser(User $user, ?ServiceArea $serviceArea = null): array
     {
-        $lines = $this->presentLinesForUser($user);
+        $presented = $this->presentLinesWithStock($user, $serviceArea);
+        $lines = $presented['lines'];
         $basketLines = app(WeeklyBasketService::class)->presentCartLinesForUser($user);
         $summary = $this->summarizeLines($lines, $this->deliveryChargeForUser($user));
+
+        $stockMessages = [];
+        foreach ($lines as $line) {
+            if (in_array($line['stock_status'] ?? null, [CartAvailabilityService::STATUS_LIMITED, CartAvailabilityService::STATUS_OUT_OF_STOCK], true)) {
+                $stockMessages[] = $line['name'].' ('.$line['package_label'].'): '.$line['stock_label'];
+            }
+        }
+        $stockMessages = array_merge($stockMessages, $presented['shortfalls']);
+
+        $summary['stock_messages'] = $stockMessages;
+        $summary['has_stock_issue'] = $stockMessages !== [];
+        if ($presented['shortfalls'] !== []) {
+            $summary['has_unavailable'] = true;
+            $summary['unavailable_count'] = (int) $summary['unavailable_count'] + count($presented['shortfalls']);
+        }
 
         $basketSubtotal = 0;
         $basketQuantity = 0;
@@ -244,10 +315,13 @@ class CartService
                 ->first();
 
             $currentQty = $existing?->quantity ?? 0;
-            $maxUnits = $this->maxPurchasableUnitsFor($product, $package);
+            $limit = app(CartAvailabilityService::class)->maxUnitsForLine($user, $product, $package, $existing?->id);
+            $maxUnits = $limit['max_units'];
             if ($maxUnits < 1) {
                 throw ValidationException::withMessages([
-                    'quantity' => 'This product is currently out of stock.',
+                    'quantity' => $limit['has_stock'] && $limit['available_milli'] > 0
+                        ? 'Only '.$limit['display'].' left, which is less than one '.$package->label().' pack.'
+                        : 'This product is currently out of stock.',
                 ]);
             }
 
@@ -255,7 +329,7 @@ class CartService
             if ($requested > $maxUnits) {
                 if ($currentQty >= $maxUnits) {
                     throw ValidationException::withMessages([
-                        'quantity' => "Only {$maxUnits} units are available.",
+                        'quantity' => 'Only '.$limit['display'].' left.',
                     ]);
                 }
 
@@ -312,10 +386,14 @@ class CartService
                 $this->assertPurchasableProductPackage((int) $item->product_id, (int) $item->product_package_id);
             }
 
-            $maxUnits = $this->maxPurchasableUnitsFor($item->product, $item->package);
+            $limit = $item->product !== null && $item->package !== null
+                ? app(CartAvailabilityService::class)->maxUnitsForLine($user, $item->product, $item->package, (int) $item->id)
+                : ['max_units' => 0, 'display' => ''];
+            $maxUnits = $limit['max_units'];
             $clamped = false;
-            if ($maxUnits > 0 && $quantity > $maxUnits) {
-                $quantity = $maxUnits;
+            if ($quantity > $item->quantity && $quantity > $maxUnits) {
+                // Increases never go past the stock; decreases are always allowed.
+                $quantity = max((int) $item->quantity, $maxUnits);
                 $clamped = true;
             }
 
@@ -326,6 +404,7 @@ class CartService
                 'item' => $item->fresh(['product.category', 'product.primaryImage', 'product.storeInventories', 'package']),
                 'clamped' => $clamped,
                 'max_units' => $maxUnits,
+                'display' => $limit['display'],
             ];
         });
 
@@ -336,7 +415,7 @@ class CartService
         if ($result['clamped']) {
             $this->invalidateCheckoutAttempts($user);
             throw ValidationException::withMessages([
-                'quantity' => 'Only '.$result['max_units'].' units are available.',
+                'quantity' => 'Only '.$result['display'].' left.',
             ]);
         }
 

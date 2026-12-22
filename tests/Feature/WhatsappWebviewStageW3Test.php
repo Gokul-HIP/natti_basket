@@ -14,9 +14,12 @@ use App\Enums\OrderPaymentRecordStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\UnitOfMeasure;
 use App\Events\AdminOperationalAlertOccurred;
+use App\Exceptions\CartStockException;
 use App\Jobs\SendWhatsappOrderConfirmation;
+use App\Livewire\Storefront\Cart as StorefrontCart;
 use App\Livewire\Storefront\Checkout as StorefrontCheckout;
 use App\Livewire\Storefront\Orders as StorefrontOrders;
+use App\Livewire\Webview\Cart as WebviewCart;
 use App\Livewire\Webview\Checkout as WebviewCheckout;
 use App\Livewire\Webview\HeaderAddress;
 use App\Models\AdminAuditLog;
@@ -35,12 +38,15 @@ use App\Models\Product;
 use App\Models\ProductPackage;
 use App\Models\ServiceArea;
 use App\Models\StoreInventory;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WhatsappOrderConfirmation;
 use App\Services\AuditLogger;
+use App\Services\CartAvailabilityService;
 use App\Services\CartService;
 use App\Services\CheckoutPaymentAttemptService;
 use App\Services\CustomerPortalService;
+use App\Services\SystemSettingService;
 use App\Services\WhatsappOrderLinkService;
 use Database\Seeders\RoleSeeder;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -51,6 +57,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -1227,6 +1234,313 @@ class WhatsappWebviewStageW3Test extends TestCase
         $this->postWebhook('evt_mismatch_2', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_short', $paidPaise, 'captured', 'upi')->assertOk();
         $this->assertSame(0, Order::query()->count());
         $this->assertSame([], $this->refundCalls);
+    }
+
+    public function test_a_limited_line_shows_the_available_quantity_and_blocks_pay_in_the_webview(): void
+    {
+        $shopper = $this->makeShopper('Stock One', '+919876500101');
+        CartItem::query()->update(['quantity' => 5]);
+        $this->limitStock('3.000');
+
+        $checkout = $this->checkoutFor($shopper)
+            ->assertSee('Only 3 kg left')
+            ->assertSee(CartAvailabilityService::HINT)
+            ->assertSee('Some items are not available in the quantity you chose');
+        $this->assertTrue($this->isDisabled($checkout->html(), 'checkout-pay-btn'), 'Pay must be disabled.');
+
+        Livewire::actingAs($shopper['profile']->user, 'webview')->test(WebviewCart::class)
+            ->assertSee('Only 3 kg left')
+            ->assertSee(CartAvailabilityService::HINT)
+            ->assertSeeHtml('data-testid="cart-stock-banner"');
+
+        // A tampered or out-of-date browser still cannot start payment.
+        $this->checkoutFor($shopper)->call('startPayment');
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+        $this->assertSame(1, CartItem::query()->count(), 'The basket is kept.');
+    }
+
+    public function test_an_out_of_stock_line_blocks_pay_in_the_webview(): void
+    {
+        $shopper = $this->makeShopper('Stock Two', '+919876500102');
+        $this->limitStock('0.000');
+
+        $checkout = $this->checkoutFor($shopper)->assertSee('Out of stock')->assertSee(CartAvailabilityService::HINT);
+        $this->assertTrue($this->isDisabled($checkout->html(), 'checkout-pay-btn'));
+
+        $this->checkoutFor($shopper)->call('startPayment');
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+    }
+
+    public function test_a_fully_available_cart_shows_in_stock_and_pays_in_the_webview(): void
+    {
+        $shopper = $this->makeShopper('Stock Three', '+919876500103');
+
+        $checkout = $this->checkoutFor($shopper)->assertSee('In stock')->assertDontSee(CartAvailabilityService::HINT);
+        $this->assertFalse($this->isDisabled($checkout->html(), 'checkout-pay-btn'));
+
+        $checkout->call('startPayment')->assertHasNoErrors();
+        $this->assertSame(1, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(1, $this->razorpayOrderCounter);
+    }
+
+    public function test_stock_exactly_equal_to_the_requested_quantity_is_allowed_in_the_webview(): void
+    {
+        $shopper = $this->makeShopper('Stock Four', '+919876500104');
+        CartItem::query()->update(['quantity' => 5]);
+        $this->limitStock('5.000');
+
+        $checkout = $this->checkoutFor($shopper)->assertDontSee(CartAvailabilityService::HINT);
+        $this->assertFalse($this->isDisabled($checkout->html(), 'checkout-pay-btn'));
+
+        $checkout->call('startPayment')->assertHasNoErrors();
+        $this->assertSame(1, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(1, $this->razorpayOrderCounter);
+    }
+
+    public function test_the_webview_stepper_and_add_to_cart_cannot_exceed_stock(): void
+    {
+        $shopper = $this->makeShopper('Stock Five', '+919876500105');
+        $user = $shopper['profile']->user;
+        $item = CartItem::query()->sole();
+        $item->update(['quantity' => 3]);
+        $this->limitStock('3.000');
+
+        $cart = Livewire::actingAs($user, 'webview')->test(WebviewCart::class)->call('increase', $item->id);
+        $this->assertSame(3, (int) $item->fresh()->quantity);
+        $this->assertStringContainsString('Only 3 kg left', $cart->get('flashMessage'));
+
+        try {
+            app(CartService::class)->add($user, $this->product->id, $this->package->id, 1);
+            $this->fail('Adding past the stock must be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('Only 3 kg left', $exception->getMessage());
+        }
+
+        $this->assertSame(3, (int) $item->fresh()->quantity);
+    }
+
+    public function test_a_forged_webview_payment_start_with_too_much_quantity_is_rejected_before_razorpay(): void
+    {
+        $shopper = $this->makeShopper('Stock Six', '+919876500106');
+        $checkout = $this->checkoutFor($shopper);
+
+        // The browser still shows a valid basket; the quantity is raised behind its back.
+        CartItem::query()->update(['quantity' => 60]);
+
+        $checkout->call('startPayment');
+
+        $this->assertStringContainsString('Only 50 kg left', $checkout->get('paymentMessage'));
+        $this->assertStringContainsString(CartAvailabilityService::HINT, $checkout->get('paymentMessage'));
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(1, CartItem::query()->count());
+    }
+
+    public function test_a_limited_line_shows_the_available_quantity_and_blocks_place_order_on_the_storefront(): void
+    {
+        $shopper = $this->makeShopper('Stock Seven', '+919876500107');
+        $user = $shopper['profile']->user;
+        CartItem::query()->update(['quantity' => 5]);
+        $this->limitStock('3.000');
+
+        Livewire::actingAs($user)->test(StorefrontCart::class)
+            ->assertSee('Only 3 kg left')
+            ->assertSee(CartAvailabilityService::HINT)
+            ->assertSeeHtml('data-testid="cart-stock-banner"');
+
+        $checkout = Livewire::actingAs($user)->test(StorefrontCheckout::class)
+            ->set('customerAddressId', $shopper['address']->id)
+            ->assertSee('Only 3 kg left')
+            ->assertSee(CartAvailabilityService::HINT);
+        $this->assertTrue($this->isDisabled($checkout->html(), 'checkout-place'), 'Place Order must be disabled.');
+
+        $checkout->set('scheduledDeliveryDate', '2026-12-22')
+            ->set('deliverySlot', 'morning')
+            ->set('paymentMethod', OrderPaymentMethod::Upi->value)
+            ->call('placeOrder')
+            ->assertHasErrors(['cart']);
+
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+        $this->assertSame(1, CartItem::query()->count(), 'The basket is kept.');
+    }
+
+    public function test_the_storefront_blocks_out_of_stock_and_allows_exact_stock(): void
+    {
+        $shopper = $this->makeShopper('Stock Eight', '+919876500108');
+        $user = $shopper['profile']->user;
+        $this->limitStock('0.000');
+
+        $checkout = Livewire::actingAs($user)->test(StorefrontCheckout::class)
+            ->set('customerAddressId', $shopper['address']->id)
+            ->assertSee('Out of stock');
+        $this->assertTrue($this->isDisabled($checkout->html(), 'checkout-place'));
+
+        CartItem::query()->update(['quantity' => 5]);
+        $this->limitStock('5.000');
+
+        $checkout = Livewire::actingAs($user)->test(StorefrontCheckout::class)
+            ->set('customerAddressId', $shopper['address']->id)
+            ->assertSee('Only 5 kg left')
+            ->assertDontSee(CartAvailabilityService::HINT);
+        $this->assertFalse($this->isDisabled($checkout->html(), 'checkout-place'), 'Stock equal to the quantity is allowed.');
+
+        $checkout->set('scheduledDeliveryDate', '2026-12-22')
+            ->set('deliverySlot', 'morning')
+            ->set('paymentMethod', OrderPaymentMethod::Upi->value)
+            ->call('placeOrder')
+            ->assertHasNoErrors();
+
+        $this->assertSame(1, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(1, $this->razorpayOrderCounter);
+    }
+
+    public function test_a_forged_storefront_payment_start_with_too_much_quantity_creates_no_attempt_and_no_razorpay_order(): void
+    {
+        $shopper = $this->makeShopper('Stock Nine', '+919876500109');
+        CartItem::query()->update(['quantity' => 60]);
+
+        try {
+            app(CheckoutPaymentAttemptService::class)->initiate($shopper['profile']->user, [
+                'customer_address_id' => $shopper['address']->id,
+                'scheduled_delivery_date' => '2026-12-22',
+                'delivery_slot' => 'morning',
+                'payment_method' => 'upi',
+                'idempotency_key' => 'forged-start-key',
+            ]);
+            $this->fail('A payment start for more than the stock must be rejected.');
+        } catch (CartStockException $exception) {
+            $this->assertStringContainsString('Only 50 kg left', $exception->getMessage());
+            $this->assertStringContainsString(CartAvailabilityService::HINT, $exception->getMessage());
+            $this->assertSame('limited', $exception->lines[0]['status']);
+            $this->assertSame(50, $exception->lines[0]['available_units']);
+            $this->assertSame(60, $exception->lines[0]['requested_units']);
+        }
+
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+    }
+
+    public function test_the_shared_check_merges_demand_across_lines_of_the_same_product(): void
+    {
+        $shopper = $this->makeShopper('Stock Ten', '+919876500110');
+        $user = $shopper['profile']->user;
+        $half = ProductPackage::create([
+            'product_id' => $this->product->id,
+            'quantity' => '0.500',
+            'unit_of_measure' => UnitOfMeasure::Kilogram,
+            'selling_price_paise' => 60000,
+            'actual_price_paise' => 65000,
+            'is_default' => false,
+            'display_order' => 2,
+        ]);
+        $this->limitStock('5.000');
+
+        $whole = CartItem::query()->sole();
+        $whole->update(['quantity' => 4]);
+        CartItem::query()->create(['cart_id' => $whole->cart_id, 'product_id' => $this->product->id, 'product_package_id' => $half->id, 'quantity' => 3]);
+
+        $check = app(CartAvailabilityService::class)->checkForUser($user);
+        $lines = array_values($check['lines']);
+
+        $this->assertSame('ok', $lines[0]['status']);
+        $this->assertSame('limited', $lines[1]['status'], '4 kg + 1.5 kg is more than the 5 kg in stock.');
+        $this->assertSame(2, $lines[1]['available_units']);
+        $this->assertSame('Only 1 kg left', $lines[1]['message']);
+        $this->assertTrue($check['has_blocking']);
+
+        // The stepper of the first line may not take the half-kilo line's share.
+        $limit = app(CartAvailabilityService::class)->maxUnitsForLine($user, $this->product, $this->package, (int) $whole->id);
+        $this->assertSame(3, $limit['max_units']);
+    }
+
+    public function test_the_check_uses_the_stock_of_the_store_the_order_would_be_reserved_at(): void
+    {
+        $shopper = $this->makeShopper('Stock Eleven', '+919876500111');
+        $user = $shopper['profile']->user;
+        CartItem::query()->update(['quantity' => 5]);
+
+        $hub = LocalStore::query()->where('name', 'W3 Hub')->sole();
+        $hub->forceFill(['auto_assign_enabled' => true])->save();
+        $hub->serviceAreas()->attach($shopper['address']->service_area_id);
+        $this->limitStock('3.000');
+
+        $other = LocalStore::query()->create([
+            'name' => 'W3 Other Hub',
+            'store_code' => 'W3OTH01',
+            'contact_person' => 'Other Lead',
+            'mobile_number' => '9876500997',
+            'email' => 'w3other@naatibasket.test',
+            'address' => 'Other Rd',
+            'city_id' => $hub->city_id,
+            'area_id' => $hub->area_id,
+            'is_active' => true,
+        ]);
+        StoreInventory::query()->create([
+            'local_store_id' => $other->id,
+            'product_id' => $this->product->id,
+            'quantity_on_hand' => '50.000',
+            'reserved_quantity' => '0.000',
+            'is_active' => true,
+        ]);
+
+        $serviceArea = $shopper['address']->serviceArea;
+        $checks = app(CartAvailabilityService::class);
+
+        $this->assertFalse($checks->checkForUser($user, $serviceArea)['has_blocking'], 'Without store auto-assign the combined stock (53 kg) is used.');
+
+        SystemSetting::query()->updateOrCreate(['key' => SystemSettingService::KEY_AUTO_ASSIGN_STORE_ENABLED], ['value' => '1']);
+
+        $result = $checks->checkForUser($user, $serviceArea);
+        $this->assertTrue($result['has_blocking'], 'The auto-assigned hub only has 3 kg, which is where payment would reserve.');
+        $this->assertSame('Only 3 kg left', array_values($result['lines'])[0]['message']);
+
+        $this->expectException(CartStockException::class);
+        $checks->assertCartPayable($user, $serviceArea);
+    }
+
+    public function test_stock_that_vanishes_after_the_check_still_refunds_and_leaves_a_visible_admin_record(): void
+    {
+        Event::fake([AdminOperationalAlertOccurred::class]);
+
+        $shopper = $this->makeShopper('Stock Twelve', '+919876500112');
+        $component = $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+        $this->registerRemotePayment('pay_race', $razorpayOrderId, (int) $attempt->amount_paise);
+
+        $this->limitStock('0.000');
+
+        $component->call('confirmRazorpayPayment', 'pay_race', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_race'));
+
+        $this->assertSame(0, Order::query()->count());
+        $failed = $attempt->fresh();
+        $this->assertSame(CheckoutPaymentAttemptStatus::Failed, $failed->status);
+        $this->assertStringStartsWith('Insufficient stock after payment', (string) $failed->failure_message);
+        $this->assertSame('processed', $failed->gateway_response_snapshot['unfulfilled_refund']['status']);
+        $this->assertCount(1, $this->refundCalls);
+
+        Event::assertDispatched(
+            AdminOperationalAlertOccurred::class,
+            fn (AdminOperationalAlertOccurred $event): bool => $event->type === AdminNotificationType::PaymentAmountMismatch
+                && $event->relatedId === $attempt->id
+                && str_contains($event->message, 'Insufficient stock after payment'),
+        );
+    }
+
+    private function limitStock(string $onHand): void
+    {
+        StoreInventory::query()->where('product_id', $this->product->id)->update(['quantity_on_hand' => $onHand]);
+    }
+
+    private function isDisabled(string $html, string $testId): bool
+    {
+        $pattern = '/<button[^>]*data-testid="'.$testId.'"[^>]*\sdisabled(?=[\s>])|<button[^>]*\sdisabled(?=[\s>])[^>]*data-testid="'.$testId.'"/s';
+
+        return preg_match($pattern, $html) === 1;
     }
 
     private function assertStoredMethodAndLabels(OrderPaymentMethod $expected, string $label): void

@@ -224,14 +224,14 @@ class StorefrontPersistentCartTest extends TestCase
         $this->assertSame(20000, $summary['lines'][0]['line_total_paise']);
         $this->assertTrue($summary['lines'][0]['is_purchasable']);
         $this->assertFalse($summary['lines'][0]['can_increase']);
-        $this->assertSame('Only 4 units are available.', $summary['lines'][0]['availability_message']);
+        $this->assertSame('Only 4 kg left', $summary['lines'][0]['availability_message']);
         $this->assertSame(CartItemAvailability::Available, $summary['lines'][0]['availability']);
 
         try {
             $carts->updateQuantity($user, $item->id, 5);
             $this->fail('Expected ValidationException when exceeding stock.');
         } catch (ValidationException $exception) {
-            $this->assertStringContainsString('Only 4 units are available.', $exception->getMessage());
+            $this->assertStringContainsString('Only 4 kg left.', $exception->getMessage());
         }
 
         $this->assertSame(4, $item->fresh()->quantity);
