@@ -154,7 +154,7 @@
   margin-top: 1.875rem;
 }
 .page-checkout .checkout-layout > * { min-width: 0; }
-.page-checkout .checkout-layout > .stack { display: grid; gap: 1.5rem; }
+.page-checkout .checkout-layout > .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
 @media (min-width: 1024px) {
   .page-checkout .checkout-layout { grid-template-columns: minmax(0, 681fr) minmax(0, 477fr); gap: 2.125rem; }
   /* Stays in view while the form scrolls; scrolls on its own if the basket is long. */
@@ -600,9 +600,15 @@
   animation: checkout-spin 0.7s linear infinite;
 }
 @keyframes checkout-spin { to { transform: rotate(360deg); } }
-.page-checkout .coupon-row { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0.5rem; }
+/* Coupon row: the input takes the leftover width (zero intrinsic width so it can shrink inside the grid card),
+   the button keeps a fixed width and the same height. No horizontal overflow down to 360px. */
+.page-checkout .stack > *,
+.page-checkout .checkout-layout section,
+.page-checkout .coupon-box > * { min-width: 0; max-width: 100%; }
+.page-checkout .coupon-row { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0.5rem; width: 100%; max-width: 100%; min-width: 0; }
 .page-checkout .coupon-row input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
   height: 2.5rem;
   border: 1px solid var(--border);
@@ -611,7 +617,23 @@
   font-size: 1rem;
   text-transform: uppercase;
 }
-.page-checkout .coupon-row .btn { height: 2.5rem; min-height: 2.5rem; }
+.page-checkout .coupon-row .btn { flex: 0 0 5.5rem; width: 5.5rem; height: 2.5rem; min-height: 2.5rem; padding-inline: 0; }
+.page-checkout .coupon-offer { min-width: 0; max-width: 100%; }
+.page-checkout .coupon-offer__actions .btn { min-width: 4.5rem; padding-inline: 0.75rem; }
+.page-checkout .coupon-offer__status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  border-radius: 999px;
+  background: var(--soft);
+  padding: 0 0.75rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.page-checkout .coupon-offer.is-ineligible .coupon-offer__save { color: var(--muted-foreground); text-decoration: line-through; }
+.page-checkout .coupon-offer.is-ineligible .coupon-offer__body { opacity: 0.7; }
 .page-checkout .coupon-applied {
   display: flex;
   align-items: flex-start;

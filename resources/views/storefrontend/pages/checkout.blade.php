@@ -208,8 +208,9 @@
                                                 @endphp
                                                 {{-- Applied offer is shown once in the coupon-applied block below. --}}
                                                 @continue($offerApplied)
+                                                @php $offerEligible = (bool) ($offer['is_eligible'] ?? true); @endphp
                                                 <div
-                                                    class="coupon-offer"
+                                                    class="coupon-offer {{ $offerEligible ? '' : 'is-ineligible' }}"
                                                     wire:key="checkout-offer-{{ $offer['code'] }}"
                                                     data-testid="checkout-coupon-offer-{{ $offer['code'] }}"
                                                 >
@@ -224,21 +225,25 @@
                                                         @endif
                                                     </div>
                                                     <div class="coupon-offer__actions">
-                                                        <button
-                                                            type="button"
-                                                            class="btn btn-outline coupon-action-btn"
-                                                            wire:click="useAutomaticOffer('{{ $offer['code'] }}')"
-                                                            wire:loading.attr="disabled"
-                                                            wire:target="useAutomaticOffer"
-                                                            data-testid="checkout-coupon-offer-use-{{ $offer['code'] }}"
-                                                            @disabled($awaitingGateway)
-                                                        >
-                                                            <span class="btn-label" wire:loading.remove wire:target="useAutomaticOffer">Use</span>
-                                                            <span class="btn-loading" wire:loading.inline-flex wire:target="useAutomaticOffer">
-                                                                <span class="btn-spinner" aria-hidden="true"></span>
-                                                                Applying…
-                                                            </span>
-                                                        </button>
+                                                        @if (! $offerEligible)
+                                                            <span class="coupon-offer__status" title="{{ $offer['ineligible_message'] ?? '' }}" data-testid="checkout-coupon-offer-status-{{ $offer['code'] }}">{{ $offer['ineligible_label'] ?? 'Not eligible' }}</span>
+                                                        @else
+                                                            <button
+                                                                type="button"
+                                                                class="btn btn-outline coupon-action-btn"
+                                                                wire:click="useAutomaticOffer('{{ $offer['code'] }}')"
+                                                                wire:loading.attr="disabled"
+                                                                wire:target="useAutomaticOffer"
+                                                                data-testid="checkout-coupon-offer-use-{{ $offer['code'] }}"
+                                                                @disabled($awaitingGateway)
+                                                            >
+                                                                <span class="btn-label" wire:loading.remove wire:target="useAutomaticOffer">Use</span>
+                                                                <span class="btn-loading" wire:loading.inline-flex wire:target="useAutomaticOffer">
+                                                                    <span class="btn-spinner" aria-hidden="true"></span>
+                                                                    Applying…
+                                                                </span>
+                                                            </button>
+                                                        @endif
                                                     </div>
                                                 </div>
                                             @endforeach

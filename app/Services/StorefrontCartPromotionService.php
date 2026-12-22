@@ -7,6 +7,7 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\CartWeeklyBasketLine;
 use App\Models\Coupon;
+use App\Models\CustomerProfile;
 use App\Models\User;
 use Illuminate\Validation\ValidationException;
 
@@ -19,6 +20,7 @@ class StorefrontCartPromotionService
         private readonly SystemSettingService $settings,
         private readonly CartService $carts,
         private readonly DealCampaignService $deals,
+        private readonly CouponRedemptionService $couponRedemptions,
     ) {}
 
     public function storefrontCouponsEnabled(): bool
@@ -83,8 +85,10 @@ class StorefrontCartPromotionService
             );
         }
 
+        $customer = $user->customerProfile;
         $availableOffers = $this->presentAutomaticOffers(
             $this->cartPricing->eligibleAutomaticOffersForPreparedLines($prepared['calc_lines']),
+            $customer,
         );
 
         // Explicit selection required — never auto-apply an eligible automatic offer.
@@ -102,6 +106,9 @@ class StorefrontCartPromotionService
             $prepared['calc_lines'],
             $normalizedCode,
             includeAutomaticCandidates: true,
+            customerEligibility: $customer === null
+                ? null
+                : fn (Coupon $candidate): bool => $this->couponRedemptions->customerViolation($candidate, $customer) === null,
         );
 
         $packageDiscounts = $this->allocatePackageDiscounts(
@@ -154,9 +161,26 @@ class StorefrontCartPromotionService
      */
     public function rejectionMessageForUser(User $user, string $code): string
     {
+        $check = $this->validateCouponForUser($user, $code);
+
+        return $check['ok'] ? 'This coupon is not valid for the current cart.' : (string) $check['message'];
+    }
+
+    /**
+     * The one coupon validity check for a customer and their current cart, run before payment.
+     *
+     * It applies exactly what order creation applies: active flag and validity window, product/category
+     * scope, minimum eligible order value and a positive discount (CouponDiscountCalculator), then the
+     * customer rules enforced by CouponRedemptionService::reserve() (cooldown, global, per-customer and
+     * daily limits). Used by the apply and Use actions, the totals recomputation and the pay-time check.
+     *
+     * @return array{ok: bool, code: ?string, message: ?string, coupon: ?Coupon}
+     */
+    public function validateCouponForUser(User $user, ?string $code): array
+    {
         $normalized = $this->normalizeEnteredCode($code);
         if ($normalized === null) {
-            return 'Enter a coupon code to apply.';
+            return $this->couponCheckFailure('empty', 'Enter a coupon code to apply.');
         }
 
         $coupon = Coupon::query()
@@ -165,21 +189,57 @@ class StorefrontCartPromotionService
             ->first();
 
         if ($coupon === null) {
-            return 'This coupon is not valid for the current cart.';
+            return $this->couponCheckFailure('not_found', 'This coupon is not valid for the current cart.');
+        }
+
+        if (! $coupon->is_active || ! $coupon->isWindowOpen()) {
+            return $this->couponCheckFailure(
+                CouponRedemptionService::VIOLATION_NOT_AVAILABLE,
+                'Coupon '.$coupon->code.' is no longer available.',
+                $coupon,
+            );
         }
 
         $prepared = $this->prepareCartLines($user);
         $calculation = $this->discountCalculator->calculate($coupon, $prepared['calc_lines']);
 
         if ((int) $calculation['eligible_subtotal_paise'] <= 0) {
-            return 'This coupon needs eligible products in your cart. Add a qualifying product or category item to use it.';
+            return $this->couponCheckFailure(
+                'no_eligible_items',
+                'This coupon needs eligible products in your cart. Add a qualifying product or category item to use it.',
+                $coupon,
+            );
         }
 
         if (! $calculation['passes_coupon_mov']) {
-            return 'Your cart does not meet this coupon’s minimum eligible order value.';
+            return $this->couponCheckFailure(
+                'below_minimum',
+                'Your cart does not meet this coupon’s minimum eligible order value.',
+                $coupon,
+            );
         }
 
-        return 'This coupon is not valid for the current cart.';
+        if ((int) $calculation['total_discount_paise'] <= 0) {
+            return $this->couponCheckFailure('not_valid', 'This coupon is not valid for the current cart.', $coupon);
+        }
+
+        $customer = $user->customerProfile;
+        if ($customer !== null) {
+            $eligibility = $this->couponRedemptions->customerEligibility($coupon, $customer);
+            if (! $eligibility['ok']) {
+                return $this->couponCheckFailure((string) $eligibility['code'], (string) $eligibility['message'], $coupon);
+            }
+        }
+
+        return ['ok' => true, 'code' => null, 'message' => null, 'coupon' => $coupon];
+    }
+
+    /**
+     * @return array{ok: bool, code: string, message: string, coupon: ?Coupon}
+     */
+    private function couponCheckFailure(string $code, string $message, ?Coupon $coupon = null): array
+    {
+        return ['ok' => false, 'code' => $code, 'message' => $message, 'coupon' => $coupon];
     }
 
     /**
@@ -427,7 +487,7 @@ class StorefrontCartPromotionService
      * @param  list<array{coupon: Coupon, benefit_paise: int}>  $offers
      * @return list<array{code: string, title: string, description: ?string, benefit_paise: int, application_mode: string}>
      */
-    private function presentAutomaticOffers(array $offers): array
+    private function presentAutomaticOffers(array $offers, ?CustomerProfile $customer = null): array
     {
         $presented = [];
         foreach ($offers as $offer) {
@@ -436,12 +496,19 @@ class StorefrontCartPromotionService
                 ? $coupon->application_mode->value
                 : (string) $coupon->application_mode;
 
+            $eligibility = $customer !== null
+                ? $this->couponRedemptions->customerEligibility($coupon, $customer)
+                : ['ok' => true, 'label' => null, 'message' => null];
+
             $presented[] = [
                 'code' => (string) $coupon->code,
                 'title' => (string) ($coupon->title ?: $coupon->code),
                 'description' => $coupon->description !== null ? (string) $coupon->description : null,
                 'benefit_paise' => (int) $offer['benefit_paise'],
                 'application_mode' => $mode,
+                'is_eligible' => (bool) $eligibility['ok'],
+                'ineligible_label' => $eligibility['label'],
+                'ineligible_message' => $eligibility['message'],
             ];
         }
 

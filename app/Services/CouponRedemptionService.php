@@ -20,6 +20,16 @@ class CouponRedemptionService
 
     public const LOCAL_TIMEZONE = 'Asia/Kolkata';
 
+    public const VIOLATION_NOT_AVAILABLE = 'not_available';
+
+    public const VIOLATION_COOLDOWN = 'cooldown';
+
+    public const VIOLATION_GLOBAL_LIMIT = 'global_limit';
+
+    public const VIOLATION_PER_CUSTOMER_LIMIT = 'per_customer_limit';
+
+    public const VIOLATION_DAILY_LIMIT = 'daily_limit';
+
     private const MAX_DEADLOCK_RETRIES = 3;
 
     /**
@@ -56,16 +66,9 @@ class CouponRedemptionService
 
                 $this->releaseExpiredPendingForCoupon($lockedCoupon, $now, customerProfileId: null);
 
-                if (! $lockedCoupon->is_active || ! $lockedCoupon->isWindowOpen($now)) {
-                    throw ValidationException::withMessages([
-                        'coupon' => 'Coupon is not currently available.',
-                    ]);
-                }
-
-                if ($this->isInCooldown($lockedCoupon, $customer, $now)) {
-                    throw ValidationException::withMessages([
-                        'coupon' => 'Coupon is in cooldown for this customer.',
-                    ]);
+                $availabilityViolation = $this->availabilityViolation($lockedCoupon, $customer, $now);
+                if ($availabilityViolation !== null) {
+                    throw ValidationException::withMessages(['coupon' => $availabilityViolation['message']]);
                 }
 
                 $bucketDate = $now->timezone(self::LOCAL_TIMEZONE)->toDateString();
@@ -448,21 +451,137 @@ class CouponRedemptionService
         return $row;
     }
 
+    /**
+     * @throws ValidationException
+     */
     private function assertCapacityAllows(Coupon $coupon, CustomerProfile $customer, string $bucketDate): void
     {
+        $violation = $this->capacityViolation($coupon, $customer, $bucketDate);
+
+        if ($violation !== null) {
+            throw ValidationException::withMessages(['coupon' => $violation['message']]);
+        }
+    }
+
+    /**
+     * The single customer-level availability check used by reserve() (inside its locks) and by the
+     * pre-payment coupon validation (read-only, no locks): active flag, validity window, cooldown,
+     * global limit, per-customer limit and daily per-customer limit.
+     *
+     * @return array{code: string, message: string}|null null when the customer may use the coupon now
+     */
+    public function customerViolation(Coupon $coupon, CustomerProfile $customer, ?\DateTimeInterface $now = null): ?array
+    {
+        $now = CarbonImmutable::parse($now ?? now())->timezone(config('app.timezone'));
+
+        return $this->availabilityViolation($coupon, $customer, $now)
+            ?? $this->capacityViolation(
+                $coupon,
+                $customer,
+                $now->timezone(self::LOCAL_TIMEZONE)->toDateString(),
+                excludeExpiredPendingAt: $now,
+            );
+    }
+
+    /**
+     * Customer-facing result of customerViolation().
+     *
+     * @return array{ok: bool, code: ?string, label: ?string, message: ?string}
+     */
+    public function customerEligibility(Coupon $coupon, CustomerProfile $customer, ?\DateTimeInterface $now = null): array
+    {
+        $violation = $this->customerViolation($coupon, $customer, $now);
+
+        if ($violation === null) {
+            return ['ok' => true, 'code' => null, 'label' => null, 'message' => null];
+        }
+
+        $code = (string) $coupon->code;
+
+        return match ($violation['code']) {
+            self::VIOLATION_PER_CUSTOMER_LIMIT => [
+                'ok' => false,
+                'code' => $violation['code'],
+                'label' => 'Already used',
+                'message' => 'Coupon '.$code.' was already used the maximum number of times.',
+            ],
+            self::VIOLATION_DAILY_LIMIT => [
+                'ok' => false,
+                'code' => $violation['code'],
+                'label' => 'Already used',
+                'message' => 'Coupon '.$code.' was already used the maximum number of times today.',
+            ],
+            self::VIOLATION_COOLDOWN => [
+                'ok' => false,
+                'code' => $violation['code'],
+                'label' => 'Already used',
+                'message' => 'Coupon '.$code.' was used recently and is not available again yet.',
+            ],
+            self::VIOLATION_GLOBAL_LIMIT => [
+                'ok' => false,
+                'code' => $violation['code'],
+                'label' => 'Not eligible',
+                'message' => 'Coupon '.$code.' has been fully redeemed.',
+            ],
+            default => [
+                'ok' => false,
+                'code' => $violation['code'],
+                'label' => 'Not eligible',
+                'message' => 'Coupon '.$code.' is not available right now.',
+            ],
+        };
+    }
+
+    /**
+     * @return array{code: string, message: string}|null
+     */
+    private function availabilityViolation(Coupon $coupon, CustomerProfile $customer, CarbonImmutable $now): ?array
+    {
+        if (! $coupon->is_active || ! $coupon->isWindowOpen($now)) {
+            return ['code' => self::VIOLATION_NOT_AVAILABLE, 'message' => 'Coupon is not currently available.'];
+        }
+
+        if ($this->isInCooldown($coupon, $customer, $now)) {
+            return ['code' => self::VIOLATION_COOLDOWN, 'message' => 'Coupon is in cooldown for this customer.'];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  CarbonImmutable|null  $excludeExpiredPendingAt  read-only callers pass "now" so pending claims that
+     *                                                         reserve() would release first are not counted
+     * @return array{code: string, message: string}|null
+     */
+    private function capacityViolation(
+        Coupon $coupon,
+        CustomerProfile $customer,
+        string $bucketDate,
+        ?CarbonImmutable $excludeExpiredPendingAt = null,
+    ): ?array {
+        $countedClaims = function ($query) use ($excludeExpiredPendingAt) {
+            $query->where(function ($inner) use ($excludeExpiredPendingAt): void {
+                $inner->where('status', CouponRedemptionStatus::Redeemed->value)
+                    ->orWhere(function ($pending) use ($excludeExpiredPendingAt): void {
+                        $pending->where('status', CouponRedemptionStatus::Pending->value);
+
+                        if ($excludeExpiredPendingAt !== null) {
+                            $pending->where(function ($live) use ($excludeExpiredPendingAt): void {
+                                $live->whereNull('expires_at')->orWhere('expires_at', '>', $excludeExpiredPendingAt);
+                            });
+                        }
+                    });
+            });
+        };
+
         if ($coupon->global_redemption_limit !== null) {
             $globalUsed = CouponRedemption::query()
                 ->where('coupon_id', $coupon->id)
-                ->whereIn('status', [
-                    CouponRedemptionStatus::Pending->value,
-                    CouponRedemptionStatus::Redeemed->value,
-                ])
+                ->where($countedClaims)
                 ->count();
 
             if ($globalUsed >= (int) $coupon->global_redemption_limit) {
-                throw ValidationException::withMessages([
-                    'coupon' => 'Coupon global redemption limit reached.',
-                ]);
+                return ['code' => self::VIOLATION_GLOBAL_LIMIT, 'message' => 'Coupon global redemption limit reached.'];
             }
         }
 
@@ -470,16 +589,11 @@ class CouponRedemptionService
             $customerUsed = CouponRedemption::query()
                 ->where('coupon_id', $coupon->id)
                 ->where('customer_profile_id', $customer->id)
-                ->whereIn('status', [
-                    CouponRedemptionStatus::Pending->value,
-                    CouponRedemptionStatus::Redeemed->value,
-                ])
+                ->where($countedClaims)
                 ->count();
 
             if ($customerUsed >= (int) $coupon->per_customer_limit) {
-                throw ValidationException::withMessages([
-                    'coupon' => 'Coupon per-customer limit reached.',
-                ]);
+                return ['code' => self::VIOLATION_PER_CUSTOMER_LIMIT, 'message' => 'Coupon per-customer limit reached.'];
             }
         }
 
@@ -491,12 +605,24 @@ class CouponRedemptionService
                 ->first();
 
             $used = ((int) ($daily?->pending_count ?? 0)) + ((int) ($daily?->redeemed_count ?? 0));
-            if ($used >= (int) $coupon->daily_per_customer_limit) {
-                throw ValidationException::withMessages([
-                    'coupon' => 'Coupon daily per-customer limit reached.',
-                ]);
+
+            if ($excludeExpiredPendingAt !== null && $used > 0) {
+                $used -= CouponRedemption::query()
+                    ->where('coupon_id', $coupon->id)
+                    ->where('customer_profile_id', $customer->id)
+                    ->whereDate('bucket_date', $bucketDate)
+                    ->where('status', CouponRedemptionStatus::Pending->value)
+                    ->whereNotNull('expires_at')
+                    ->where('expires_at', '<=', $excludeExpiredPendingAt)
+                    ->count();
+            }
+
+            if (max(0, $used) >= (int) $coupon->daily_per_customer_limit) {
+                return ['code' => self::VIOLATION_DAILY_LIMIT, 'message' => 'Coupon daily per-customer limit reached.'];
             }
         }
+
+        return null;
     }
 
     /**

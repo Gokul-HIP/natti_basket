@@ -1238,6 +1238,15 @@ class CheckoutPaymentAttemptService
         $enteredCouponCode = $this->promotions->normalizeEnteredCode(
             isset($data['coupon_code']) ? (string) $data['coupon_code'] : null,
         );
+
+        // Same coupon rules order creation enforces: a coupon that would be rejected after payment never reaches payment.
+        if ($enteredCouponCode !== null && $this->promotions->storefrontCouponsEnabled()) {
+            $couponCheck = $this->promotions->validateCouponForUser($customerUser, $enteredCouponCode);
+            if (! $couponCheck['ok']) {
+                throw ValidationException::withMessages(['coupon' => (string) $couponCheck['message']]);
+            }
+        }
+
         $priced = $this->promotions->priceForUser($customerUser, $enteredCouponCode);
         $merchandisePaise = (int) $priced['merchandise_subtotal_paise'];
         $promoDiscountPaise = (int) $priced['discount_paise'];

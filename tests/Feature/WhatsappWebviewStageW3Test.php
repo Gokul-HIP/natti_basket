@@ -3,11 +3,14 @@
 namespace Tests\Feature;
 
 use App\Contracts\PaymentGatewayInterface;
+use App\Enums\AccountStatus;
 use App\Enums\AddressType;
 use App\Enums\AdminNotificationType;
+use App\Enums\AdminRole;
 use App\Enums\CheckoutPaymentAttemptStatus;
 use App\Enums\CouponApplicationMode;
 use App\Enums\CouponEligibilityScope;
+use App\Enums\CouponRedemptionStatus;
 use App\Enums\DeliverySlot;
 use App\Enums\OrderPaymentMethod;
 use App\Enums\OrderPaymentRecordStatus;
@@ -22,13 +25,16 @@ use App\Livewire\Storefront\Orders as StorefrontOrders;
 use App\Livewire\Webview\Cart as WebviewCart;
 use App\Livewire\Webview\Checkout as WebviewCheckout;
 use App\Livewire\Webview\HeaderAddress;
+use App\Livewire\Webview\Shop as WebviewShop;
 use App\Models\AdminAuditLog;
 use App\Models\Area;
 use App\Models\CartItem;
+use App\Models\CartWeeklyBasketLine;
 use App\Models\Category;
 use App\Models\CheckoutPaymentAttempt;
 use App\Models\City;
 use App\Models\Coupon;
+use App\Models\CouponRedemption;
 use App\Models\CustomerAddress;
 use App\Models\CustomerProfile;
 use App\Models\LocalStore;
@@ -40,13 +46,18 @@ use App\Models\ServiceArea;
 use App\Models\StoreInventory;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Models\WeeklyBasket;
 use App\Models\WhatsappOrderConfirmation;
 use App\Services\AuditLogger;
 use App\Services\CartAvailabilityService;
 use App\Services\CartService;
 use App\Services\CheckoutPaymentAttemptService;
+use App\Services\CouponRedemptionService;
 use App\Services\CustomerPortalService;
+use App\Services\StorefrontCartPromotionService;
 use App\Services\SystemSettingService;
+use App\Services\WebviewCheckoutPaymentService;
+use App\Services\WeeklyBasketService;
 use App\Services\WhatsappOrderLinkService;
 use Database\Seeders\RoleSeeder;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -1529,6 +1540,446 @@ class WhatsappWebviewStageW3Test extends TestCase
                 && $event->relatedId === $attempt->id
                 && str_contains($event->message, 'Insufficient stock after payment'),
         );
+    }
+
+    /**
+     * A coupon the customer may use once, shown as an available offer or entered by code.
+     */
+    private function makeOnceOnlyCoupon(string $code, int $paise, bool $automatic = true): Coupon
+    {
+        $factory = $automatic ? Coupon::factory()->automatic()->fixed($paise) : Coupon::factory()->fixed($paise);
+
+        return $factory->create([
+            'code' => $code,
+            'title' => 'Fresh '.$code,
+            'eligibility_scope' => CouponEligibilityScope::AllProducts,
+            'application_mode' => $automatic ? CouponApplicationMode::Automatic : CouponApplicationMode::Manual,
+            'per_customer_limit' => 1,
+            'is_active' => true,
+        ]);
+    }
+
+    /**
+     * Records one redeemed use of the coupon for the customer through the real redemption service.
+     */
+    private function useUpCoupon(Coupon $coupon, CustomerProfile $profile): void
+    {
+        $redemptions = app(CouponRedemptionService::class);
+        $claim = $redemptions->reserve($coupon, $profile, 'seed-'.$coupon->id.'-'.$profile->id.'-'.uniqid(), [
+            'eligible_subtotal_paise' => self::ITEM_PAISE,
+            'non_eligible_subtotal_paise' => 0,
+            'main_discount_paise' => 1000,
+            'alternative_discount_paise' => 0,
+            'total_discount_paise' => 1000,
+        ]);
+        $redemptions->redeem($claim);
+    }
+
+    /**
+     * @param  array{profile: CustomerProfile, address: CustomerAddress}  $shopper
+     */
+    private function storefrontCheckoutFor(array $shopper): Testable
+    {
+        return Livewire::actingAs($shopper['profile']->user)->test(StorefrontCheckout::class)
+            ->set('customerAddressId', $shopper['address']->id)
+            ->set('scheduledDeliveryDate', '2026-12-22')
+            ->set('deliverySlot', 'morning')
+            ->set('paymentMethod', OrderPaymentMethod::Upi->value);
+    }
+
+    public function test_webview_a_coupon_at_its_per_customer_limit_has_no_use_button_and_cannot_be_applied(): void
+    {
+        $shopper = $this->makeShopper('Coupon One', '+919876500201');
+        $offer = $this->makeOnceOnlyCoupon('NB-FRESH-UX150', 15000);
+        $manual = $this->makeOnceOnlyCoupon('ONCE-MANUAL', 15000, automatic: false);
+        $this->useUpCoupon($offer, $shopper['profile']);
+        $this->useUpCoupon($manual, $shopper['profile']);
+
+        $component = $this->checkoutFor($shopper)
+            ->assertSeeHtml('data-testid="checkout-coupon-offer-NB-FRESH-UX150"')
+            ->assertSeeHtml('data-testid="checkout-coupon-offer-status-NB-FRESH-UX150"')
+            ->assertSee('Already used')
+            ->assertDontSeeHtml('data-testid="checkout-coupon-offer-use-NB-FRESH-UX150"');
+
+        $component->call('useAutomaticOffer', 'NB-FRESH-UX150')
+            ->assertHasErrors(['couponCodeInput'])
+            ->assertSee('Coupon NB-FRESH-UX150 was already used the maximum number of times.')
+            ->assertDontSeeHtml('data-testid="checkout-coupon-applied"');
+
+        $component->set('couponCodeInput', 'once-manual')->call('applyCoupon')
+            ->assertHasErrors(['couponCodeInput'])
+            ->assertSee('Coupon ONCE-MANUAL was already used the maximum number of times.');
+
+        $this->assertNull(session(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_KEY));
+        $component->assertSeeHtml('<dd data-testid="checkout-grand-total">₹1,235</dd>');
+    }
+
+    public function test_storefront_a_coupon_at_its_per_customer_limit_has_no_use_button_and_cannot_be_applied(): void
+    {
+        $shopper = $this->makeShopper('Coupon Two', '+919876500202');
+        $offer = $this->makeOnceOnlyCoupon('NB-FRESH-UX150', 15000);
+        $manual = $this->makeOnceOnlyCoupon('ONCE-MANUAL', 15000, automatic: false);
+        $this->useUpCoupon($offer, $shopper['profile']);
+        $this->useUpCoupon($manual, $shopper['profile']);
+
+        $component = $this->storefrontCheckoutFor($shopper)
+            ->assertSeeHtml('data-testid="checkout-coupon-offer-status-NB-FRESH-UX150"')
+            ->assertSee('Already used')
+            ->assertDontSeeHtml('data-testid="checkout-coupon-offer-use-NB-FRESH-UX150"');
+
+        $component->call('useAutomaticOffer', 'NB-FRESH-UX150')
+            ->assertHasErrors(['couponCodeInput'])
+            ->assertSee('Coupon NB-FRESH-UX150 was already used the maximum number of times.');
+
+        $component->set('couponCodeInput', 'ONCE-MANUAL')->call('applyCoupon')
+            ->assertHasErrors(['couponCodeInput'])
+            ->assertSee('Coupon ONCE-MANUAL was already used the maximum number of times.');
+
+        $this->assertSame('', $component->get('appliedCouponCode'));
+    }
+
+    public function test_webview_an_applied_coupon_that_becomes_invalid_is_removed_and_pay_is_blocked_with_the_message(): void
+    {
+        $shopper = $this->makeShopper('Coupon Three', '+919876500203');
+        $coupon = $this->makeOnceOnlyCoupon('NB-FRESH-UX150', 15000);
+
+        $component = $this->checkoutFor($shopper)
+            ->call('useAutomaticOffer', 'NB-FRESH-UX150')
+            ->assertHasNoErrors()
+            ->assertSeeHtml('data-testid="checkout-coupon-applied"')
+            ->assertSeeHtml('<dd data-testid="checkout-grand-total">₹1,085</dd>');
+
+        // The browser still shows the coupon; it is used up behind its back (another tab or device).
+        $this->useUpCoupon($coupon, $shopper['profile']);
+
+        $component->call('startPayment');
+
+        $this->assertStringContainsString('Coupon NB-FRESH-UX150 was already used the maximum number of times.', $component->get('paymentMessage'));
+        $this->assertNull(session(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_KEY));
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+        $this->assertSame(1, CartItem::query()->count(), 'The cart is kept.');
+        $component->assertDontSeeHtml('data-testid="checkout-coupon-applied"')
+            ->assertSeeHtml('<dd data-testid="checkout-grand-total">₹1,235</dd>')
+            ->assertSee('Coupon NB-FRESH-UX150 was already used the maximum number of times.');
+
+        // After the customer has seen the recomputed total, paying works at the full price.
+        $component->call('startPayment')->assertHasNoErrors();
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) CheckoutPaymentAttempt::query()->sole()->amount_paise);
+    }
+
+    public function test_storefront_an_applied_coupon_that_becomes_invalid_is_removed_and_pay_is_blocked_with_the_message(): void
+    {
+        $shopper = $this->makeShopper('Coupon Four', '+919876500204');
+        $coupon = $this->makeOnceOnlyCoupon('NB-FRESH-UX150', 15000);
+
+        $component = $this->storefrontCheckoutFor($shopper)->call('useAutomaticOffer', 'NB-FRESH-UX150');
+        $this->assertSame('NB-FRESH-UX150', $component->get('appliedCouponCode'));
+
+        $this->useUpCoupon($coupon, $shopper['profile']);
+
+        $component->call('placeOrder');
+
+        $this->assertSame('', $component->get('appliedCouponCode'));
+        $this->assertStringContainsString('Coupon NB-FRESH-UX150 was already used the maximum number of times.', $component->get('paymentMessage'));
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+        $this->assertSame(1, CartItem::query()->count());
+
+        $component->call('placeOrder')->assertHasNoErrors();
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) CheckoutPaymentAttempt::query()->sole()->amount_paise);
+    }
+
+    public function test_a_forged_payment_start_with_an_exhausted_coupon_creates_no_attempt_and_no_razorpay_order(): void
+    {
+        $shopper = $this->makeShopper('Coupon Five', '+919876500205');
+        $coupon = $this->makeOnceOnlyCoupon('NB-FRESH-UX150', 15000, automatic: false);
+        $this->useUpCoupon($coupon, $shopper['profile']);
+        $user = $shopper['profile']->user;
+
+        $payload = [
+            'customer_address_id' => $shopper['address']->id,
+            'scheduled_delivery_date' => '2026-12-22',
+            'delivery_slot' => 'morning',
+            'payment_method' => 'upi',
+            'idempotency_key' => 'forged-coupon-key',
+            'coupon_code' => 'NB-FRESH-UX150',
+        ];
+
+        foreach (['storefront' => fn () => app(CheckoutPaymentAttemptService::class)->initiate($user, $payload),
+            'webview' => fn () => app(WebviewCheckoutPaymentService::class)->start($user, $payload)] as $channel => $start) {
+            try {
+                $start();
+                $this->fail('A payment start with an exhausted coupon must be rejected ('.$channel.').');
+            } catch (ValidationException $exception) {
+                $this->assertSame(
+                    'Coupon NB-FRESH-UX150 was already used the maximum number of times.',
+                    $exception->errors()['coupon'][0],
+                );
+            }
+        }
+
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+        $this->assertSame(0, Order::query()->count());
+    }
+
+    public function test_expired_usage_capped_and_below_minimum_coupons_are_rejected_before_payment(): void
+    {
+        $shopper = $this->makeShopper('Coupon Six', '+919876500206');
+        $other = $this->makeShopper('Coupon Six B', '+919876500207');
+
+        Coupon::factory()->fixed(5000)->create([
+            'code' => 'EXPIRED50',
+            'application_mode' => CouponApplicationMode::Manual,
+            'starts_at' => now()->subDays(10),
+            'ends_at' => now()->subDay(),
+        ]);
+        $capped = Coupon::factory()->fixed(5000)->create([
+            'code' => 'CAPPED50',
+            'application_mode' => CouponApplicationMode::Manual,
+            'global_redemption_limit' => 1,
+        ]);
+        $this->useUpCoupon($capped, $other['profile']);
+        Coupon::factory()->fixed(5000)->create([
+            'code' => 'MINIMUM50',
+            'application_mode' => CouponApplicationMode::Manual,
+            'minimum_order_value_paise' => self::ITEM_PAISE * 10,
+        ]);
+
+        $component = $this->checkoutFor($shopper);
+        foreach (['EXPIRED50', 'CAPPED50', 'MINIMUM50'] as $code) {
+            $component->set('couponCodeInput', $code)->call('applyCoupon')->assertHasErrors(['couponCodeInput']);
+
+            try {
+                app(CheckoutPaymentAttemptService::class)->initiate($shopper['profile']->user, [
+                    'customer_address_id' => $shopper['address']->id,
+                    'scheduled_delivery_date' => '2026-12-22',
+                    'delivery_slot' => 'morning',
+                    'payment_method' => 'upi',
+                    'idempotency_key' => 'forged-'.$code,
+                    'coupon_code' => $code,
+                ]);
+                $this->fail($code.' must be rejected before payment.');
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('coupon', $exception->errors(), $code);
+            }
+        }
+
+        $this->assertNull(session(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_KEY));
+        $this->assertSame(0, CheckoutPaymentAttempt::query()->count());
+        $this->assertSame(0, $this->razorpayOrderCounter);
+    }
+
+    public function test_the_shared_validation_reports_the_same_rules_order_creation_enforces(): void
+    {
+        $shopper = $this->makeShopper('Coupon Seven', '+919876500208');
+        $user = $shopper['profile']->user;
+        $promotions = app(StorefrontCartPromotionService::class);
+
+        $daily = Coupon::factory()->fixed(5000)->create([
+            'code' => 'DAILY50',
+            'application_mode' => CouponApplicationMode::Manual,
+            'daily_per_customer_limit' => 1,
+        ]);
+        $cooldown = Coupon::factory()->fixed(5000)->create([
+            'code' => 'COOL50',
+            'application_mode' => CouponApplicationMode::Manual,
+            'cooldown_enabled' => true,
+            'cooldown_value' => 60,
+            'cooldown_unit' => 'minutes',
+        ]);
+
+        $this->assertTrue($promotions->validateCouponForUser($user, 'DAILY50')['ok']);
+        $this->assertTrue($promotions->validateCouponForUser($user, 'COOL50')['ok']);
+
+        $this->useUpCoupon($daily, $shopper['profile']);
+        $this->useUpCoupon($cooldown, $shopper['profile']);
+
+        $this->assertStringContainsString('maximum number of times today', (string) $promotions->validateCouponForUser($user, 'DAILY50')['message']);
+        $this->assertStringContainsString('not available again yet', (string) $promotions->validateCouponForUser($user, 'COOL50')['message']);
+        $this->assertSame('Enter a coupon code to apply.', $promotions->validateCouponForUser($user, '  ')['message']);
+        $this->assertSame('This coupon is not valid for the current cart.', $promotions->validateCouponForUser($user, 'NOPE')['message']);
+
+        // The same coupon the check rejects is the one reserve() refuses.
+        $this->expectException(ValidationException::class);
+        app(CouponRedemptionService::class)->reserve($daily, $shopper['profile'], 'reserve-after-check', [
+            'eligible_subtotal_paise' => self::ITEM_PAISE,
+            'non_eligible_subtotal_paise' => 0,
+            'main_discount_paise' => 5000,
+            'alternative_discount_paise' => 0,
+            'total_discount_paise' => 5000,
+        ]);
+    }
+
+    public function test_a_valid_coupon_still_works_end_to_end_and_is_then_used_up(): void
+    {
+        $shopper = $this->makeShopper('Coupon Eight', '+919876500209');
+        $coupon = $this->makeOnceOnlyCoupon('NB-FRESH-UX150', 15000);
+
+        $component = $this->checkoutFor($shopper)
+            ->call('useAutomaticOffer', 'NB-FRESH-UX150')
+            ->assertHasNoErrors()
+            ->call('startPayment')
+            ->assertHasNoErrors();
+
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $payable = self::GRAND_TOTAL_PAISE - 15000;
+        $this->assertSame($payable, (int) $attempt->amount_paise);
+
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+        $this->registerRemotePayment('pay_valid_coupon', $razorpayOrderId, $payable);
+        $component->call('confirmRazorpayPayment', 'pay_valid_coupon', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_valid_coupon'));
+
+        $order = Order::query()->sole();
+        $this->assertSame(15000, (int) $order->coupon_discount_paise);
+        $this->assertSame($payable, (int) $order->payable_amount_paise);
+        $this->assertSame(1, CouponRedemption::query()->where('coupon_id', $coupon->id)->where('status', CouponRedemptionStatus::Redeemed->value)->count());
+
+        $violation = app(CouponRedemptionService::class)->customerViolation($coupon, $shopper['profile']);
+        $this->assertSame(CouponRedemptionService::VIOLATION_PER_CUSTOMER_LIMIT, $violation['code']);
+    }
+
+    public function test_the_post_payment_refund_path_still_works_if_the_coupon_becomes_invalid_after_the_pay_time_check(): void
+    {
+        $shopper = $this->makeShopper('Coupon Nine', '+919876500210');
+        $coupon = $this->makeOnceOnlyCoupon('NB-FRESH-UX150', 15000);
+
+        $component = $this->checkoutFor($shopper)
+            ->call('useAutomaticOffer', 'NB-FRESH-UX150')
+            ->call('startPayment')
+            ->assertHasNoErrors();
+
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $paid = self::GRAND_TOTAL_PAISE - 15000;
+        $this->assertSame($paid, (int) $attempt->amount_paise);
+
+        // Passed the pay-time check, then the coupon is used up before the payment is confirmed.
+        $this->useUpCoupon($coupon, $shopper['profile']);
+
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+        $this->registerRemotePayment('pay_late_coupon', $razorpayOrderId, $paid);
+        $component->call('confirmRazorpayPayment', 'pay_late_coupon', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_late_coupon'));
+
+        // The order is voided (never paid), the captured amount is refunded once and the coupon is not consumed twice.
+        $order = Order::query()->sole();
+        $this->assertSame('cancelled', $order->order_status->value);
+        $this->assertSame('refunded', $order->payment_status->value);
+        $this->assertSame(CheckoutPaymentAttemptService::FAILURE_PAYABLE_AMOUNT_CHANGED, $attempt->fresh()->failure_code);
+        $this->assertCount(1, $this->refundCalls, 'The captured money is refunded.');
+        $this->assertSame($paid, $this->refundCalls[0]['amount']);
+        $this->assertSame(0, CouponRedemption::query()->where('coupon_id', $coupon->id)->where('status', CouponRedemptionStatus::Pending->value)->count());
+        $this->assertSame(1, CouponRedemption::query()->where('coupon_id', $coupon->id)->where('status', CouponRedemptionStatus::Redeemed->value)->count(), 'Only the earlier use stays redeemed.');
+    }
+
+    public function test_the_webview_coupon_row_css_cannot_overflow_a_narrow_card(): void
+    {
+        $css = (string) file_get_contents(public_path('webview/css/checkout-pages.css'));
+
+        $this->assertMatchesRegularExpression('/\.page-checkout \.coupon-row input \{[^}]*flex: 1 1 0;[^}]*width: 0;[^}]*min-width: 0;/s', $css);
+        $this->assertMatchesRegularExpression('/\.page-checkout \.coupon-row \.btn \{[^}]*flex: 0 0 5\.5rem;[^}]*height: 2\.5rem;/s', $css);
+        $this->assertMatchesRegularExpression('/\.page-checkout \.checkout-layout > \.stack \{[^}]*grid-template-columns: minmax\(0, 1fr\);/s', $css);
+        $this->assertMatchesRegularExpression('/\.page-checkout \.coupon-offer \{[^}]*min-width: 0;/s', $css);
+
+        foreach (['.coupon-row {', '.coupon-row input {', '.coupon-offer {'] as $needle) {
+            $start = strpos($css, $needle);
+            $this->assertNotFalse($start, $needle);
+            $block = substr($css, $start, (int) strpos($css, '}', $start) - $start);
+            $this->assertDoesNotMatchRegularExpression('/(?<![-\w])(width|min-width):\s*\d{3,}px/', $block, 'No fixed pixel widths in '.$needle);
+        }
+    }
+
+    private function makeBasket(string $name, array $overrides = []): WeeklyBasket
+    {
+        $admin = User::factory()->create(['account_status' => AccountStatus::Active]);
+        $admin->assignRole(AdminRole::Admin->value);
+
+        return app(WeeklyBasketService::class)->createBasket($admin, array_merge([
+            'name' => $name,
+            'description' => 'Fresh for the week',
+            'starts_at' => now()->subHour(),
+            'ends_at' => now()->addDay(),
+            'mrp_paise' => 130000,
+            'selling_price_paise' => 100000,
+            'prices_manual' => true,
+            'items' => [['product_id' => $this->product->id, 'product_package_id' => $this->package->id, 'quantity' => 1]],
+        ], $overrides));
+    }
+
+    public function test_the_webview_shop_lists_active_weekly_baskets_and_not_inactive_expired_or_future_ones(): void
+    {
+        $shopper = $this->makeShopper('Basket One', '+919876500211');
+        $active = $this->makeBasket('Harvest Week Basket');
+        $this->makeBasket('Switched Off Basket', ['is_active' => false]);
+        $this->makeBasket('Expired Basket', ['starts_at' => now()->subDays(3), 'ends_at' => now()->subHour()]);
+        $this->makeBasket('Future Basket', ['starts_at' => now()->addDay(), 'ends_at' => now()->addDays(2)]);
+
+        Livewire::actingAs($shopper['profile']->user, 'webview')->test(WebviewShop::class)
+            ->assertSeeHtml('data-testid="weekly-baskets"')
+            ->assertSeeHtml('data-testid="basket-card-'.$active->id.'"')
+            ->assertSee('Harvest Week Basket')
+            ->assertSee('₹1,000')
+            ->assertSee('₹1,300')
+            ->assertSee('Save ₹300')
+            ->assertSee('Valid till 22 Dec')
+            ->assertSeeHtml('data-testid="basket-card-includes-'.$active->id.'"')
+            ->assertSee('W3 Basmati')
+            ->assertDontSee('Switched Off Basket')
+            ->assertDontSee('Expired Basket')
+            ->assertDontSee('Future Basket');
+    }
+
+    public function test_the_webview_shop_marks_an_out_of_stock_basket_and_adding_a_basket_respects_stock(): void
+    {
+        $shopper = $this->makeShopper('Basket Two', '+919876500212');
+        $basket = $this->makeBasket('Stock Week Basket');
+        $shop = Livewire::actingAs($shopper['profile']->user, 'webview')->test(WebviewShop::class);
+
+        // The cart already holds one kg; only one kg exists, so the basket's own kg cannot be added.
+        $this->limitStock('1.000');
+        $shop->call('addBasket', $basket->id)->assertDispatched('webview-toast');
+        $this->assertSame(0, CartWeeklyBasketLine::query()->count());
+
+        $this->limitStock('0.000');
+        Livewire::actingAs($shopper['profile']->user, 'webview')->test(WebviewShop::class)
+            ->assertSee('Out of Stock')
+            ->assertDontSeeHtml('data-testid="basket-card-add-'.$basket->id.'"');
+    }
+
+    public function test_basket_totals_match_between_the_shop_the_cart_and_the_checkout_and_the_payment_amount(): void
+    {
+        $shopper = $this->makeShopper('Basket Three', '+919876500213');
+        $basket = $this->makeBasket('Totals Week Basket');
+        $user = $shopper['profile']->user;
+
+        $shop = Livewire::actingAs($user, 'webview')->test(WebviewShop::class)
+            ->call('addBasket', $basket->id)
+            ->assertSeeHtml('data-testid="basket-card-increase-'.$basket->id.'"')
+            ->assertSeeHtml('data-testid="basket-card-decrease-'.$basket->id.'"')
+            ->assertSeeHtml('<b data-testid="bar-total">₹2,235</b>');
+
+        $line = CartWeeklyBasketLine::query()->sole();
+        $this->assertSame(1, (int) $line->quantity);
+
+        $shop->call('increaseBasket', $line->id);
+        $this->assertSame(2, (int) $line->fresh()->quantity);
+        $shop->call('decreaseBasket', $line->id);
+        $this->assertSame(1, (int) $line->fresh()->quantity);
+
+        Livewire::actingAs($user, 'webview')->test(WebviewCart::class)
+            ->assertSee('Totals Week Basket')
+            ->assertSeeHtml('<b data-testid="cart-total-amount">₹2,235</b>');
+
+        $this->checkoutFor($shopper)
+            ->assertSee('Totals Week Basket')
+            ->assertSeeHtml('<dd data-testid="checkout-grand-total">₹2,235</dd>')
+            ->call('startPayment')
+            ->assertHasNoErrors();
+
+        $this->assertSame(220000 + self::DELIVERY_PAISE, (int) CheckoutPaymentAttempt::query()->sole()->amount_paise);
+
+        $shop->call('decreaseBasket', $line->id);
+        $this->assertSame(0, CartWeeklyBasketLine::query()->count());
     }
 
     private function limitStock(string $onHand): void

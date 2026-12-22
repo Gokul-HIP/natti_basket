@@ -35,6 +35,8 @@ class WhatsappOrderingFoundationTest extends TestCase
 
     private const SEND_INTERACTIVE_URL = 'https://wa.codebliss.in/api/vendor-uid-1/contact/send-interactive-message';
 
+    private const SEND_TEXT_URL = 'https://wa.codebliss.in/api/vendor-uid-1/contact/send-message';
+
     private int $messageSequence = 0;
 
     protected function setUp(): void
@@ -209,13 +211,72 @@ class WhatsappOrderingFoundationTest extends TestCase
         $this->postJson($this->webhookUrl(), $this->payload())->assertOk();
 
         $this->assertDatabaseCount('whatsapp_order_links', 1);
-        Http::assertSentCount(1);
+        // One link message plus the single short "already sent" reply for the repeat greeting.
+        Http::assertSentCount(2);
 
         $this->travel(60)->seconds();
         $this->postJson($this->webhookUrl(), $this->payload())->assertOk();
 
         $this->assertDatabaseCount('whatsapp_order_links', 2);
-        Http::assertSentCount(2);
+        Http::assertSentCount(3);
+    }
+
+    public function test_a_repeat_greeting_inside_two_minutes_gets_one_short_reply_and_never_a_second_link(): void
+    {
+        $this->fakeWhatsJet();
+
+        $this->postJson($this->webhookUrl(), $this->payload(body: 'Hi'))->assertOk();
+        $this->travel(20)->seconds();
+        $this->postJson($this->webhookUrl(), $this->payload(body: 'Hi'))->assertOk();
+        $this->travel(20)->seconds();
+        $this->postJson($this->webhookUrl(), $this->payload(body: 'hello'))->assertOk();
+        $this->travel(20)->seconds();
+        $this->postJson($this->webhookUrl(), $this->payload(body: 'Hi'))->assertOk();
+
+        $this->assertDatabaseCount('whatsapp_order_links', 1);
+
+        $textReplies = Http::recorded(fn (Request $request): bool => $request->url() === self::SEND_TEXT_URL);
+        $this->assertCount(1, $textReplies, 'The short reply is sent at most once per two-minute window.');
+        $this->assertSame('919876543210', $textReplies->first()[0]['phone_number']);
+        $this->assertSame('Your order link was just sent. Please check the message above.', $textReplies->first()[0]['message_body']);
+
+        $linkMessages = Http::recorded(fn (Request $request): bool => $request->url() === self::SEND_INTERACTIVE_URL);
+        $this->assertCount(1, $linkMessages);
+        $this->assertSame(4, WhatsappInboundMessage::query()->whereNotNull('processed_at')->count());
+    }
+
+    public function test_the_short_reply_is_available_again_in_the_next_window_and_a_failed_reply_can_be_retried(): void
+    {
+        $this->fakeWhatsJet();
+
+        $this->postJson($this->webhookUrl(), $this->payload())->assertOk();
+        $this->travel(30)->seconds();
+        $this->postJson($this->webhookUrl(), $this->payload())->assertOk();
+        $this->assertCount(1, Http::recorded(fn (Request $request): bool => $request->url() === self::SEND_TEXT_URL));
+
+        // Two minutes after the first link a new link is issued; a repeat after that gets its own short reply.
+        $this->travel(95)->seconds();
+        $this->postJson($this->webhookUrl(), $this->payload())->assertOk();
+        $this->assertDatabaseCount('whatsapp_order_links', 2);
+        $this->travel(30)->seconds();
+        $this->postJson($this->webhookUrl(), $this->payload())->assertOk();
+        $this->assertCount(2, Http::recorded(fn (Request $request): bool => $request->url() === self::SEND_TEXT_URL));
+        $this->assertDatabaseCount('whatsapp_order_links', 2);
+    }
+
+    public function test_a_repeat_greeting_from_a_staff_number_gets_no_link_and_no_reply(): void
+    {
+        $this->fakeWhatsJet();
+        User::factory()->create([
+            'mobile_number' => '9876543210',
+            'account_status' => AccountStatus::Active,
+        ]);
+
+        $this->postJson($this->webhookUrl(), $this->payload(body: 'Hi'))->assertOk();
+        $this->postJson($this->webhookUrl(), $this->payload(body: 'Hi'))->assertOk();
+
+        $this->assertDatabaseCount('whatsapp_order_links', 0);
+        Http::assertNothingSent();
     }
 
     public function test_failed_cta_delivery_discards_link_so_next_greeting_is_not_rate_limited(): void

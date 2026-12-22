@@ -95,7 +95,8 @@ trait InteractsWithWebview
      *     applied_coupon_code: string,
      *     applied_coupon_title: string,
      *     coupon_application_message: string,
-     *     available_automatic_offers: list<array{code: string, title: string, description: ?string, benefit_paise: int, application_mode: string}>,
+     *     coupon_removed_message: string,
+     *     available_automatic_offers: list<array{code: string, title: string, description: ?string, benefit_paise: int, application_mode: string, is_eligible: bool, ineligible_label: ?string, ineligible_message: ?string}>,
      *     merchandise_net_paise: int,
      *     delivery: array{amount_paise: ?int, is_free: bool, is_configured: bool, source: string, label: string},
      *     delivery_paise: int,
@@ -129,6 +130,21 @@ trait InteractsWithWebview
         $storedCoupon = $promotions->storefrontCouponsEnabled()
             ? $promotions->normalizeEnteredCode((string) session(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_KEY, ''))
             : null;
+
+        $couponRemovedMessage = '';
+
+        // An applied coupon that stopped being valid (limit reached, expired, cart changed) is dropped here,
+        // with the reason, using the same check the pay-time server validation uses.
+        if ($storedCoupon !== null) {
+            $couponCheck = $promotions->validateCouponForUser($user, $storedCoupon);
+
+            if (! $couponCheck['ok']) {
+                $couponRemovedMessage = (string) $couponCheck['message'];
+                session()->forget(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_KEY);
+                session()->put(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_NOTICE_KEY, $couponRemovedMessage);
+                $storedCoupon = null;
+            }
+        }
 
         $promo = $promotions->priceForUser($user, $storedCoupon);
         $appliedCouponCode = '';
@@ -179,6 +195,7 @@ trait InteractsWithWebview
             'applied_coupon_code' => $appliedCouponCode,
             'applied_coupon_title' => $appliedCouponCode !== '' ? (string) ($promo['coupon']->title ?: $promo['coupon']->code) : '',
             'coupon_application_message' => (string) ($promo['application_message'] ?? ''),
+            'coupon_removed_message' => $couponRemovedMessage,
             'available_automatic_offers' => $promotions->storefrontCouponsEnabled()
                 ? array_values($promo['available_automatic_offers'] ?? [])
                 : [],

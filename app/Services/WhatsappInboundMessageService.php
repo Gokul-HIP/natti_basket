@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\WhatsappInboundMessage;
 use App\Services\Auth\MobileNumberNormalizer;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class WhatsappInboundMessageService
@@ -118,6 +119,8 @@ class WhatsappInboundMessageService
         $issued = $this->orderLinkService->issue($customer, $phone);
 
         if ($issued === null) {
+            $this->sendRepeatGreetingReply($phone);
+
             return;
         }
 
@@ -135,6 +138,26 @@ class WhatsappInboundMessageService
         if (! $sent) {
             // Let the customer's next greeting issue a fresh link instead of being rate limited.
             $issued['link']->delete();
+        }
+    }
+
+    /**
+     * A repeat greeting inside the link rate-limit window never creates a second link. It gets one short text
+     * reply per window (the 24-hour customer-service session is open because the customer just wrote to us).
+     */
+    private function sendRepeatGreetingReply(string $phone): void
+    {
+        $windowMinutes = max(1, (int) config('whatsjet.order_link_rate_limit_minutes', 2));
+        $cacheKey = 'whatsapp.repeat-greeting-reply.'.$phone;
+
+        if (! Cache::add($cacheKey, true, now()->addMinutes($windowMinutes))) {
+            return;
+        }
+
+        $sent = $this->whatsJet->sendText($phone, (string) config('whatsjet.repeat_greeting_text'));
+
+        if (! $sent) {
+            Cache::forget($cacheKey);
         }
     }
 

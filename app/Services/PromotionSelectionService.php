@@ -22,6 +22,7 @@ class PromotionSelectionService
      *     is_deal: bool
      * }>  $lines
      * @param  Collection<int, Coupon>|list<Coupon>  $automaticCoupons
+     * @param  (\Closure(Coupon): bool)|null  $customerEligibility
      * @return array{
      *     winner: ?Coupon,
      *     calculation: ?array<string, mixed>,
@@ -33,6 +34,7 @@ class PromotionSelectionService
         array $lines,
         ?Coupon $enteredManualCoupon,
         Collection|array $automaticCoupons,
+        ?\Closure $customerEligibility = null,
     ): array {
         $automaticCoupons = Collection::wrap($automaticCoupons);
 
@@ -51,6 +53,11 @@ class PromotionSelectionService
         $evaluated = [];
         foreach ($candidates as $coupon) {
             if (! $coupon->is_active || ! $coupon->isWindowOpen()) {
+                continue;
+            }
+
+            // Optional per-customer gate (usage limits, cooldown) so a coupon the customer can no longer use never wins.
+            if ($customerEligibility !== null && ! $customerEligibility($coupon)) {
                 continue;
             }
 

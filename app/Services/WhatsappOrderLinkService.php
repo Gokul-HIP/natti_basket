@@ -24,6 +24,8 @@ class WhatsappOrderLinkService
 
     public const SESSION_CHECKOUT_COUPON_KEY = 'whatsapp_webview.checkout_coupon_code';
 
+    public const SESSION_CHECKOUT_COUPON_NOTICE_KEY = 'whatsapp_webview.checkout_coupon_notice';
+
     public const SESSION_CHECKOUT_DATE_KEY = 'whatsapp_webview.checkout_delivery_date';
 
     public const SESSION_CHECKOUT_SLOT_KEY = 'whatsapp_webview.checkout_delivery_slot';

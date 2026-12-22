@@ -39,6 +39,8 @@ return [
 
     'order_link_rate_limit_minutes' => 2,
 
+    'repeat_greeting_text' => 'Your order link was just sent. Please check the message above.',
+
     'order_cta' => [
         'header_text' => 'Naati Fresh',
         'body_text' => 'Welcome to Naati Fresh. Tap below to order fresh vegetables',

@@ -230,7 +230,8 @@
                                             @foreach ($totals['available_automatic_offers'] as $offer)
                                                 {{-- The applied offer is shown once, in the applied block below. --}}
                                                 @continue($totals['applied_coupon_code'] !== '' && strtoupper($totals['applied_coupon_code']) === strtoupper($offer['code']))
-                                                <div class="coupon-offer" wire:key="checkout-offer-{{ $offer['code'] }}" data-testid="checkout-coupon-offer-{{ $offer['code'] }}">
+                                                @php $offerEligible = (bool) ($offer['is_eligible'] ?? true); @endphp
+                                                <div class="coupon-offer {{ $offerEligible ? '' : 'is-ineligible' }}" wire:key="checkout-offer-{{ $offer['code'] }}" data-testid="checkout-coupon-offer-{{ $offer['code'] }}">
                                                     <div class="coupon-offer__body">
                                                         <div class="coupon-offer__head">
                                                             <b>{{ $offer['title'] }}</b>
@@ -242,6 +243,9 @@
                                                         @endif
                                                     </div>
                                                     <div class="coupon-offer__actions">
+                                                        @if (! $offerEligible)
+                                                            <span class="coupon-offer__status" title="{{ $offer['ineligible_message'] ?? '' }}" data-testid="checkout-coupon-offer-status-{{ $offer['code'] }}">{{ $offer['ineligible_label'] ?? 'Not eligible' }}</span>
+                                                        @else
                                                         <button
                                                             type="button"
                                                             class="btn btn-outline coupon-action-btn"
@@ -256,6 +260,7 @@
                                                                 Applying…
                                                             </span>
                                                         </button>
+                                                        @endif
                                                     </div>
                                                 </div>
                                             @endforeach

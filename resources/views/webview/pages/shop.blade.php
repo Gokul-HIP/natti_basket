@@ -2,7 +2,21 @@
     <main id="main" class="home-main">
         <div class="wrap">
             <div id="catalog" aria-live="polite">
-                @if ($sections === [])
+                @if ($basketCards !== [])
+                    <section class="category" aria-labelledby="weekly-baskets-title" data-category="Weekly Baskets" wire:key="webview-weekly-baskets" data-testid="weekly-baskets">
+                        <h2 class="category__title" id="weekly-baskets-title">
+                            Weekly Baskets
+                            <span>{{ count($basketCards) }}</span>
+                        </h2>
+                        <div class="product-grid">
+                            @foreach ($basketCards as $basket)
+                                @include('webview.partials.basket-card', ['basket' => $basket])
+                            @endforeach
+                        </div>
+                    </section>
+                @endif
+
+                @if ($sections === [] && $basketCards === [])
                     <p class="catalog-empty" role="status">
                         @if ($search !== '')
                             No products match “{{ $search }}”. Try a different name.

@@ -180,6 +180,14 @@ class Checkout extends Component
         string $nextCode,
         bool $fromAutomaticOffer,
     ): void {
+        // The same validity check the pay-time server validation uses (scope, minimum, window, usage limits).
+        $check = $promotions->validateCouponForUser($user, $nextCode);
+        if (! $check['ok']) {
+            $this->addError('couponCodeInput', (string) $check['message']);
+
+            return;
+        }
+
         $priced = $promotions->priceForUser($user, $nextCode);
         $winner = $priced['coupon'];
 
@@ -252,6 +260,17 @@ class Checkout extends Component
         }
 
         $totals = $this->computeWebviewTotals($user, $carts, $promotions, $address);
+
+        // The applied coupon stopped being valid: it was removed and totals recomputed. Do not charge the
+        // new total silently — show why and let the customer review before paying again.
+        if ($totals['coupon_removed_message'] !== '') {
+            session()->forget(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_NOTICE_KEY);
+            $this->couponCodeInput = '';
+            $this->couponMessage = $totals['coupon_removed_message'].' It was removed — please review your total.';
+            $this->paymentMessage = $this->couponMessage;
+
+            return;
+        }
 
         try {
             $started = $payments->start($user, [
@@ -340,6 +359,12 @@ class Checkout extends Component
         $totals = $this->computeWebviewTotals($user, $carts, $promotions, $selectedAddress);
         $summary = $totals['summary'];
 
+        $couponNotice = (string) session()->pull(WhatsappOrderLinkService::SESSION_CHECKOUT_COUPON_NOTICE_KEY, '');
+        if ($couponNotice !== '' && $totals['applied_coupon_code'] === '') {
+            $this->couponCodeInput = '';
+            $this->couponMessage = $couponNotice.' It was removed — please review your total.';
+        }
+
         $giftPresentation = $gifts->presentForUser($user, (int) $summary['purchasable_subtotal_paise']);
         $claimedGifts = collect($giftPresentation['claims'] ?? [])
             ->filter(static fn (array $claim): bool => ($claim['status'] ?? '') === CartGiftClaimStatus::Claimed->value)
@@ -406,7 +431,7 @@ class Checkout extends Component
             foreach ($messages as $message) {
                 $this->addError($target, $message);
 
-                if ($target === 'payment') {
+                if ($target === 'payment' || $target === 'couponCodeInput') {
                     $this->paymentMessage = $message;
                 }
             }

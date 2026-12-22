@@ -191,6 +191,7 @@ class CartPricingService
         array $calcLines,
         ?string $enteredCouponCode = null,
         bool $includeAutomaticCandidates = true,
+        ?\Closure $customerEligibility = null,
     ): array {
         $normalized = $this->normalizePreparedLines($calcLines);
 
@@ -211,7 +212,7 @@ class CartPricingService
                 ->get()
             : collect();
 
-        $selection = $this->promotionSelectionService->selectWinner($normalized, $enteredPreferred, $automatic);
+        $selection = $this->promotionSelectionService->selectWinner($normalized, $enteredPreferred, $automatic, $customerEligibility);
         $calculation = $selection['calculation'];
         $mainDiscount = (int) ($calculation['main_discount_paise'] ?? 0);
         $altDiscount = (int) ($calculation['alternative_discount_paise'] ?? 0);

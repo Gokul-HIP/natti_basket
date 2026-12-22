@@ -204,6 +204,14 @@ class Checkout extends Component
         string $nextCode,
         bool $fromAutomaticOffer,
     ): void {
+        // The same validity check the pay-time server validation uses (scope, minimum, window, usage limits).
+        $check = $promotions->validateCouponForUser($user, $nextCode);
+        if (! $check['ok']) {
+            $this->addError('couponCodeInput', (string) $check['message']);
+
+            return;
+        }
+
         $priced = $promotions->priceForUser($user, $nextCode);
         $winner = $priced['coupon'];
 
@@ -254,6 +262,15 @@ class Checkout extends Component
             $this->mapCheckoutErrors($exception);
 
             throw $exception;
+        }
+
+        // An applied coupon that stopped being valid is removed and the totals recomputed; nothing is charged
+        // until the customer has seen the new total.
+        $removedCouponMessage = $this->dropInvalidAppliedCoupon($user, app(StorefrontCartPromotionService::class));
+        if ($removedCouponMessage !== null) {
+            $this->paymentMessage = $this->couponMessage;
+
+            return;
         }
 
         // Re-open the same gateway attempt while fingerprint/idempotency still match.
@@ -398,6 +415,29 @@ class Checkout extends Component
         $this->js('window.naatiOpenRazorpayCheckout('.Js::from($payload).')');
     }
 
+    /**
+     * Same check the pay-time server validation uses. Returns the reason when the applied coupon was removed.
+     */
+    private function dropInvalidAppliedCoupon(User $user, StorefrontCartPromotionService $promotions): ?string
+    {
+        if ($this->appliedCouponCode === '' || ! $promotions->storefrontCouponsEnabled()) {
+            return null;
+        }
+
+        $check = $promotions->validateCouponForUser($user, $this->appliedCouponCode);
+        if ($check['ok']) {
+            return null;
+        }
+
+        $this->appliedCouponCode = '';
+        $this->couponCodeInput = '';
+        $this->couponMessage = $check['message'].' It was removed — please review your total.';
+        $this->resetErrorBag('couponCodeInput');
+        $this->rotateIdempotencyKey();
+
+        return (string) $check['message'];
+    }
+
     private function rotateIdempotencyKey(): void
     {
         $this->idempotencyKey = (string) Str::uuid();
@@ -464,6 +504,9 @@ class Checkout extends Component
         $summary = $user !== null ? $carts->summarizeForUser($user, $selected?->serviceArea) : null;
 
         $storefrontCouponsEnabled = $promotions->storefrontCouponsEnabled();
+        if ($user !== null) {
+            $this->dropInvalidAppliedCoupon($user, $promotions);
+        }
         $selectedCode = $storefrontCouponsEnabled && $this->appliedCouponCode !== ''
             ? $this->appliedCouponCode
             : null;
