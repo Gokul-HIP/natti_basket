@@ -7,10 +7,13 @@ use App\Enums\AddressType;
 use App\Enums\ContactChannel;
 use App\Enums\CustomerNoteCategory;
 use App\Enums\ServiceAreaMatchType;
+use App\Enums\WalletTransactionSource;
+use App\Exceptions\InsufficientWalletBalanceException;
 use App\Models\AdminAuditLog;
 use App\Models\CustomerAddress;
 use App\Models\CustomerNote;
 use App\Models\CustomerProfile;
+use App\Models\WalletTransaction;
 use App\Services\CartGiftService;
 use App\Services\CartService;
 use App\Services\CatalogueMediaService;
@@ -18,11 +21,15 @@ use App\Services\CustomerAddressService;
 use App\Services\CustomerManagementService;
 use App\Services\CustomerNoteService;
 use App\Services\CustomerPreferenceService;
+use App\Services\OrderCashbackService;
+use App\Services\WalletService;
 use App\Services\WishlistService;
 use App\Support\ServiceabilityQuery;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
@@ -94,6 +101,17 @@ class Show extends Component
 
     public ?string $devSetupLink = null;
 
+    // Wallet adjustment State
+    public string $wallet_adjust_type = 'credit';
+
+    public string $wallet_adjust_amount_rupees = '';
+
+    public string $wallet_adjust_reason = '';
+
+    /** Stable per form open so a double submit replays instead of adjusting twice. */
+    #[Locked]
+    public string $walletAdjustKey = '';
+
     public function mount(CustomerProfile $customer): void
     {
         Gate::authorize('view', $customer);
@@ -120,9 +138,13 @@ class Show extends Component
 
     public function setTab(string $tab): void
     {
-        $allowed = ['overview', 'addresses', 'preferences', 'notes', 'activity', 'wishlist', 'cart'];
+        $allowed = ['overview', 'addresses', 'preferences', 'notes', 'activity', 'wishlist', 'cart', 'wallet'];
 
         if ($tab === 'notes' && ! Gate::allows('viewNotes', $this->customer)) {
+            return;
+        }
+
+        if ($tab === 'wallet' && ! auth()->user()->can('wallet.view')) {
             return;
         }
 
@@ -410,6 +432,44 @@ class Show extends Component
         );
     }
 
+    public function adjustWallet(WalletService $wallets): void
+    {
+        abort_unless(auth()->user()->can('wallet.adjust'), 403);
+
+        $validated = $this->validate([
+            'wallet_adjust_type' => ['required', Rule::in(['credit', 'debit'])],
+            'wallet_adjust_amount_rupees' => ['required', 'numeric', 'gt:0', 'max:100000'],
+            'wallet_adjust_reason' => ['required', 'string', 'min:3', 'max:255'],
+        ]);
+
+        if ($this->walletAdjustKey === '') {
+            $this->walletAdjustKey = 'admin-adjust-'.Str::uuid()->toString();
+        }
+
+        $amountPaise = (int) round(((float) $validated['wallet_adjust_amount_rupees']) * 100);
+        $user = $this->customer->user;
+        $reason = trim($validated['wallet_adjust_reason']);
+
+        try {
+            if ($validated['wallet_adjust_type'] === 'credit') {
+                $wallets->credit($user, $amountPaise, WalletTransactionSource::AdminAdjustment, $this->walletAdjustKey, $reason, createdBy: auth()->user());
+            } else {
+                $wallets->debit($user, $amountPaise, WalletTransactionSource::AdminAdjustment, $this->walletAdjustKey, $reason, createdBy: auth()->user());
+            }
+        } catch (InsufficientWalletBalanceException) {
+            $this->walletAdjustKey = '';
+            $this->addError('wallet_adjust_amount_rupees', 'This debit is more than the customer wallet balance.');
+
+            return;
+        }
+
+        $this->wallet_adjust_amount_rupees = '';
+        $this->wallet_adjust_reason = '';
+        $this->walletAdjustKey = '';
+
+        $this->dispatch('naati-toast', type: 'success', title: 'Wallet Updated', message: 'The wallet adjustment was recorded.');
+    }
+
     public function deleteNote(int $noteId, CustomerNoteService $service): void
     {
         $note = CustomerNote::where('customer_profile_id', $this->customer->id)->findOrFail($noteId);
@@ -424,19 +484,31 @@ class Show extends Component
         CartService $cartService,
         CartGiftService $cartGiftService,
         CatalogueMediaService $media,
+        WalletService $wallets,
     ): View {
+        $canViewWallet = auth()->user()->can('wallet.view');
+        $walletTransactions = $canViewWallet && $this->tab === 'wallet'
+            ? WalletTransaction::query()
+                ->with(['order:id,order_code', 'creator:id,name'])
+                ->whereHas('wallet', fn ($query) => $query->where('user_id', $this->customer->user_id))
+                ->orderByDesc('id')
+                ->limit(50)
+                ->get()
+            : collect();
 
-        $auditLogs = AdminAuditLog::query()
-            ->with('actor')
-            ->where(function ($q): void {
-                $q->where(function ($sub): void {
-                    $sub->where('subject_type', CustomerProfile::class)
-                        ->where('subject_id', $this->customer->id);
-                })->orWhere('target_label', 'like', $this->customer->customer_code.'%');
-            })
-            ->latest('created_at')
-            ->limit(25)
-            ->get();
+        $auditLogs = $this->tab === 'activity'
+            ? AdminAuditLog::query()
+                ->with('actor')
+                ->where(function ($q): void {
+                    $q->where(function ($sub): void {
+                        $sub->where('subject_type', CustomerProfile::class)
+                            ->where('subject_id', $this->customer->id);
+                    })->orWhere('target_label', 'like', $this->customer->customer_code.'%');
+                })
+                ->latest('created_at')
+                ->limit(25)
+                ->get()
+            : collect();
 
         $serviceableCities = ServiceabilityQuery::serviceableCities()
             ->pluck('name', 'id')
@@ -455,12 +527,16 @@ class Show extends Component
                 ->all()
             : [];
 
-        $wishlistItems = $wishlistService->listForAdmin($this->customer->user);
+        $wishlistItems = $this->tab === 'wishlist'
+            ? $wishlistService->listForAdmin($this->customer->user)
+            : collect();
         $wishlistCount = $wishlistService->countForAdmin($this->customer->user);
         $cartSummary = $cartService->summarizeForAdmin($this->customer->user);
         $cartDistinctCount = $cartSummary['distinct_count'];
         $cartTotalQuantity = $cartSummary['total_quantity'];
-        $cartGiftClaims = $cartGiftService->claimsForAdmin($this->customer->user);
+        $cartGiftClaims = $this->tab === 'cart'
+            ? $cartGiftService->claimsForAdmin($this->customer->user)
+            : [];
 
         return view('livewire.admin.customers.show', [
             'user' => $this->customer->user,
@@ -478,6 +554,12 @@ class Show extends Component
             'cartTotalQuantity' => $cartTotalQuantity,
             'cartGiftClaims' => $cartGiftClaims,
             'media' => $media,
+            'canViewWallet' => $canViewWallet,
+            'walletBalancePaise' => $canViewWallet ? $wallets->balancePaise($this->customer->user) : 0,
+            'walletSummary' => $canViewWallet && $this->tab === 'wallet'
+                ? app(OrderCashbackService::class)->customerWalletSummary($this->customer->user)
+                : null,
+            'walletTransactions' => $walletTransactions,
             'addressTypeOptions' => AddressType::options(),
             'channelOptions' => ContactChannel::options(),
             'noteCategoryOptions' => CustomerNoteCategory::options(),

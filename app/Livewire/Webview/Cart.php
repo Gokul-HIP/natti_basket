@@ -6,6 +6,7 @@ use App\Livewire\Webview\Concerns\InteractsWithWebview;
 use App\Services\CartGiftService;
 use App\Services\CartService;
 use App\Services\LastMinuteAdditionService;
+use App\Services\OrderCashbackService;
 use App\Services\StorefrontCartPromotionService;
 use App\Services\StorefrontCatalogueService;
 use App\Services\WeeklyBasketService;
@@ -175,16 +176,21 @@ class Cart extends Component
             || (bool) ($summary['has_unavailable'] ?? false)
             || (bool) ($giftPresentation['has_ineligible_claims'] ?? false);
 
+        $cashbackHint = $totals['has_lines']
+            ? app(OrderCashbackService::class)->minimumHintFor($user, (int) $totals['merchandise_net_paise'])
+            : null;
+
         return view('webview.pages.cart', [
             'totals' => $totals,
             'summary' => $summary,
             'gifts' => $giftPresentation,
             'suggestions' => $suggestions,
             'checkoutBlocked' => $checkoutBlocked,
+            'cashbackHint' => $cashbackHint,
         ])->layout('webview.layouts.app', [
             'title' => 'My Basket — '.brand()->name(),
             'bodyClass' => 'page-cart',
-            'styles' => ['pages', 'shop-pages'],
+            'styles' => $cashbackHint !== null ? ['pages', 'shop-pages', 'cashback'] : ['pages', 'shop-pages'],
             'showSearch' => false,
             'showFooter' => true,
             'cartCount' => $totals['total_quantity'],

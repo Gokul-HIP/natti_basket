@@ -420,7 +420,26 @@
                                 <dt>Grand Total</dt>
                                 <dd data-testid="checkout-grand-total">{{ $fmt((int) $totals['grand_total_paise']) }}</dd>
                             </div>
+                            @if ($walletAppliedPaise > 0)
+                                <div>
+                                    <dt>Wallet</dt>
+                                    <dd class="is-good" data-testid="checkout-wallet-applied">-{{ $fmt($walletAppliedPaise) }}</dd>
+                                </div>
+                                <div class="totals__grand">
+                                    <dt>To Pay</dt>
+                                    <dd data-testid="checkout-to-pay">{{ $fmt($payableAfterWalletPaise) }}</dd>
+                                </div>
+                            @endif
                         </dl>
+
+                        <x-wallet-checkout-row :summary="$walletSummary" />
+                        @error('wallet')
+                            @if ($message !== $paymentMessage)
+                                <p class="field-error" role="alert">{{ $message }}</p>
+                            @endif
+                        @enderror
+
+                        <x-cashback-hint :hint="$cashbackHint" />
 
                         @if ($totals['below_minimum'])
                             <div class="min-note" role="status" data-testid="checkout-minimum-note">
@@ -473,7 +492,7 @@
                             @disabled($payDisabled)
                             data-testid="checkout-pay-btn"
                         >
-                            Pay {{ $fmt((int) $totals['grand_total_paise']) }}
+                            {{ $walletAppliedPaise > 0 && $payableAfterWalletPaise === 0 ? 'Place order with wallet' : 'Pay '.$fmt($payableAfterWalletPaise) }}
                         </button>
                         <p class="pay-soon-note" data-testid="payment-secure-note">Secure online payment via Razorpay — UPI, cards and netbanking.</p>
 

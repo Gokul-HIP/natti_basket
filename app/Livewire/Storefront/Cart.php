@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Services\CartGiftService;
 use App\Services\CartService;
 use App\Services\LastMinuteAdditionService;
+use App\Services\OrderCashbackService;
 use App\Services\StorefrontCatalogueService;
 use App\Services\SystemSettingService;
 use App\Services\WeeklyBasketService;
@@ -338,6 +339,12 @@ class Cart extends Component
             }
         }
 
+        $cashbackHint = $authenticated ? app(OrderCashbackService::class)->minimumHintFor($user) : null;
+        $styles = ['tokens', 'base', 'layout', 'components', 'pages', 'shop-pages'];
+        if ($cashbackHint !== null) {
+            $styles[] = 'cashback';
+        }
+
         return view('storefrontend.pages.cart', [
             'authenticatedCart' => $authenticated,
             'cartSummary' => $summary,
@@ -347,6 +354,7 @@ class Cart extends Component
             'giftPanel' => $giftPanel,
             'checkoutBlocked' => $checkoutBlocked,
             'minOrderPaise' => $settings->minimumOrderValuePaise(),
+            'cashbackHint' => $cashbackHint,
             'flashMessage' => $this->flashMessage,
             'flashTone' => $this->flashTone,
             'catalogueProducts' => $products,
@@ -362,14 +370,7 @@ class Cart extends Component
             'title' => 'My Basket — '.brand()->name(),
             'description' => 'Review your farm-fresh basket before checkout.',
             'bodyClass' => 'page-body page-cart',
-            'styles' => [
-                0 => 'tokens',
-                1 => 'base',
-                2 => 'layout',
-                3 => 'components',
-                4 => 'pages',
-                5 => 'shop-pages',
-            ],
+            'styles' => $styles,
             'pageScript' => 'cart',
             'robots' => null,
         ]);

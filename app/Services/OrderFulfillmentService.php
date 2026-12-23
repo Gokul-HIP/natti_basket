@@ -318,21 +318,20 @@ class OrderFulfillmentService
             $this->lifecycle->syncReservationStatus($lockedOrder, $actor, "Order cancelled: {$cleanReason}");
             $this->cartCommitments->releaseUnpaidCommitments($lockedOrder);
 
-            $paidPayment = OrderPayment::query()
+            $capturedPaise = (int) OrderPayment::query()
                 ->where('order_id', $lockedOrder->id)
                 ->where('captured_amount_paise', '>', 0)
                 ->whereIn('status', ['paid', 'reconciliation_required'])
-                ->orderByDesc('id')
-                ->first();
+                ->sum('captured_amount_paise');
 
-            return ['order' => $lockedOrder->fresh(), 'paid_payment' => $paidPayment];
+            return ['order' => $lockedOrder->fresh(), 'captured_paise' => $capturedPaise];
         }, 5);
 
-        if ($result['paid_payment'] !== null) {
+        if ($result['captured_paise'] > 0) {
             $this->refundService->requestRefund(
                 actor: $actor,
                 order: $result['order'],
-                amountPaise: (int) $result['paid_payment']->captured_amount_paise,
+                amountPaise: (int) $result['captured_paise'],
                 reason: "Order cancelled: {$cleanReason}",
                 triggerType: 'cancellation',
                 idempotencyKey: 'cancel-refund-'.$result['order']->id,

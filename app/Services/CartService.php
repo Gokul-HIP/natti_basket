@@ -533,6 +533,27 @@ class CartService
     }
 
     /**
+     * The same map as quantityMapForUser(), built from already presented lines so no second cart load is needed.
+     *
+     * @param  list<array<string, mixed>>  $lines
+     * @return array<string, int>
+     */
+    public function quantityMapFromLines(array $lines): array
+    {
+        $map = [];
+
+        foreach ($lines as $line) {
+            $key = $line['storefront_key'] ?? null;
+            if ($key === null) {
+                continue;
+            }
+            $map[$key] = (int) ($map[$key] ?? 0) + (int) ($line['quantity'] ?? 0);
+        }
+
+        return $map;
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $lines
      * @param  array{
      *     amount_paise: ?int,

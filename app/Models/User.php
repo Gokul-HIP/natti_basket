@@ -146,6 +146,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Customer wallet (created lazily by WalletService).
+     */
+    public function wallet(): HasOne
+    {
+        return $this->hasOne(Wallet::class);
+    }
+
+    /**
      * Scope users who belong to operational staff (have a staff profile or any staff role).
      */
     public function scopeOperationalStaff(Builder $query): Builder

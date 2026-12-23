@@ -44,6 +44,14 @@
                     </div>
                 </section>
 
+                @if ($cashbackPopupPaise > 0)
+                    <x-cashback-popup
+                        :reference="$order->order_code"
+                        :amount-paise="$cashbackPopupPaise"
+                        :wallet-url="route('storefront.wallet')"
+                    />
+                @endif
+
                 <div
                     class="confirm-banner {{ $confirmed ? 'is-confirmed' : ($paidPending ? 'is-pending' : 'is-neutral') }}"
                     role="status"
@@ -156,6 +164,12 @@
                             <dt>Total paid</dt>
                             <dd data-testid="confirmation-payable">{{ $formatPaise((int) $order->payable_amount_paise) }}</dd>
                         </div>
+                        @if ((int) $order->wallet_paise > 0)
+                            <div>
+                                <dt>Paid from wallet</dt>
+                                <dd data-testid="confirmation-wallet">{{ $formatPaise((int) $order->wallet_paise) }}</dd>
+                            </div>
+                        @endif
                     </dl>
 
                     @if (filled($order->delivery_instructions))

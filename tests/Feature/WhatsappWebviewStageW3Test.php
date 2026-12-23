@@ -15,9 +15,12 @@ use App\Enums\DeliverySlot;
 use App\Enums\OrderPaymentMethod;
 use App\Enums\OrderPaymentRecordStatus;
 use App\Enums\OrderPaymentStatus;
+use App\Enums\ProductCashbackType;
 use App\Enums\UnitOfMeasure;
+use App\Enums\WalletTransactionSource;
 use App\Events\AdminOperationalAlertOccurred;
 use App\Exceptions\CartStockException;
+use App\Http\Middleware\EnsureWebviewSession;
 use App\Jobs\SendWhatsappOrderConfirmation;
 use App\Livewire\Storefront\Cart as StorefrontCart;
 use App\Livewire\Storefront\Checkout as StorefrontCheckout;
@@ -46,16 +49,19 @@ use App\Models\ServiceArea;
 use App\Models\StoreInventory;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Models\WalletTransaction;
 use App\Models\WeeklyBasket;
 use App\Models\WhatsappOrderConfirmation;
 use App\Services\AuditLogger;
 use App\Services\CartAvailabilityService;
 use App\Services\CartService;
+use App\Services\CashbackSettings;
 use App\Services\CheckoutPaymentAttemptService;
 use App\Services\CouponRedemptionService;
 use App\Services\CustomerPortalService;
 use App\Services\StorefrontCartPromotionService;
 use App\Services\SystemSettingService;
+use App\Services\WalletService;
 use App\Services\WebviewCheckoutPaymentService;
 use App\Services\WeeklyBasketService;
 use App\Services\WhatsappOrderLinkService;
@@ -1216,6 +1222,14 @@ class WhatsappWebviewStageW3Test extends TestCase
     public function test_webview_scripts_never_use_browser_storage(): void
     {
         foreach (File::files(public_path('webview/js')) as $file) {
+            if ($file->getFilename() === 'cashback-popup.js') {
+                // The one deliberate exception: it remembers "popup already shown" per order, and every storage call is guarded.
+                $script = File::get($file->getPathname());
+                $this->assertSame(substr_count($script, 'window.localStorage.'), substr_count($script, 'try {'), 'Each localStorage call must sit in a try/catch.');
+
+                continue;
+            }
+
             $this->assertDoesNotMatchRegularExpression(
                 '/\b(localStorage|sessionStorage)\b/',
                 File::get($file->getPathname()),
@@ -2258,6 +2272,315 @@ class WhatsappWebviewStageW3Test extends TestCase
             'HTTP_X_RAZORPAY_SIGNATURE' => hash_hmac('sha256', $raw, self::WEBHOOK_SECRET),
             'HTTP_X_RAZORPAY_EVENT_ID' => $eventId,
         ], $raw);
+    }
+
+    public function test_wallet_partial_payment_charges_the_remainder_and_debits_once_at_finalize(): void
+    {
+        $this->setMinimumOrderValue(0);
+        $shopper = $this->makeShopper('Wallet Partial', '+919876500601');
+        $user = $shopper['profile']->user;
+        app(WalletService::class)->credit($user, 50000, WalletTransactionSource::AdminAdjustment, 'seed-partial', 'Seed');
+
+        $component = $this->checkoutFor($shopper)->set('useWallet', true)->call('startPayment')->assertHasNoErrors();
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+
+        $this->assertSame(self::GRAND_TOTAL_PAISE - 50000, (int) $attempt->amount_paise);
+        $this->assertSame(50000, (int) $attempt->wallet_paise);
+        $this->assertSame(50000, app(WalletService::class)->balancePaise($user), 'Nothing is debited before the payment is finalized.');
+
+        $this->registerRemotePayment('pay_wallet_part', $razorpayOrderId, (int) $attempt->amount_paise);
+        $component->call('confirmRazorpayPayment', 'pay_wallet_part', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_wallet_part'))
+            ->assertRedirect(route('whatsapp.webview.order-confirmation', ['publicReference' => $attempt->public_reference]));
+
+        $order = Order::query()->sole();
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) $order->payable_amount_paise);
+        $this->assertSame(50000, (int) $order->wallet_paise);
+        $this->assertSame(OrderPaymentStatus::Paid, $order->payment_status);
+        $this->assertSame(0, app(WalletService::class)->balancePaise($user));
+        $this->assertSame(2, OrderPayment::query()->where('status', OrderPaymentRecordStatus::Paid)->count());
+
+        $this->postWebhook('evt_wallet_part', 'payment.captured', $razorpayOrderId, 'pay_wallet_part', (int) $attempt->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'duplicate']);
+        $this->checkoutFor($shopper)
+            ->call('confirmRazorpayPayment', 'pay_wallet_part', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_wallet_part'));
+
+        $this->assertSame(1, Order::query()->count());
+        $this->assertSame(1, WalletTransaction::query()->where('idempotency_key', 'wallet-order-'.$attempt->public_reference)->count());
+        $this->assertSame(0, app(WalletService::class)->balancePaise($user));
+    }
+
+    public function test_wallet_covering_the_whole_order_skips_razorpay(): void
+    {
+        $this->setMinimumOrderValue(0);
+        $shopper = $this->makeShopper('Wallet Full', '+919876500602');
+        $user = $shopper['profile']->user;
+        app(WalletService::class)->credit($user, 200000, WalletTransactionSource::AdminAdjustment, 'seed-full', 'Seed');
+
+        $this->checkoutFor($shopper)
+            ->set('useWallet', true)
+            ->call('startPayment')
+            ->assertRedirect();
+
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $order = Order::query()->sole();
+        $this->assertSame(0, $this->razorpayOrderCounter);
+        $this->assertSame(0, (int) $attempt->amount_paise);
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) $attempt->wallet_paise);
+        $this->assertSame(CheckoutPaymentAttemptStatus::Completed, $attempt->fresh()->status);
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) $order->wallet_paise);
+        $this->assertSame(OrderPaymentStatus::Paid, $order->payment_status);
+        $this->assertSame(1, OrderPayment::query()->count());
+        $this->assertSame(200000 - self::GRAND_TOTAL_PAISE, app(WalletService::class)->balancePaise($user));
+        $this->assertSame(0, CartItem::query()->whereNull('committed_order_id')->count());
+        $this->assertSame([], $this->refundCalls);
+    }
+
+    public function test_wallet_balance_drop_before_finalize_creates_no_order_debits_nothing_and_refunds_the_cash(): void
+    {
+        $this->setMinimumOrderValue(0);
+        $shopper = $this->makeShopper('Wallet Drop', '+919876500603');
+        $user = $shopper['profile']->user;
+        $wallets = app(WalletService::class);
+        $wallets->credit($user, 50000, WalletTransactionSource::AdminAdjustment, 'seed-drop', 'Seed');
+
+        $component = $this->checkoutFor($shopper)->set('useWallet', true)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+        $this->registerRemotePayment('pay_wallet_drop', $razorpayOrderId, (int) $attempt->amount_paise);
+
+        $wallets->debit($user, 50000, WalletTransactionSource::AdminAdjustment, 'drain-drop', 'Spent elsewhere');
+
+        $component->call('confirmRazorpayPayment', 'pay_wallet_drop', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_wallet_drop'));
+
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(0, $wallets->balancePaise($user));
+        $this->assertSame(0, WalletTransaction::query()->where('idempotency_key', 'wallet-order-'.$attempt->public_reference)->count());
+        $this->assertSame([['path' => 'payments/pay_wallet_drop/refund', 'amount' => (int) $attempt->amount_paise]], $this->refundCalls);
+        $this->assertSame(1, CartItem::query()->whereNull('committed_order_id')->count(), 'The basket is kept.');
+    }
+
+    public function test_webview_wallet_row_is_always_visible_and_the_wallet_is_capped_by_the_minimum_order_value(): void
+    {
+        $shopper = $this->makeShopper('Wallet Cap', '+919876500604');
+        $user = $shopper['profile']->user;
+
+        $empty = $this->checkoutFor($shopper)
+            ->assertSeeHtml('data-testid="checkout-wallet"')
+            ->assertSeeHtml('data-testid="checkout-wallet-balance"')
+            ->assertSee('Cashback you earn can be used here');
+        $this->assertMatchesRegularExpression('/data-testid="checkout-use-wallet"[^>]*disabled/', $empty->html());
+
+        // Default minimum order value is ₹1,000: a ₹1,235 total lets the wallet pay at most ₹235.
+        app(WalletService::class)->credit($user, 50000, WalletTransactionSource::AdminAdjustment, 'seed-cap', 'Seed');
+        $capped = $this->checkoutFor($shopper)
+            ->set('useWallet', true)
+            ->assertSee('You can use up to ₹235 on this order (at least ₹1,000 must be paid online)')
+            ->assertSeeHtml('data-testid="checkout-wallet-applied"')
+            ->assertSeeHtml('data-testid="checkout-to-pay"');
+        $this->assertDoesNotMatchRegularExpression('/data-testid="checkout-use-wallet"[^>]*disabled/', $capped->html());
+        $this->assertSame(23500, $capped->viewData('walletSummary')['applied_paise']);
+        $this->assertSame(100000, $capped->viewData('walletSummary')['payable_after_wallet_paise']);
+
+        $capped->call('startPayment')->assertHasNoErrors();
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $this->assertSame(23500, (int) $attempt->wallet_paise);
+        $this->assertSame(100000, (int) $attempt->amount_paise);
+        $this->assertSame(50000, app(WalletService::class)->balancePaise($user), 'The wallet is only debited at finalize.');
+
+        // An order no larger than the minimum cannot use the wallet at all.
+        $this->setMinimumOrderValue(self::GRAND_TOTAL_PAISE);
+        $small = $this->checkoutFor($shopper)->set('useWallet', true)
+            ->assertSee("Wallet can't be used on an order this small", false);
+        $this->assertMatchesRegularExpression('/data-testid="checkout-use-wallet"[^>]*disabled/', $small->html());
+        $this->assertSame(0, $small->viewData('walletSummary')['applied_paise']);
+
+        // A minimum of zero lets the wallet cover the whole order.
+        $this->setMinimumOrderValue(0);
+        $wallets = app(WalletService::class);
+        $wallets->credit($user, 100000, WalletTransactionSource::AdminAdjustment, 'seed-cap-more', 'Seed');
+        $full = $this->checkoutFor($shopper)->set('useWallet', true);
+        $this->assertSame(self::GRAND_TOTAL_PAISE, $full->viewData('walletSummary')['applied_paise']);
+        $this->assertSame(0, $full->viewData('walletSummary')['payable_after_wallet_paise']);
+    }
+
+    public function test_webview_wallet_shows_pending_cashback_and_reversal_reasons_and_hides_them_when_the_switch_is_off(): void
+    {
+        $this->product->update(['cashback_type' => ProductCashbackType::Percent, 'cashback_value' => 1000]);
+        $shopper = $this->makeShopper('Cb Pending', '+919876500731');
+        $user = $shopper['profile']->user;
+        $order = $this->payWebviewOrder($shopper, 'pay_cb_pending');
+
+        $this->actingAs($user, 'webview')->get(route('whatsapp.webview.wallet'))
+            ->assertOk()
+            ->assertSee('data-testid="wallet-pending-cashback"', false)
+            ->assertSee('Pending cashback')
+            ->assertSee($order->order_code)
+            ->assertSee('after delivery')
+            ->assertSee('₹120');
+
+        $this->setCashbackSettings(false, 0);
+        $this->actingAs($user, 'webview')->get(route('whatsapp.webview.wallet'))
+            ->assertOk()
+            ->assertDontSee('data-testid="wallet-pending-cashback"', false)
+            ->assertDontSee('Pending cashback');
+
+        $this->setCashbackSettings(true, 0);
+        app(WalletService::class)->credit($user, 12000, WalletTransactionSource::Cashback, 'cashback-order-'.$order->id, 'Cashback');
+        app(WalletService::class)->reverse(
+            $user,
+            12000,
+            'cashback-reversal-refund-9999',
+            "Cashback reversed — order {$order->order_code} was refunded",
+            $order,
+        );
+        $this->actingAs($user, 'webview')->get(route('whatsapp.webview.wallet'))
+            ->assertOk()
+            ->assertSee("Cashback reversed — order {$order->order_code} was refunded")
+            ->assertSee('data-testid="wallet-row-reason"', false);
+
+        $this->setCashbackSettings(false, 0);
+        $this->actingAs($user, 'webview')->get(route('whatsapp.webview.wallet'))
+            ->assertOk()
+            ->assertDontSee('was refunded')
+            ->assertDontSee('data-testid="wallet-row-reason"', false);
+    }
+
+    public function test_webview_orders_snapshot_cashback_and_follow_the_minimum_order_rule_and_the_switch(): void
+    {
+        $this->product->update(['cashback_type' => ProductCashbackType::Percent, 'cashback_value' => 1000]);
+
+        $earning = $this->payWebviewOrder($this->makeShopper('Cb Earn', '+919876500701'), 'pay_cb_earn');
+        $this->assertSame(12000, (int) $earning->items->sum('cashback_paise'));
+
+        $this->setCashbackSettings(true, self::ITEM_PAISE);
+        $atMinimum = $this->payWebviewOrder($this->makeShopper('Cb At Min', '+919876500702'), 'pay_cb_at_min');
+        $this->assertSame(12000, (int) $atMinimum->items->sum('cashback_paise'), 'The items total meeting the minimum earns cashback.');
+
+        $this->setCashbackSettings(true, self::ITEM_PAISE + 100);
+        $below = $this->payWebviewOrder($this->makeShopper('Cb Below', '+919876500703'), 'pay_cb_below');
+        $this->assertSame(self::GRAND_TOTAL_PAISE, (int) $below->payable_amount_paise);
+        $this->assertSame(0, (int) $below->items->sum('cashback_paise'), 'The delivery fee does not count toward the minimum.');
+
+        $this->setCashbackSettings(false, 0);
+        $off = $this->payWebviewOrder($this->makeShopper('Cb Off', '+919876500704'), 'pay_cb_off');
+        $this->assertSame(0, (int) $off->items->sum('cashback_paise'));
+    }
+
+    public function test_webview_confirmation_popup_and_wallet_page_are_owner_only_and_hidden_when_cashback_is_off(): void
+    {
+        $this->product->update(['cashback_type' => ProductCashbackType::Percent, 'cashback_value' => 1000]);
+        $owner = $this->makeShopper('Cb Owner', '+919876500711');
+        $intruder = $this->makeShopper('Cb Intruder', '+919876500712');
+        $ownerUser = $owner['profile']->user;
+        $order = $this->payWebviewOrder($owner, 'pay_cb_owner');
+        $confirmation = route('whatsapp.webview.order-confirmation', ['publicReference' => $order->order_code]);
+        app(WalletService::class)->credit($ownerUser, 4500, WalletTransactionSource::Cashback, 'cb-owner-credit', 'Cashback');
+        app(WalletService::class)->credit($intruder['profile']->user, 700, WalletTransactionSource::AdminAdjustment, 'cb-intruder-credit', 'Top up');
+
+        $this->actingAs($ownerUser, 'webview')->get($confirmation)
+            ->assertOk()
+            ->assertSee('data-testid="cashback-popup"', false)
+            ->assertSee('earn ₹120 cashback!', false)
+            ->assertSee('Credited to your wallet once your order is delivered')
+            ->assertSee('data-testid="cashback-popup-close"', false)
+            ->assertSee('aria-label="Close"', false)
+            ->assertSee('Check your balance in your wallet')
+            ->assertSee('data-testid="cashback-popup-wallet"', false)
+            ->assertDontSee('View my wallet')
+            ->assertDontSee('cashback-popup__btn', false)
+            ->assertSee('href="'.route('whatsapp.webview.wallet').'"', false)
+            ->assertSee('data-reference="'.$order->order_code.'"', false)
+            ->assertSee('cashback-popup.js', false);
+        $this->actingAs($intruder['profile']->user, 'webview')->get($confirmation)->assertNotFound();
+
+        $this->actingAs($ownerUser, 'webview')->get(route('whatsapp.webview.wallet'))
+            ->assertOk()
+            ->assertSee('₹45')
+            ->assertSee('data-testid="wallet-balance-amount"', false)
+            ->assertSee('Cashback')
+            ->assertDontSee('₹7');
+        $this->actingAs($intruder['profile']->user, 'webview')->get(route('whatsapp.webview.wallet'))
+            ->assertOk()
+            ->assertSee('₹7')
+            ->assertDontSee('₹45');
+        $this->assertContains(
+            EnsureWebviewSession::class,
+            app('router')->getRoutes()->getByName('whatsapp.webview.wallet')->gatherMiddleware(),
+            'The wallet sits behind the webview session guard like every other /w page.',
+        );
+
+        $this->setCashbackSettings(false, 0);
+        $this->actingAs($ownerUser, 'webview')->get($confirmation)
+            ->assertOk()
+            ->assertDontSee('data-testid="cashback-popup"', false)
+            ->assertDontSee('ashback');
+        $this->actingAs($ownerUser, 'webview')->get(route('whatsapp.webview.wallet'))
+            ->assertOk()
+            ->assertSee('Wallet credit')
+            ->assertDontSee('ashback');
+    }
+
+    public function test_webview_cart_and_checkout_show_the_add_more_hint_only_while_short_of_the_minimum(): void
+    {
+        $this->product->update(['cashback_type' => ProductCashbackType::Percent, 'cashback_value' => 1000]);
+        $shopper = $this->makeShopper('Cb Hint', '+919876500721');
+        $user = $shopper['profile']->user;
+
+        $this->setCashbackSettings(true, self::ITEM_PAISE + 50000);
+        foreach (['/w/cart', '/w/checkout'] as $path) {
+            $this->actingAs($user, 'webview')->get($path)
+                ->assertOk()
+                ->assertSee('data-testid="cashback-minimum-hint"', false)
+                ->assertSee('<b>₹500</b> more to earn cashback', false);
+        }
+
+        $this->setCashbackSettings(true, self::ITEM_PAISE);
+        $this->actingAs($user, 'webview')->get('/w/cart')->assertOk()->assertDontSee('cashback-minimum-hint', false);
+
+        $this->setCashbackSettings(true, self::ITEM_PAISE + 50000);
+        $this->product->update(['cashback_type' => ProductCashbackType::None, 'cashback_value' => 0]);
+        $this->actingAs($user, 'webview')->get('/w/cart')->assertOk()->assertDontSee('cashback-minimum-hint', false);
+
+        $this->product->update(['cashback_type' => ProductCashbackType::Percent, 'cashback_value' => 1000]);
+        $this->setCashbackSettings(false, self::ITEM_PAISE + 50000);
+        $this->actingAs($user, 'webview')->get('/w/cart')->assertOk()->assertDontSee('cashback-minimum-hint', false);
+    }
+
+    /**
+     * The wallet may only pay what exceeds the minimum order value, so wallet-heavy tests lower it to zero.
+     */
+    private function setMinimumOrderValue(int $paise): void
+    {
+        SystemSetting::query()->updateOrCreate(['key' => SystemSettingService::KEY_MINIMUM_ORDER_VALUE_PAISE], ['value' => (string) $paise]);
+    }
+
+    private function setCashbackSettings(bool $enabled, int $minimumPaise): void
+    {
+        $this->app['auth']->shouldUse('web');
+        $admin = User::query()->where('email', 'cashback-admin@example.test')->first()
+            ?? User::factory()->create(['email' => 'cashback-admin@example.test', 'account_status' => AccountStatus::Active]);
+        $admin->assignRole(AdminRole::Admin->value);
+
+        app(CashbackSettings::class)->update($admin, $enabled, $minimumPaise);
+    }
+
+    /**
+     * Pays the shopper's basket through the webview Razorpay flow and returns the placed order with its items.
+     *
+     * @param  array{profile: CustomerProfile, address: CustomerAddress}  $shopper
+     */
+    private function payWebviewOrder(array $shopper, string $paymentId): Order
+    {
+        $component = $this->checkoutFor($shopper)->call('startPayment')->assertHasNoErrors();
+        $attempt = CheckoutPaymentAttempt::query()->latest('id')->firstOrFail();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+
+        $this->registerRemotePayment($paymentId, $razorpayOrderId, (int) $attempt->amount_paise);
+        $component->call('confirmRazorpayPayment', $paymentId, $razorpayOrderId, $this->signature($razorpayOrderId, $paymentId));
+
+        return Order::query()->with('items')->latest('id')->firstOrFail();
     }
 
     /**

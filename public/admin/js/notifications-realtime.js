@@ -354,6 +354,72 @@
         if (activeBell?.userId) {
             ensureSubscription(activeBell.userId);
         }
+        bindEchoStateChange();
+        schedulePoll();
+    });
+
+    // Safety-net polling. Alerts arrive instantly over Reverb/Echo, so the bell only re-checks every
+    // pollSeconds while Echo is connected and every fallbackPollSeconds while it is not. Nothing is
+    // polled while the tab is hidden; one refresh runs when it becomes visible again.
+    let pollTimer = null;
+    let pollBell = null;
+    let echoStateBound = false;
+
+    function echoConnected() {
+        const state = window.Echo?.connector?.pusher?.connection?.state;
+        return state === 'connected';
+    }
+
+    function currentPollMs() {
+        const config = pollBell?.pollConfig || {};
+        const seconds = echoConnected() ? config.pollSeconds : config.fallbackPollSeconds;
+        return Math.max(5, Number(seconds) || 15) * 1000;
+    }
+
+    function refreshBellNow() {
+        const bell = pollBell;
+        if (!bell || (bell.$el && !bell.$el.isConnected)) {
+            return;
+        }
+        if (bell.$wire && typeof bell.$wire.refreshBell === 'function') {
+            bell.$wire.refreshBell();
+        } else if (window.Livewire) {
+            window.Livewire.dispatch('admin-notifications-updated');
+        }
+    }
+
+    function schedulePoll() {
+        window.clearTimeout(pollTimer);
+        pollTimer = null;
+        if (!pollBell || document.visibilityState === 'hidden') {
+            return;
+        }
+        pollTimer = window.setTimeout(() => {
+            refreshBellNow();
+            schedulePoll();
+        }, currentPollMs());
+    }
+
+    function bindEchoStateChange() {
+        const connection = window.Echo?.connector?.pusher?.connection;
+        if (echoStateBound || !connection || typeof connection.bind !== 'function') {
+            return;
+        }
+        echoStateBound = true;
+        connection.bind('state_change', schedulePoll);
+    }
+
+    function startPolling(bell) {
+        pollBell = bell;
+        bindEchoStateChange();
+        schedulePoll();
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            refreshBellNow();
+        }
+        schedulePoll();
     });
 
     function createBellState(config) {
@@ -362,6 +428,10 @@
             soundEnabled: !!config.soundEnabled,
             knownIds: new Set((config.knownIds || []).map(String)),
             initialUnread: Number(config.initialUnread || 0),
+            pollConfig: {
+                pollSeconds: Number(config.pollSeconds || 45),
+                fallbackPollSeconds: Number(config.fallbackPollSeconds || 15),
+            },
             unreadOverride: null,
             browserPermission: currentBrowserPermission(),
             browserBusy: false,
@@ -377,6 +447,7 @@
                 activeBell = this;
                 this.browserPermission = currentBrowserPermission();
                 waitForEcho(this.userId);
+                startPolling(this);
                 window.addEventListener('admin-notifications-sound-updated', (event) => {
                     this.soundEnabled = !!(event.detail && event.detail.enabled);
                 });

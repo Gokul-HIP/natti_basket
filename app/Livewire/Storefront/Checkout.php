@@ -11,7 +11,9 @@ use App\Models\User;
 use App\Services\CartGiftService;
 use App\Services\CartService;
 use App\Services\CheckoutPaymentAttemptService;
+use App\Services\OrderCashbackService;
 use App\Services\StorefrontCartPromotionService;
+use App\Services\WalletCheckoutPolicy;
 use App\Support\ServiceabilityQuery;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
@@ -57,6 +59,8 @@ class Checkout extends Component
 
     public string $paymentMessage = '';
 
+    public bool $useWallet = false;
+
     public function mount(): void
     {
         $user = Auth::user();
@@ -94,6 +98,12 @@ class Checkout extends Component
         if (DeliverySlot::tryFrom($this->deliverySlot) === null) {
             $this->deliverySlot = DeliverySlot::Morning->value;
         }
+        $this->rotateIdempotencyKey();
+    }
+
+    public function updatedUseWallet(): void
+    {
+        $this->resetErrorBag('wallet');
         $this->rotateIdempotencyKey();
     }
 
@@ -300,6 +310,7 @@ class Checkout extends Component
             'payment_method' => $this->paymentMethod,
             'idempotency_key' => 'pay-'.$this->idempotencyKey,
             'coupon_code' => $couponCodeForPlacement,
+            'use_wallet' => $this->useWallet,
         ];
 
         try {
@@ -313,6 +324,25 @@ class Checkout extends Component
 
             $started = $attempts->initiate($user, $payload);
             $attempt = $started['attempt'];
+
+            // The wallet covers everything: no Razorpay step, same locked finalize as a verified capture.
+            if ((int) $attempt->amount_paise === 0) {
+                $result = $attempts->completeWalletOnly($user, $attempt);
+                $order = $result['order'] ?? null;
+
+                if ($order !== null) {
+                    session()->put('storefront.confirmed_order_code', $order->order_code);
+                    $this->redirect(route('storefront.order-confirmation'), navigate: false);
+
+                    return;
+                }
+
+                $this->rotateIdempotencyKey();
+                $this->paymentMessage = (string) ($attempt->fresh()?->failure_message ?: 'Wallet balance changed, please retry.');
+                $this->addError('wallet', $this->paymentMessage);
+
+                return;
+            }
 
             $this->checkoutAttemptReference = $attempt->public_reference;
             $this->checkoutAttemptAmountPaise = (int) $attempt->amount_paise;
@@ -467,17 +497,25 @@ class Checkout extends Component
 
         foreach ($exception->errors() as $key => $messages) {
             $target = $map[$key] ?? $key;
+            if ($key === 'wallet') {
+                // The balance moved since the total was shown; the next Pay starts from the fresh balance.
+                $this->rotateIdempotencyKey();
+            }
             foreach ($messages as $message) {
                 $this->addError($target, $message);
-                if (in_array($target, ['payment', 'cart', 'couponCodeInput'], true)) {
+                if (in_array($target, ['payment', 'cart', 'couponCodeInput', 'wallet'], true)) {
                     $this->paymentMessage = $message;
                 }
             }
         }
     }
 
-    public function render(CartService $carts, CartGiftService $gifts, StorefrontCartPromotionService $promotions): View
-    {
+    public function render(
+        CartService $carts,
+        CartGiftService $gifts,
+        StorefrontCartPromotionService $promotions,
+        WalletCheckoutPolicy $walletPolicy,
+    ): View {
         $user = Auth::user();
         $summary = null;
         $addresses = collect();
@@ -543,7 +581,30 @@ class Checkout extends Component
             ? ($promo['available_automatic_offers'] ?? [])
             : [];
 
+        $grandTotalPaise = $merchandiseNetPaise + $deliveryPaise;
+        $walletSummary = $user !== null
+            ? $walletPolicy->summaryFor($user, $this->useWallet && $deliveryConfigured, $grandTotalPaise)
+            : null;
+        if ($walletSummary !== null && $walletSummary['usable_paise'] <= 0) {
+            $this->useWallet = false;
+        }
+        $walletBalancePaise = (int) ($walletSummary['balance_paise'] ?? 0);
+        $walletAppliedPaise = (int) ($walletSummary['applied_paise'] ?? 0);
+
+        $cashbackHint = $user !== null
+            ? app(OrderCashbackService::class)->minimumHintFor($user, $merchandiseNetPaise)
+            : null;
+        $styles = ['tokens', 'base', 'layout', 'components', 'pages', 'checkout-pages'];
+        if ($cashbackHint !== null) {
+            $styles[] = 'cashback';
+        }
+
         return view('storefrontend.pages.checkout', [
+            'cashbackHint' => $cashbackHint,
+            'walletSummary' => $walletSummary,
+            'walletBalancePaise' => $walletBalancePaise,
+            'walletAppliedPaise' => $walletAppliedPaise,
+            'payableAfterWalletPaise' => max(0, $grandTotalPaise - $walletAppliedPaise),
             'summary' => $summary,
             'addresses' => $addresses,
             'selectedAddress' => $selected,
@@ -573,14 +634,7 @@ class Checkout extends Component
             'title' => 'Checkout — '.brand()->name(),
             'description' => 'Complete your farm-fresh vegetable basket order with '.brand()->name().'.',
             'bodyClass' => 'page-body page-checkout',
-            'styles' => [
-                0 => 'tokens',
-                1 => 'base',
-                2 => 'layout',
-                3 => 'components',
-                4 => 'pages',
-                5 => 'checkout-pages',
-            ],
+            'styles' => $styles,
             'robots' => 'noindex',
         ]);
     }

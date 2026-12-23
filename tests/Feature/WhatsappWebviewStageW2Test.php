@@ -439,6 +439,11 @@ class WhatsappWebviewStageW2Test extends TestCase
         $this->assertNotEmpty($jsFiles);
 
         foreach ($jsFiles as $file) {
+            if ($file->getFilename() === 'cashback-popup.js') {
+                // The one deliberate exception (once-per-order popup); its storage calls are guarded in WhatsappWebviewStageW3Test.
+                continue;
+            }
+
             $contents = File::get($file->getPathname());
             $this->assertDoesNotMatchRegularExpression('/\b(localStorage|sessionStorage)\b/', $contents, $file->getFilename());
         }

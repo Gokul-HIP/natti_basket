@@ -60,7 +60,8 @@ class WebviewCheckoutPaymentService
      *     scheduled_delivery_date: string,
      *     delivery_slot: string,
      *     delivery_instructions?: ?string,
-     *     coupon_code?: ?string
+     *     coupon_code?: ?string,
+     *     use_wallet?: bool
      * }  $selection
      * @return array{attempt: CheckoutPaymentAttempt, key_id: string, reused: bool}
      */
@@ -173,6 +174,53 @@ class WebviewCheckoutPaymentService
         return $this->result($status, $attempt->fresh() ?? $attempt, $order, $outcome);
     }
 
+    /**
+     * Finish a checkout the wallet pays in full. No gateway callback exists, so this runs the same locked finalize
+     * the verified capture does, under the same default guard.
+     *
+     * @return array{status: string, attempt: ?CheckoutPaymentAttempt, order: ?Order, outcome: ?string}
+     */
+    public function completeWithWallet(User $customer, CheckoutPaymentAttempt $attempt): array
+    {
+        return AuditLogger::withContext(function () use ($customer, $attempt): array {
+            $profileId = $customer->customerProfile?->id;
+
+            if (! self::isWebviewAttempt($attempt) || $profileId === null || (int) $attempt->customer_profile_id !== (int) $profileId) {
+                $this->auditRejected($profileId, 'unknown_attempt');
+
+                return $this->result(self::STATUS_REJECTED, null, null, null);
+            }
+
+            try {
+                $finalized = $this->withStorefrontDefaultGuard(
+                    fn (): array => $this->attempts->completeWalletOnly($customer, $attempt),
+                );
+            } catch (ValidationException) {
+                return $this->result(self::STATUS_REJECTED, $attempt->fresh() ?? $attempt, null, null);
+            }
+
+            $outcome = (string) $finalized['outcome'];
+            $order = $finalized['order'] ?? null;
+            $status = $order instanceof Order && in_array($outcome, ['won', 'duplicate'], true)
+                ? self::STATUS_CONFIRMED
+                : self::STATUS_REJECTED;
+
+            $this->auditLogger->log(
+                action: 'webview.checkout.wallet_completed',
+                subject: $attempt,
+                targetLabel: $attempt->public_reference,
+                newState: [
+                    'customer_profile_id' => $profileId,
+                    'outcome' => $outcome,
+                    'order_id' => $order?->id,
+                    'wallet_paise' => (int) $attempt->wallet_paise,
+                ],
+            );
+
+            return $this->result($status, $attempt->fresh() ?? $attempt, $order, $outcome);
+        }, (int) $customer->id);
+    }
+
     public function attemptFor(User $customer, string $publicReference): ?CheckoutPaymentAttempt
     {
         $profileId = $customer->customerProfile?->id;
@@ -205,15 +253,20 @@ class WebviewCheckoutPaymentService
             throw ValidationException::withMessages(['cart' => 'Your cart is empty.']);
         }
 
+        $useWallet = (bool) ($selection['use_wallet'] ?? false);
         $fingerprint = $this->attempts->cartFingerprintForUser($customer, $selection['coupon_code'] ?? null);
-        $baseKey = self::IDEMPOTENCY_PREFIX.substr(hash('sha256', (string) json_encode([
+        $keyParts = [
             $customer->id,
             $fingerprint,
             (int) $selection['customer_address_id'],
             (string) $selection['scheduled_delivery_date'],
             (string) $selection['delivery_slot'],
             trim((string) ($selection['delivery_instructions'] ?? '')),
-        ])), 0, 40);
+        ];
+        if ($useWallet) {
+            $keyParts[] = 'wallet';
+        }
+        $baseKey = self::IDEMPOTENCY_PREFIX.substr(hash('sha256', (string) json_encode($keyParts)), 0, 40);
 
         for ($rotation = 0; $rotation < self::MAX_KEY_ROTATIONS; $rotation++) {
             $key = $rotation === 0 ? $baseKey : $baseKey.'-'.$rotation;
@@ -237,10 +290,11 @@ class WebviewCheckoutPaymentService
                     'payment_method' => OrderPaymentMethod::Online->value,
                     'idempotency_key' => $key,
                     'coupon_code' => $selection['coupon_code'] ?? null,
+                    'use_wallet' => $useWallet,
                 ]);
             } catch (ValidationException $exception) {
-                if (array_key_exists('idempotency_key', $exception->errors()) && $existing !== null) {
-                    // Same selection but a different payable (for example a delivery charge change).
+                if ((array_key_exists('idempotency_key', $exception->errors()) || array_key_exists('wallet', $exception->errors())) && $existing !== null) {
+                    // Same selection but a different payable (for example a delivery charge change) or wallet balance.
                     continue;
                 }
 
@@ -256,6 +310,7 @@ class WebviewCheckoutPaymentService
                 newState: [
                     'customer_profile_id' => $attempt->customer_profile_id,
                     'amount_paise' => (int) $attempt->amount_paise,
+                    'wallet_paise' => (int) $attempt->wallet_paise,
                     'razorpay_order_id' => $attempt->razorpay_order_id,
                     'reused' => $existing !== null,
                 ],

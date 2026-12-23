@@ -79,6 +79,9 @@
                 }
                 $tabs[] = ['key' => 'wishlist', 'label' => 'Wishlist ('.$wishlistCount.')', 'icon' => 'favorite'];
                 $tabs[] = ['key' => 'cart', 'label' => 'Cart ('.$cartDistinctCount.')', 'icon' => 'shopping_cart'];
+                if ($canViewWallet) {
+                    $tabs[] = ['key' => 'wallet', 'label' => 'Wallet', 'icon' => 'account_balance_wallet'];
+                }
                 $tabs[] = ['key' => 'activity', 'label' => 'Activity & Linked Modules', 'icon' => 'history'];
             @endphp
 
@@ -481,6 +484,76 @@
                     />
                 @endif
             </div>
+        </div>
+    @endif
+
+    <!-- Tab: Wallet -->
+    @if ($tab === 'wallet' && $canViewWallet)
+        <div class="space-y-6" data-testid="admin-customer-wallet">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5" data-testid="admin-wallet-summary">
+            <x-admin.stat-card label="Balance" :value="'₹'.number_format($walletBalancePaise / 100, 2)" icon="account_balance_wallet" data-testid="admin-wallet-balance" />
+            <x-admin.stat-card label="Cashback earned" :value="'₹'.number_format($walletSummary['cashback_earned_paise'] / 100, 2)" icon="redeem" data-testid="admin-wallet-cashback-earned" />
+            <x-admin.stat-card label="Cashback reversed" :value="'₹'.number_format($walletSummary['cashback_reversed_paise'] / 100, 2)" icon="undo" data-testid="admin-wallet-cashback-reversed" />
+            <x-admin.stat-card label="Spent from wallet" :value="'₹'.number_format($walletSummary['spent_paise'] / 100, 2)" icon="shopping_cart_checkout" data-testid="admin-wallet-spent" />
+            <x-admin.stat-card label="Refunded to wallet" :value="'₹'.number_format($walletSummary['refunded_paise'] / 100, 2)" icon="currency_exchange" data-testid="admin-wallet-refunded" />
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div class="lg:col-span-5 space-y-6">
+
+                @can('wallet.adjust')
+                    <form wire:submit="adjustWallet" class="bg-card rounded-card border border-card-border p-4 sm:p-6 shadow-card space-y-4" data-testid="admin-wallet-adjust-form">
+                        <div class="border-b border-border-subtle pb-3">
+                            <h2 class="font-headline-md text-primary font-bold">Manual Adjustment</h2>
+                            <p class="font-body-sm text-outline">Recorded in the wallet history and the audit log with your name and reason.</p>
+                        </div>
+
+                        <x-admin.select
+                            label="Type"
+                            name="wallet_adjust_type"
+                            wire:model="wallet_adjust_type"
+                            :options="['credit' => 'Credit (add money)', 'debit' => 'Debit (remove money)']"
+                            icon="swap_vert"
+                        />
+                        <x-admin.input label="Amount (₹)" name="wallet_adjust_amount_rupees" wire:model="wallet_adjust_amount_rupees" placeholder="e.g. 100" />
+                        <x-admin.input label="Reason" name="wallet_adjust_reason" wire:model="wallet_adjust_reason" placeholder="Why is this adjustment needed?" />
+
+                        <x-admin.button type="submit" variant="primary" size="sm" icon="account_balance_wallet">
+                            Record Adjustment
+                        </x-admin.button>
+                    </form>
+                @endcan
+            </div>
+
+            <div class="lg:col-span-7 bg-card rounded-card border border-card-border p-4 sm:p-6 shadow-card space-y-4">
+                <h2 class="font-headline-md text-primary font-bold border-b border-border-subtle pb-3">Wallet History</h2>
+
+                @forelse ($walletTransactions as $transaction)
+                    <div wire:key="wallet-tx-{{ $transaction->id }}" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-container-low/50 p-3" data-testid="admin-wallet-row">
+                        <div>
+                            <p class="font-semibold text-body-sm text-primary">
+                                {{ $transaction->source->label() }}
+                                @if ($transaction->order !== null)
+                                    · <a class="underline" href="{{ route('admin.orders.show', $transaction->order_id) }}">{{ $transaction->order->order_code }}</a>
+                                @endif
+                            </p>
+                            <p class="text-xs text-outline">
+                                {{ $transaction->created_at?->format('d M Y, H:i') }}
+                                @if ($transaction->creator !== null) · {{ $transaction->creator->name }} @endif
+                                @if (filled($transaction->displayNote())) · <span data-testid="admin-wallet-row-reason">{{ $transaction->displayNote() }}</span> @endif
+                            </p>
+                        </div>
+                        <div class="text-right">
+                            <p class="font-semibold {{ $transaction->isCredit() ? 'text-success' : 'text-error' }}">
+                                {{ $transaction->isCredit() ? '+' : '−' }}₹{{ number_format($transaction->amount_paise / 100, 2) }}
+                            </p>
+                            <p class="text-xs text-outline">Balance ₹{{ number_format($transaction->balance_after_paise / 100, 2) }}</p>
+                        </div>
+                    </div>
+                @empty
+                    <x-admin.empty-state icon="account_balance_wallet" title="No Wallet Activity" description="Cashback, refunds and adjustments will appear here." />
+                @endforelse
+            </div>
+        </div>
         </div>
     @endif
 

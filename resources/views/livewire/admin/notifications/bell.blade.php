@@ -31,13 +31,17 @@
 <div
     class="relative inline-flex items-center"
     @if ($canView && $userId)
-        wire:poll.5s="refreshBell"
+        data-testid="admin-bell-root"
+        data-poll-seconds="{{ (int) $pollSeconds }}"
+        data-fallback-poll-seconds="{{ (int) $fallbackPollSeconds }}"
         x-data="{
             ...naatiNotificationRealtime({
                 userId: {{ (int) $userId }},
                 soundEnabled: @js($soundEnabled),
                 knownIds: @js($knownIds),
                 initialUnread: {{ (int) $unreadCount }},
+                pollSeconds: {{ (int) $pollSeconds }},
+                fallbackPollSeconds: {{ (int) $fallbackPollSeconds }},
             }),
             ...naatiNotificationBellUI({
                 userId: {{ (int) $userId }},

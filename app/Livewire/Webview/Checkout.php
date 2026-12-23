@@ -9,7 +9,9 @@ use App\Models\User;
 use App\Services\Auth\MobileNumberNormalizer;
 use App\Services\CartGiftService;
 use App\Services\CartService;
+use App\Services\OrderCashbackService;
 use App\Services\StorefrontCartPromotionService;
+use App\Services\WalletCheckoutPolicy;
 use App\Services\WebviewCheckoutPaymentService;
 use App\Services\WhatsappOrderLinkService;
 use Illuminate\Contracts\View\View;
@@ -41,6 +43,8 @@ class Checkout extends Component
     public string $couponMessage = '';
 
     public string $paymentMessage = '';
+
+    public bool $useWallet = false;
 
     public function mount(): void
     {
@@ -279,6 +283,7 @@ class Checkout extends Component
                 'delivery_slot' => $this->deliverySlot,
                 'delivery_instructions' => mb_substr($this->deliveryInstructions, 0, 500),
                 'coupon_code' => $totals['applied_coupon_code'] !== '' ? $totals['applied_coupon_code'] : null,
+                'use_wallet' => $this->useWallet,
             ]);
         } catch (ValidationException $exception) {
             $this->mapPaymentErrors($exception);
@@ -292,6 +297,25 @@ class Checkout extends Component
         }
 
         $attempt = $started['attempt'];
+
+        // The wallet covers everything: there is no Razorpay step, so finish through the same locked finalize.
+        if ((int) $attempt->amount_paise === 0) {
+            $result = $payments->completeWithWallet($user, $attempt);
+
+            if ($result['status'] === WebviewCheckoutPaymentService::STATUS_CONFIRMED && $result['attempt'] !== null) {
+                $this->redirect(route('whatsapp.webview.order-confirmation', [
+                    'publicReference' => $result['attempt']->public_reference,
+                ]), navigate: false);
+
+                return;
+            }
+
+            $message = (string) ($result['attempt']?->failure_message ?? '');
+            $this->paymentMessage = $message !== '' ? $message : 'Wallet balance changed, please retry.';
+            $this->addError('wallet', $this->paymentMessage);
+
+            return;
+        }
 
         $this->js('window.webviewOpenRazorpay('.Js::from([
             'keyId' => $started['key_id'],
@@ -350,10 +374,11 @@ class Checkout extends Component
         CartService $carts,
         StorefrontCartPromotionService $promotions,
         CartGiftService $gifts,
+        WalletCheckoutPolicy $walletPolicy,
     ): View {
         $user = $this->webviewUser();
         $addresses = $this->activeCustomerAddresses($user);
-        $selectedAddress = $this->resolveSelectedAddress($user, $this->customerAddressId > 0 ? $this->customerAddressId : null);
+        $selectedAddress = $this->resolveSelectedAddress($user, $this->customerAddressId > 0 ? $this->customerAddressId : null, $addresses);
         $this->customerAddressId = (int) ($selectedAddress?->id ?? 0);
 
         $totals = $this->computeWebviewTotals($user, $carts, $promotions, $selectedAddress);
@@ -376,7 +401,27 @@ class Checkout extends Component
             && ($totals['delivery']['is_configured'] ?? false)
             && $totals['delivery']['amount_paise'] !== null;
 
+        $walletSummary = $walletPolicy->summaryFor(
+            $user,
+            $this->useWallet && $totals['has_lines'] && $selectedServiceable,
+            (int) $totals['grand_total_paise'],
+        );
+        if ($walletSummary['usable_paise'] <= 0) {
+            $this->useWallet = false;
+        }
+        $walletBalancePaise = $walletSummary['balance_paise'];
+        $walletAppliedPaise = $walletSummary['applied_paise'];
+
+        $cashbackHint = $totals['has_lines']
+            ? app(OrderCashbackService::class)->minimumHintFor($user, (int) $totals['merchandise_net_paise'])
+            : null;
+
         return view('webview.pages.checkout', [
+            'cashbackHint' => $cashbackHint,
+            'walletSummary' => $walletSummary,
+            'walletBalancePaise' => $walletBalancePaise,
+            'walletAppliedPaise' => $walletAppliedPaise,
+            'payableAfterWalletPaise' => max(0, (int) $totals['grand_total_paise'] - $walletAppliedPaise),
             'addresses' => $addresses,
             'selectedAddress' => $selectedAddress,
             'selectedServiceable' => $selectedServiceable,
@@ -391,7 +436,7 @@ class Checkout extends Component
         ])->layout('webview.layouts.app', [
             'title' => 'Checkout — '.brand()->name(),
             'bodyClass' => 'page-checkout',
-            'styles' => ['pages', 'checkout-pages'],
+            'styles' => $cashbackHint !== null ? ['pages', 'checkout-pages', 'cashback'] : ['pages', 'checkout-pages'],
             'showSearch' => false,
             'opensAddressSheet' => true,
             'scripts' => ['razorpay-checkout'],
@@ -423,6 +468,7 @@ class Checkout extends Component
             'scheduled_delivery_date' => 'scheduledDeliveryDate',
             'coupon' => 'couponCodeInput',
             'coupon_code' => 'couponCodeInput',
+            'wallet' => 'wallet',
         ];
 
         foreach ($exception->errors() as $key => $messages) {
@@ -431,7 +477,7 @@ class Checkout extends Component
             foreach ($messages as $message) {
                 $this->addError($target, $message);
 
-                if ($target === 'payment' || $target === 'couponCodeInput') {
+                if (in_array($target, ['payment', 'couponCodeInput', 'wallet'], true)) {
                     $this->paymentMessage = $message;
                 }
             }

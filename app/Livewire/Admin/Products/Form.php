@@ -4,6 +4,7 @@ namespace App\Livewire\Admin\Products;
 
 use App\Enums\NutritionServingBasis;
 use App\Enums\NutritionType;
+use App\Enums\ProductCashbackType;
 use App\Enums\UnitOfMeasure;
 use App\Models\Product;
 use App\Services\CatalogueMediaService;
@@ -44,6 +45,14 @@ class Form extends Component
     public string $selling_price_rupees = '';
 
     public string $actual_price_rupees = '';
+
+    public string $cashback_type = 'none';
+
+    /** Percent of the paid line value, 0-100 (stored as basis points). */
+    public string $cashback_percent = '';
+
+    /** Rupees per unit (stored as paise). */
+    public string $cashback_fixed_rupees = '';
 
     public bool $is_active = true;
 
@@ -106,6 +115,12 @@ class Form extends Component
             $this->unit_of_measure = $product->unit_of_measure?->value ?? UnitOfMeasure::Kilogram->value;
             $this->selling_price_rupees = number_format($product->selling_price_paise / 100, 2, '.', '');
             $this->actual_price_rupees = number_format($product->actual_price_paise / 100, 2, '.', '');
+            $this->cashback_type = $product->cashback_type?->value ?? ProductCashbackType::None->value;
+            if ($this->cashback_type === ProductCashbackType::Percent->value) {
+                $this->cashback_percent = rtrim(rtrim(number_format($product->cashback_value / 100, 2, '.', ''), '0'), '.');
+            } elseif ($this->cashback_type === ProductCashbackType::Fixed->value) {
+                $this->cashback_fixed_rupees = number_format($product->cashback_value / 100, 2, '.', '');
+            }
             $this->is_active = $product->is_active;
             $this->is_featured = $product->is_featured;
             $this->nutrition_serving_basis = (string) ($product->nutrition_serving_basis?->value ?? '');
@@ -492,6 +507,9 @@ class Form extends Component
             'unit_of_measure' => ['required', 'in:'.implode(',', array_keys(UnitOfMeasure::options()))],
             'selling_price_rupees' => ['required', 'numeric', 'min:0'],
             'actual_price_rupees' => ['required', 'numeric', 'min:0'],
+            'cashback_type' => ['required', 'in:'.implode(',', array_keys(ProductCashbackType::options()))],
+            'cashback_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'cashback_fixed_rupees' => ['nullable', 'numeric', 'min:0'],
             'is_active' => ['boolean'],
             'is_featured' => ['boolean'],
             'packages' => ['required', 'array', 'min:1'],
@@ -561,6 +579,12 @@ class Form extends Component
                 'unit_of_measure' => $this->unit_of_measure,
                 'selling_price_paise' => $sellingPaise,
                 'actual_price_paise' => $actualPaise,
+                'cashback_type' => $this->cashback_type,
+                'cashback_value' => match ($this->cashback_type) {
+                    ProductCashbackType::Percent->value => (int) round(((float) $this->cashback_percent) * 100),
+                    ProductCashbackType::Fixed->value => (int) round(((float) $this->cashback_fixed_rupees) * 100),
+                    default => 0,
+                },
                 'shelf_life' => trim($this->shelf_life) !== '' ? trim($this->shelf_life) : null,
                 'is_active' => $this->is_active,
                 'is_featured' => $this->is_featured,
@@ -695,6 +719,9 @@ class Form extends Component
         $this->unit_of_measure = UnitOfMeasure::Kilogram->value;
         $this->selling_price_rupees = '';
         $this->actual_price_rupees = '';
+        $this->cashback_type = ProductCashbackType::None->value;
+        $this->cashback_percent = '';
+        $this->cashback_fixed_rupees = '';
         $this->is_active = true;
         $this->is_featured = false;
         $this->pendingUploads = [];

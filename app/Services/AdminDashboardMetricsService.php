@@ -239,21 +239,15 @@ class AdminDashboardMetricsService
             }
 
             $labels = [];
-            $revenue = [];
-            $orders = [];
+            $buckets = [];
 
             for ($hour = 0; $hour < 24; $hour++) {
                 $start = $day->copy()->setTime($hour, 0, 0);
-                $end = $start->copy()->addHour();
                 $labels[] = sprintf('%02d:00', $hour);
-                if ($canViewFinancial) {
-                    $bucket = new ReportPeriod('bucket', $start, $end, $labels[count($labels) - 1]);
-                    $revenue[] = $this->reporting->netRevenuePaise($bucket);
-                }
-                $orders[] = $this->ordersPlacedCount($start, $end);
+                $buckets[] = [$start, $start->copy()->addHour()];
             }
 
-            return compact('labels', 'revenue', 'orders');
+            return $this->bucketedSeries($labels, $buckets, $canViewFinancial);
         }
 
         if ($chartView === 'weekly') {
@@ -262,20 +256,45 @@ class AdminDashboardMetricsService
         }
 
         $labels = [];
-        $revenue = [];
-        $orders = [];
+        $buckets = [];
         $cursor = $periodStart->copy()->startOfDay();
 
         while ($cursor->lt($periodEnd)) {
             $start = $cursor->copy()->startOfDay();
-            $end = $cursor->copy()->addDay()->startOfDay();
             $labels[] = $cursor->format('d M');
-            if ($canViewFinancial) {
-                $bucket = new ReportPeriod('bucket', $start, $end, $labels[count($labels) - 1]);
-                $revenue[] = $this->reporting->netRevenuePaise($bucket);
-            }
-            $orders[] = $this->ordersPlacedCount($start, $end);
+            $buckets[] = [$start, $cursor->copy()->addDay()->startOfDay()];
             $cursor->addDay();
+        }
+
+        return $this->bucketedSeries($labels, $buckets, $canViewFinancial);
+    }
+
+    /**
+     * Revenue and placed-order counts for every chart bucket using one revenue pass and one orders query,
+     * rather than a set of aggregate queries per bucket.
+     *
+     * @param  list<string>  $labels
+     * @param  list<array{0: Carbon, 1: Carbon}>  $buckets
+     * @return array{labels: list<string>, revenue: list<int>, orders: list<int>}
+     */
+    private function bucketedSeries(array $labels, array $buckets, bool $canViewFinancial): array
+    {
+        $revenue = $canViewFinancial ? $this->reporting->netRevenueByBucket($buckets) : [];
+        $orders = array_fill(0, count($buckets), 0);
+
+        if ($buckets !== []) {
+            $placedAt = Order::query()
+                ->whereNotNull('placed_at')
+                ->where('placed_at', '>=', $buckets[0][0])
+                ->where('placed_at', '<', $buckets[count($buckets) - 1][1])
+                ->pluck('placed_at');
+
+            foreach ($placedAt as $moment) {
+                $index = $this->reporting->bucketIndex($buckets, $moment);
+                if ($index !== null) {
+                    $orders[$index]++;
+                }
+            }
         }
 
         return compact('labels', 'revenue', 'orders');

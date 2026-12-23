@@ -2,9 +2,10 @@
 
 namespace App\Events;
 
+use App\Events\Concerns\BroadcastsOnQueue;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 
@@ -12,8 +13,9 @@ use Illuminate\Foundation\Events\Dispatchable;
  * Chat session lifecycle change: started, extended, expired or reopened.
  * Visible to both sides of the conversation (no staff-only data inside).
  */
-class SupportChatSessionChanged implements ShouldBroadcastNow, ShouldDispatchAfterCommit
+class SupportChatSessionChanged implements ShouldBroadcast, ShouldDispatchAfterCommit
 {
+    use BroadcastsOnQueue;
     use Dispatchable;
     use InteractsWithSockets;
 

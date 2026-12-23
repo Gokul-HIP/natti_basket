@@ -47,6 +47,14 @@
                     </div>
                 </section>
 
+                @if ($cashbackPopupPaise > 0)
+                    <x-cashback-popup
+                        :reference="$order->order_code"
+                        :amount-paise="$cashbackPopupPaise"
+                        :wallet-url="route('whatsapp.webview.wallet')"
+                    />
+                @endif
+
                 @if ($order !== null)
                     <div class="confirm-grid">
                         <section class="plain-card" aria-label="Delivery">

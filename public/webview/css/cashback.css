@@ -1,0 +1,158 @@
+/*
+ * Cashback confirmation popup (shared by storefront and /w webview; keep both copies identical).
+ * Shown once per order by cashback-popup.js. Uses only the shared design tokens.
+ */
+
+.cashback-popup {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: color-mix(in oklch, var(--primary) 55%, transparent);
+  backdrop-filter: blur(2px);
+}
+
+.cashback-popup[hidden] {
+  display: none;
+}
+
+.cashback-popup__confetti {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cashback-popup__card {
+  position: relative;
+  width: 100%;
+  max-width: 24rem;
+  padding: 2rem 1.5rem 1.5rem;
+  border-radius: var(--radius-2xl);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: var(--shadow-2xl);
+  text-align: center;
+  animation: cashback-popup-in 0.35s ease-out both;
+}
+
+.cashback-popup__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin-bottom: 0.75rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.cashback-popup__title {
+  margin: 0 0 0.375rem;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.cashback-popup__sub {
+  margin: 0 0 1rem;
+  color: var(--muted-foreground);
+  font-size: 0.9375rem;
+}
+
+.cashback-popup__link {
+  color: var(--primary);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.cashback-popup__link:hover {
+  text-decoration: underline;
+}
+
+.cashback-popup__close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.cashback-popup__close:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.cashback-popup__close:focus-visible,
+.cashback-popup__link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@keyframes cashback-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cashback-popup__card {
+    animation: none;
+  }
+}
+
+/* "Add ₹X more to earn cashback" note shown in the cart and checkout. */
+.cashback-hint {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0.75rem 0;
+  padding: 0.625rem 0.875rem;
+  border: 1px dashed color-mix(in oklch, var(--accent) 70%, var(--border));
+  border-radius: var(--radius-xl);
+  background: color-mix(in oklch, var(--accent) 14%, var(--card));
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.cashback-hint p {
+  margin: 0;
+}
+
+.cashback-hint__badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-family: var(--font-display);
+  font-weight: 700;
+}

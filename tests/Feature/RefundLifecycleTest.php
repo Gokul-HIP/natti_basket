@@ -41,6 +41,7 @@ use App\Services\OrderPaymentService;
 use App\Services\OrderRefundService;
 use App\Services\OrderService;
 use App\Services\SandboxPaymentGateway;
+use App\Services\WalletService;
 use Database\Seeders\RoleSeeder;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -402,25 +403,21 @@ class RefundLifecycleTest extends TestCase
         $this->assertSame(OrderRefundStatus::Processed, $processed->fresh()->status);
     }
 
-    public function test_wallet_destination_is_stored_but_not_selectable_and_never_credited(): void
+    public function test_wallet_destination_refund_settles_without_the_gateway_and_credits_the_wallet(): void
     {
         $gateway = $this->fakeGateway();
         $order = $this->paidOrder();
 
-        $this->assertFalse(RefundDestination::Wallet->isSelectable());
-        $this->assertValidationError(
-            fn () => $this->refunds()->requestRefund($this->admin, $order, 10000, 'Wallet please', 'manual', 'wallet-1', destination: 'wallet'),
-            'destination',
-        );
-        $this->assertSame(0, OrderRefund::query()->count());
+        $refund = $this->refunds()->requestRefund($this->admin, $order, 10000, 'Wallet please', 'manual', 'wallet-1', destination: 'wallet');
+        $this->assertSame(RefundDestination::Wallet, $refund->destination);
+        $this->assertSame(OrderRefundStatus::Pending, $refund->status);
 
-        $refund = $this->refunds()->requestRefund($this->admin, $order->fresh(), 10000, 'Refund', 'manual', 'wallet-2');
-        $refund->forceFill(['destination' => RefundDestination::Wallet])->save();
+        $processed = $this->refunds()->approveAndProcessRefund($this->accountsStaff, $refund);
 
-        $this->assertValidationError(fn () => $this->refunds()->approveAndProcessRefund($this->accountsStaff, $refund->fresh()), 'destination');
-        $this->assertSame(OrderRefundStatus::Pending, $refund->fresh()->status);
+        $this->assertSame(OrderRefundStatus::Processed, $processed->status);
         $this->assertSame(0, $gateway->refundCalls);
-        $this->assertSame(OrderPaymentStatus::Paid, $order->fresh()->payment_status);
+        $this->assertSame(10000, app(WalletService::class)->balancePaise($this->customer->user));
+        $this->assertSame(OrderPaymentStatus::PartiallyRefunded, $order->fresh()->payment_status);
     }
 
     public function test_coupon_is_restored_exactly_once_on_full_refund_only(): void
@@ -640,7 +637,8 @@ class RefundLifecycleTest extends TestCase
 
         $component = Livewire::actingAs($this->admin)
             ->test(AdminOrderShow::class, ['order' => $order])
-            ->assertSee('Store wallet (coming soon)')
+            ->assertSee('Store wallet')
+            ->assertDontSee('coming soon')
             ->set('refundAmountRupees', '100')
             ->set('refundReason', 'Partial goodwill')
             ->call('requestRefund');
@@ -651,19 +649,20 @@ class RefundLifecycleTest extends TestCase
 
         $component->set('refundDestination', 'wallet')
             ->set('refundAmountRupees', '10')
-            ->set('refundReason', 'Wallet attempt')
+            ->set('refundReason', 'Wallet refund')
             ->call('requestRefund')
-            ->assertHasErrors('destination');
-        $this->assertSame(1, OrderRefund::query()->where('order_id', $order->id)->count());
+            ->assertHasNoErrors();
+        $this->assertSame(2, OrderRefund::query()->where('order_id', $order->id)->count());
+        $this->assertSame(1, OrderRefund::query()->where('order_id', $order->id)->where('destination', RefundDestination::Wallet->value)->count());
 
         $component->set('refundDestination', 'original_method')
             ->call('fillFullRefund')
-            ->assertSet('refundAmountRupees', number_format(($captured - 10000) / 100, 2, '.', ''))
+            ->assertSet('refundAmountRupees', number_format(($captured - 11000) / 100, 2, '.', ''))
             ->set('refundReason', 'Full remainder')
             ->call('requestRefund');
 
         $this->assertSame($captured, (int) OrderRefund::query()->where('order_id', $order->id)->sum('amount_paise'));
-        $this->assertSame(2, OrderRefund::query()->where('order_id', $order->id)->distinct()->count('idempotency_key'));
+        $this->assertSame(3, OrderRefund::query()->where('order_id', $order->id)->distinct()->count('idempotency_key'));
     }
 
     private function refunds(): OrderRefundService

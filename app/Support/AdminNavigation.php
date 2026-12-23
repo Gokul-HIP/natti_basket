@@ -117,6 +117,15 @@ class AdminNavigation
                         'badge' => null,
                     ],
                     [
+                        'label' => 'Cashback',
+                        'icon' => 'redeem',
+                        'route' => 'admin.cashback.index',
+                        'active_patterns' => ['admin.cashback.*'],
+                        'permission' => 'cashback.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::AccountsStaff->value],
+                        'badge' => null,
+                    ],
+                    [
                         'label' => 'Deal of the Day',
                         'icon' => 'local_offer',
                         'route' => 'admin.deals.index',

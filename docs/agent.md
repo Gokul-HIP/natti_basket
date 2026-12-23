@@ -1,11 +1,9 @@
-TASK: The paid cart must be cleared on EVERY finalize path, exactly once. Today the Razorpay webhook path (customer closes the tab after paying) does not empty the webview customer's server cart, so the same items stay in the cart and can be paid for again.
+STAGE C5 — Make notifications cheap (admin bell polling + broadcasts). Reuse existing notification/Reverb code.
 
-SAFETY: git status first. Preserve existing work. No commits. No migrations. Test only on naatibasket_test; one test process at a time. No screenshots. Do not change signature verification, idempotency keys, row locking or the refund path. Run only focused tests (W3, storefront checkout tests, new tests) and Pint; full suite once at the very end.
+RULES
+- No migrate/wipe on dev DB. Tests only on `naatibasket_test`, ONE test process, relevant test files only, full suite ONCE at the end. No commits/pushes, no screenshots/browser, no scratch files, no secrets, don't edit .env. Don't touch payment/refund code.
 
-1. FIND where the cart is cleared today (browser callback vs finalize method vs order creation) and why the webhook path skips it. Report in two lines.
-2. Clear the paid cart lines inside the single locked finalize method (CheckoutPaymentAttemptService::acceptVerifiedCapture or the shared order-creation step), in the same transaction as order creation, so callback, webhook and replays all behave the same. It must be idempotent: a replay or the second path to arrive does nothing and creates no second order.
-3. Remove only what was paid: use the attempt's cart snapshot. If the customer changed the cart after starting payment (added items or changed quantities), keep the extra items or quantities and remove only the paid ones. Also remove the applied coupon and free-gift selections that belonged to that order.
-4. Same behaviour for the main storefront (logged-in customer cart) if it has the same gap; report what you found.
-5. TESTS: webhook-only finalize empties the cart; callback then webhook (and webhook then callback) empties it once and creates one order; parallel finalize leaves a consistent empty cart; items added after the attempt started stay in the cart; paid-but-failed (refund) path leaves the cart as is; a customer who sends "Hi" again after paying sees an empty cart.
-
-REPORT (short): where the cart was cleared before, files changed, test and Pint results.
+1) BELL POLLING: the admin notification bell polls every 5 seconds. Keep instant delivery and the notification sound by relying on the existing Reverb/Echo push; reduce polling to a safety net (e.g. every 30–60s, configurable via a config value) and pause polling when the tab is hidden (document.visibilityState), refreshing once when the tab becomes visible again. If Reverb/Echo is not connected, fall back to a shorter interval (e.g. 15s). Don't lose notifications or the unread count. Report the old/new request rates.
+2) BROADCASTS: the admin notification and support-chat broadcasts run inside the web request, one call per admin recipient. Move them to the queue (ShouldBroadcast on the queue, or dispatch a job), so a page never waits on Reverb; one broadcast per event with a per-user private channel where that is already the design. Make sure a Reverb outage cannot slow or fail a request. Keep payloads, channels and permissions the same.
+3) TESTS (focused): polling interval/visibility behaviour (JS guard test if the project has the pattern; keep duplicate JS copies identical), broadcasts are queued not run inline, bell still shows new notifications, support chat still delivers.
+REPORT (short): files changed, old/new polling rate, what is queued now, test counts.

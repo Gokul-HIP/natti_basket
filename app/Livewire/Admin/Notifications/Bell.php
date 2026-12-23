@@ -169,6 +169,8 @@ class Bell extends Component
             'recent' => $recent,
             'knownIds' => $knownIds,
             'userId' => $user?->id,
+            'pollSeconds' => (int) config('naatibasket.admin_notifications.poll_seconds', 45),
+            'fallbackPollSeconds' => (int) config('naatibasket.admin_notifications.fallback_poll_seconds', 15),
         ]);
     }
 }

@@ -29,9 +29,7 @@ class SystemSettingService
 
     public function minimumOrderValuePaise(): int
     {
-        $raw = SystemSetting::query()
-            ->where('key', self::KEY_MINIMUM_ORDER_VALUE_PAISE)
-            ->value('value');
+        $raw = app(SettingValueStore::class)->get(self::KEY_MINIMUM_ORDER_VALUE_PAISE);
 
         if ($raw === null || ! is_numeric($raw)) {
             return self::DEFAULT_MINIMUM_ORDER_VALUE_PAISE;
@@ -176,9 +174,7 @@ class SystemSettingService
      */
     public function isBlogFeatureEnabled(): bool
     {
-        return SystemSetting::query()
-            ->where('key', self::KEY_BLOG_FEATURE_ENABLED)
-            ->value('value') !== '0';
+        return app(SettingValueStore::class)->get(self::KEY_BLOG_FEATURE_ENABLED) !== '0';
     }
 
     public function updateBlogFeatureEnabled(User $actor, bool $enabled): SystemSetting
@@ -211,16 +207,12 @@ class SystemSettingService
 
     public function isAutoAssignStoreEnabled(): bool
     {
-        return SystemSetting::query()
-            ->where('key', self::KEY_AUTO_ASSIGN_STORE_ENABLED)
-            ->value('value') === '1';
+        return app(SettingValueStore::class)->get(self::KEY_AUTO_ASSIGN_STORE_ENABLED) === '1';
     }
 
     public function isAutoAssignDeliveryPartnerEnabled(): bool
     {
-        return SystemSetting::query()
-            ->where('key', self::KEY_AUTO_ASSIGN_DELIVERY_PARTNER_ENABLED)
-            ->value('value') === '1';
+        return app(SettingValueStore::class)->get(self::KEY_AUTO_ASSIGN_DELIVERY_PARTNER_ENABLED) === '1';
     }
 
     /**

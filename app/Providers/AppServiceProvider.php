@@ -36,6 +36,7 @@ use App\Policies\StoreInventoryPolicy;
 use App\Policies\SupportTicketPolicy;
 use App\Services\RazorpayPaymentGateway;
 use App\Services\SandboxPaymentGateway;
+use App\Services\SettingValueStore;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
@@ -50,6 +51,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->scoped(SettingValueStore::class);
+
         $this->app->bind(PaymentGatewayInterface::class, function ($app): PaymentGatewayInterface {
             if ($app->environment('testing') && (string) config('payment.gateway') === 'sandbox') {
                 return $app->make(SandboxPaymentGateway::class);

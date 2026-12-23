@@ -59,6 +59,9 @@ return [
             ],
             'client_options' => [
                 // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
+                // Keep a dead Reverb from tying up a queue worker for the 30s default.
+                'timeout' => 5,
+                'connect_timeout' => 2,
             ],
         ],
 

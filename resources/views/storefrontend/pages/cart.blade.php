@@ -267,6 +267,8 @@
                                 </div>
                             @endif
 
+                            <x-cashback-hint :hint="$cashbackHint ?? null" />
+
                             @if ($cartSummary['below_minimum'])
                                 <div class="min-note" data-testid="cart-min-note">
                                     <x-storefront.icon name="info" class="icon-4 icon-fill" />

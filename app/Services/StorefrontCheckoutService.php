@@ -9,6 +9,7 @@ use App\Enums\OrderItemLineType;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
+use App\Exceptions\InsufficientWalletBalanceException;
 use App\Models\Cart;
 use App\Models\CartGiftClaim;
 use App\Models\CartItem;
@@ -48,7 +49,8 @@ class StorefrontCheckoutService
      *     delivery_instructions?: ?string,
      *     idempotency_key: string,
      *     payment_method?: string,
-     *     coupon_code?: string|null
+     *     coupon_code?: string|null,
+     *     wallet_paise?: int
      * }  $data
      */
     public function placeStorefrontOrder(User $customerUser, array $data): Order
@@ -89,6 +91,7 @@ class StorefrontCheckoutService
         $slot = $this->resolveDeliverySlot((string) ($data['delivery_slot'] ?? ''));
         $deliveryDate = $this->resolveDeliveryDate((string) ($data['scheduled_delivery_date'] ?? ''));
         $instructions = $this->normalizeInstructions($data['delivery_instructions'] ?? null);
+        $requestedWalletPaise = max(0, (int) ($data['wallet_paise'] ?? 0));
 
         app(CartAvailabilityService::class)->assertCartPayable($customerUser, $serviceArea);
 
@@ -139,6 +142,7 @@ class StorefrontCheckoutService
                 $slot,
                 $instructions,
                 $idempotencyKey,
+                $requestedWalletPaise,
             ): Order {
                 return DB::transaction(function () use (
                     $customerUser,
@@ -152,6 +156,7 @@ class StorefrontCheckoutService
                     $slot,
                     $instructions,
                     $idempotencyKey,
+                    $requestedWalletPaise,
                 ): Order {
                     $replay = Order::query()
                         ->where('customer_profile_id', $profile->id)
@@ -251,6 +256,13 @@ class StorefrontCheckoutService
                     $packageDiscounts = $lockedPriced['package_discounts'];
                     $packageDeals = $lockedPriced['package_deals'] ?? [];
                     $payable = $lineSubtotal - $lockedDiscount + $deliveryChargePaise;
+
+                    // The wallet amount comes from the checkout attempt, never the browser; re-checked here against
+                    // the live price and minimum so a cap that tightened after payment began cannot be exceeded.
+                    if ($requestedWalletPaise > app(WalletCheckoutPolicy::class)->maxUsablePaise($payable)) {
+                        throw InsufficientWalletBalanceException::balanceChanged();
+                    }
+
                     $orderCode = $this->sequences->nextCode('order_code', 'NB-ORD-', 5);
 
                     $order = Order::query()->create([
@@ -272,6 +284,7 @@ class StorefrontCheckoutService
                         'admin_adjustment_paise' => 0,
                         'delivery_charge_paise' => $deliveryChargePaise,
                         'payable_amount_paise' => $payable,
+                        'wallet_paise' => min($payable, $requestedWalletPaise),
                         'currency' => 'INR',
                         'scheduled_delivery_date' => $deliveryDate->toDateString(),
                         'delivery_slot' => $slot->value,
@@ -288,12 +301,15 @@ class StorefrontCheckoutService
                         'updated_by' => $customerUser->id,
                     ]);
 
+                    $earnsCashback = app(OrderCashbackService::class)->orderQualifiesForCashback($lineSubtotal - $lockedDiscount);
+
                     foreach ($packageItems as $item) {
                         $this->createPackageOrderItem(
                             $order,
                             $item,
                             $packageDiscounts[(int) $item->id] ?? null,
                             $packageDeals[(int) $item->id] ?? null,
+                            $earnsCashback,
                         );
                     }
 
@@ -409,7 +425,7 @@ class StorefrontCheckoutService
      * @param  array{main_coupon_discount_paise: int, alternative_coupon_discount_paise: int}|null  $couponShare
      * @param  array{deal_campaign_product_id: int, regular_unit_price_paise: int, deal_unit_price_paise: int, deal_discount_paise: int}|null  $deal  Server-resolved live deal snapshot for this line
      */
-    private function createPackageOrderItem(Order $order, CartItem $item, ?array $couponShare = null, ?array $deal = null): void
+    private function createPackageOrderItem(Order $order, CartItem $item, ?array $couponShare = null, ?array $deal = null, bool $earnsCashback = true): void
     {
         $product = $item->product;
         $package = $item->package;
@@ -427,6 +443,7 @@ class StorefrontCheckoutService
         $mainCoupon = (int) ($couponShare['main_coupon_discount_paise'] ?? 0);
         $altCoupon = (int) ($couponShare['alternative_coupon_discount_paise'] ?? 0);
         $packageMilli = QuantityScale::fromDb($package->quantity);
+        $netLine = max(0, $lineSubtotal - $dealDiscount - $mainCoupon - $altCoupon);
 
         OrderItem::query()->create([
             'order_id' => $order->id,
@@ -451,7 +468,8 @@ class StorefrontCheckoutService
             'main_coupon_discount_paise' => $mainCoupon,
             'alternative_coupon_discount_paise' => $altCoupon,
             'admin_adjustment_paise' => 0,
-            'net_line_paise' => max(0, $lineSubtotal - $dealDiscount - $mainCoupon - $altCoupon),
+            'net_line_paise' => $netLine,
+            'cashback_paise' => $earnsCashback ? app(OrderCashbackService::class)->snapshotPaise($product, $netLine, $qty) : 0,
             'quantity' => QuantityScale::toDbString($qty * QuantityScale::SCALE),
             'line_subtotal_paise' => $lineSubtotal,
             'source_cart_item_id' => $item->id,

@@ -9,6 +9,7 @@ use App\Livewire\Webview\Concerns\InteractsWithWebview;
 use App\Models\CheckoutPaymentAttempt;
 use App\Models\Order;
 use App\Services\CartService;
+use App\Services\CashbackSettings;
 use App\Services\CheckoutPaymentAttemptService;
 use App\Services\WebviewCheckoutPaymentService;
 use Illuminate\Contracts\View\View;
@@ -65,16 +66,22 @@ class OrderConfirmation extends Component
             ? (DeliverySlot::tryFrom((string) $order->delivery_slot)?->label() ?? (string) $order->delivery_slot)
             : null;
 
+        $cashbackPopupPaise = $state === self::STATE_CONFIRMED && $order !== null && CashbackSettings::enabled()
+            ? (int) $order->items->sum('cashback_paise')
+            : 0;
+
         return view('webview.pages.order-confirmation', [
             'state' => $state,
             'attempt' => $attempt,
             'order' => $order,
             'slotLabel' => $slotLabel,
             'address' => $order?->delivery_address_snapshot ?? [],
+            'cashbackPopupPaise' => $cashbackPopupPaise,
         ])->layout('webview.layouts.app', [
             'title' => 'Order Confirmation — '.brand()->name(),
             'bodyClass' => 'page-confirm',
-            'styles' => ['pages', 'account-hub'],
+            'styles' => $cashbackPopupPaise > 0 ? ['pages', 'account-hub', 'cashback'] : ['pages', 'account-hub'],
+            'scripts' => $cashbackPopupPaise > 0 ? ['cashback-popup'] : [],
             'showSearch' => false,
             'showFooter' => true,
             'cartCount' => $carts->totalQuantityForUser($user),

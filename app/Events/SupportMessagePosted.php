@@ -2,9 +2,10 @@
 
 namespace App\Events;
 
+use App\Events\Concerns\BroadcastsOnQueue;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 
@@ -15,8 +16,9 @@ use Illuminate\Foundation\Events\Dispatchable;
  *
  * Internal notes are only ever sent on staff channels.
  */
-class SupportMessagePosted implements ShouldBroadcastNow, ShouldDispatchAfterCommit
+class SupportMessagePosted implements ShouldBroadcast, ShouldDispatchAfterCommit
 {
+    use BroadcastsOnQueue;
     use Dispatchable;
     use InteractsWithSockets;
 

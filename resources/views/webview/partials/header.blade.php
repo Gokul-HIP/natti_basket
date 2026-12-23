@@ -28,6 +28,9 @@
 
         <div class="header-actions">
             @livewire(\App\Livewire\Webview\HeaderAddress::class, ['opensSheet' => (bool) ($opensAddressSheet ?? false)])
+            <a class="icon-link" href="{{ route('whatsapp.webview.wallet') }}" aria-label="My wallet" data-testid="wallet-link">
+                @include('webview.partials.icon', ['name' => 'wallet', 'class' => 'icon-5'])
+            </a>
             <a class="icon-link" href="{{ route('whatsapp.webview.cart') }}" aria-label="Open basket" data-testid="cart-count" data-count-link="cart">
                 @include('webview.partials.icon', ['name' => 'shopping-basket', 'class' => 'icon-5'])
                 @if (($cartCount ?? 0) > 0)

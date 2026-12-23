@@ -35,6 +35,7 @@ class OrderDeliveryService
         private readonly OrderRefundService $refundService,
         private readonly AuditLogger $auditLogger,
         private readonly InvoiceService $invoices,
+        private readonly OrderCashbackService $cashback,
     ) {}
 
     public function assignPartner(
@@ -275,6 +276,7 @@ class OrderDeliveryService
             ]);
 
             $this->invoices->issueForDeliveredOrder($lockedOrder);
+            $this->cashback->creditForDeliveredOrder($lockedOrder, $actor);
 
             return $lockedOrder->fresh();
         }, 5);
@@ -505,21 +507,21 @@ class OrderDeliveryService
         }, 5);
 
         if ($result['created']) {
-            $paidPayment = OrderPayment::query()
+            $paidPayments = OrderPayment::query()
                 ->where('order_id', $result['order']->id)
                 ->where('captured_amount_paise', '>', 0)
                 ->where('status', 'paid')
                 ->orderByDesc('id')
-                ->first();
+                ->get();
 
-            if ($paidPayment !== null) {
+            if ($paidPayments->isNotEmpty()) {
                 $order = $result['order'];
                 $productNetSubtotalPaise = $order->merchandiseNetPaise();
                 $refundableDeliveryChargePaise = intdiv(((int) $order->delivery_charge_paise * $result['refund_pct']) + 50, 100);
                 $eligibleRefundPaise = $productNetSubtotalPaise + $refundableDeliveryChargePaise;
 
                 $alreadyCommittedPaise = (int) OrderRefund::query()
-                    ->where('order_payment_id', $paidPayment->id)
+                    ->whereIn('order_payment_id', $paidPayments->modelKeys())
                     ->whereIn('status', [
                         OrderRefundStatus::Pending->value,
                         OrderRefundStatus::Approved->value,
@@ -529,7 +531,7 @@ class OrderDeliveryService
                     ])
                     ->sum('amount_paise');
 
-                $remainingRefundablePaise = max(0, (int) $paidPayment->captured_amount_paise - $alreadyCommittedPaise);
+                $remainingRefundablePaise = max(0, (int) $paidPayments->sum('captured_amount_paise') - $alreadyCommittedPaise);
                 $refundAmount = min($eligibleRefundPaise, $remainingRefundablePaise);
 
                 if ($refundAmount > 0) {

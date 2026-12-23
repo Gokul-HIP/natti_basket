@@ -54,9 +54,12 @@ trait InteractsWithWebview
             ->get();
     }
 
-    protected function resolveSelectedAddress(User $user, ?int $preferredId = null): ?CustomerAddress
+    /**
+     * @param  Collection<int, CustomerAddress>|null  $addresses  Already loaded active addresses, to avoid reloading them.
+     */
+    protected function resolveSelectedAddress(User $user, ?int $preferredId = null, ?Collection $addresses = null): ?CustomerAddress
     {
-        $addresses = $this->activeCustomerAddresses($user);
+        $addresses ??= $this->activeCustomerAddresses($user);
 
         if ($addresses->isEmpty()) {
             session()->forget(WhatsappOrderLinkService::SESSION_CHECKOUT_ADDRESS_KEY);

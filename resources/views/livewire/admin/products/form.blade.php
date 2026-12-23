@@ -596,6 +596,59 @@
                 />
             </div>
 
+            <!-- Cashback -->
+            <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4" data-testid="product-cashback-card">
+                <h2 class="font-title-md text-primary border-b border-border-subtle pb-3">Cashback</h2>
+                <p class="text-body-sm text-outline">Credited to the customer's wallet after delivery, on the amount actually paid for this item (after coupon discounts).</p>
+
+                <div class="space-y-1.5">
+                    <label for="prod_cashback_type" class="block font-label-md text-on-surface font-semibold">Cashback type</label>
+                    <select
+                        id="prod_cashback_type"
+                        wire:model.live="cashback_type"
+                        data-testid="product-cashback-type"
+                        class="w-full rounded-control border border-input-border bg-input-bg px-3.5 py-2 text-body-md text-input-text focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15"
+                    >
+                        @foreach (\App\Enums\ProductCashbackType::options() as $value => $label)
+                            <option value="{{ $value }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    @error('cashback_type')
+                        <p class="text-body-sm text-danger">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                @if ($cashback_type === 'percent')
+                    <x-admin.input
+                        label="Cashback percent (0 – 100)"
+                        name="cashback_percent"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        wire:model="cashback_percent"
+                        placeholder="e.g. 5"
+                        data-testid="product-cashback-percent"
+                    />
+                @elseif ($cashback_type === 'fixed')
+                    <x-admin.input
+                        label="Cashback per unit (₹)"
+                        name="cashback_fixed_rupees"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        wire:model="cashback_fixed_rupees"
+                        placeholder="e.g. 10"
+                        data-testid="product-cashback-fixed"
+                    />
+                    <p class="text-body-sm text-outline" data-testid="product-cashback-fixed-help">
+                        Multiplied by the number of packs ordered, not by weight. Example: 8 packs of 5 kg at ₹5 per unit = 8 × ₹5 = ₹40.
+                    </p>
+                @endif
+
+                <p class="text-body-sm text-outline" data-testid="product-cashback-destination">Cashback is credited to the customer wallet.</p>
+            </div>
+
             <!-- Status & Visibility -->
             <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
                 <h2 class="font-title-md text-primary border-b border-border-subtle pb-3">Storefront Status</h2>

@@ -97,6 +97,8 @@
                             </div>
                         </dl>
 
+                        <x-cashback-hint :hint="$cashbackHint" />
+
                         @if ($totals['below_minimum'])
                             <div class="min-note" data-testid="cart-minimum-note">
                                 @include('webview.partials.icon', ['name' => 'info', 'class' => 'icon-4 icon-fill'])

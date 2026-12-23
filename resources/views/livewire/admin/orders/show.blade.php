@@ -269,6 +269,33 @@
                     @endcan
                 @endif
 
+                @if ((int) $order->wallet_paise > 0 || $cashbackSummary['earned_paise'] > 0)
+                    <div class="mb-3 grid grid-cols-1 gap-2 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3 text-sm sm:grid-cols-3" data-testid="order-wallet-cashback">
+                        @if ((int) $order->wallet_paise > 0)
+                            <div>
+                                <span class="block text-xs text-[var(--nb-text-secondary)]">Paid from wallet</span>
+                                <b data-testid="order-wallet-used">₹{{ number_format($order->wallet_paise / 100, 2) }}</b>
+                            </div>
+                        @endif
+                        @if ($cashbackSummary['earned_paise'] > 0)
+                            <div>
+                                <span class="block text-xs text-[var(--nb-text-secondary)]">Cashback earned</span>
+                                <b data-testid="order-cashback-earned">₹{{ number_format($cashbackSummary['earned_paise'] / 100, 2) }}</b>
+                                <span class="text-xs text-[var(--nb-text-secondary)]" data-testid="order-cashback-state">
+                                    {{ $cashbackSummary['credited'] ? '(credited)' : ($cashbackSummary['cancelled'] ? '(cancelled — order was cancelled before delivery)' : '(credited after delivery)') }}
+                                </span>
+                            </div>
+                            <div>
+                                <span class="block text-xs text-[var(--nb-text-secondary)]">Cashback reversed</span>
+                                <b data-testid="order-cashback-reversed">₹{{ number_format($cashbackSummary['reversed_paise'] / 100, 2) }}</b>
+                                @foreach ($cashbackSummary['reversal_reasons'] as $reason)
+                                    <span class="block text-xs text-[var(--nb-text-secondary)]" data-testid="order-cashback-reversal-reason">{{ $reason }}</span>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+                @endif
+
                 <div class="space-y-2 text-sm">
                     @forelse ($order->payments as $payment)
                         <div class="rounded-lg border border-[var(--nb-border)] p-3">
@@ -373,11 +400,12 @@
                                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Refund To</label>
                                 <select wire:model="refundDestination" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm">
                                     @foreach ($refundDestinations as $destination)
-                                        <option value="{{ $destination->value }}" @disabled(! $destination->isSelectable())>
-                                            {{ $destination->label() }}{{ $destination->isSelectable() ? '' : ' (coming soon)' }}
-                                        </option>
+                                        <option value="{{ $destination->value }}">{{ $destination->label() }}</option>
                                     @endforeach
                                 </select>
+                                @if ((int) $order->wallet_paise > 0)
+                                    <p class="mt-1 text-xs text-[var(--nb-text-secondary)]">The part of this order paid from the store wallet always returns to the wallet.</p>
+                                @endif
                             </div>
                             <div>
                                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Reason</label>

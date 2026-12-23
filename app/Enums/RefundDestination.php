@@ -22,12 +22,4 @@ enum RefundDestination: string
     {
         return self::options()[$this->value];
     }
-
-    /**
-     * Wallet refunds stay disabled until the wallet ledger ships (Stage C).
-     */
-    public function isSelectable(): bool
-    {
-        return $this === self::OriginalMethod;
-    }
 }

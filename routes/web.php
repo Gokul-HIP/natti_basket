@@ -23,6 +23,7 @@ use App\Livewire\Admin\AuditLogs\Index as AuditLogsIndex;
 use App\Livewire\Admin\Blogs\Form as BlogForm;
 use App\Livewire\Admin\Blogs\Index as BlogsIndex;
 use App\Livewire\Admin\Blogs\Preview as BlogPreview;
+use App\Livewire\Admin\Cashback\Index as CashbackIndex;
 use App\Livewire\Admin\Categories\Index as CategoriesIndex;
 use App\Livewire\Admin\Coupons\Index as CouponsIndex;
 use App\Livewire\Admin\Customers\AddressesIndex as CustomerAddressesIndex;
@@ -120,6 +121,7 @@ use App\Livewire\Webview\Cart as WebviewCart;
 use App\Livewire\Webview\Checkout as WebviewCheckout;
 use App\Livewire\Webview\OrderConfirmation as WebviewOrderConfirmation;
 use App\Livewire\Webview\Shop as WebviewShop;
+use App\Livewire\Webview\Wallet as WebviewWallet;
 use App\Services\SystemSettingService;
 use Illuminate\Support\Facades\Route;
 
@@ -145,6 +147,7 @@ Route::middleware([EnsureWebviewSession::class])->group(function (): void {
     Route::livewire('/w/cart', WebviewCart::class)->name('whatsapp.webview.cart');
     Route::livewire('/w/address', WebviewAddress::class)->name('whatsapp.webview.address');
     Route::livewire('/w/checkout', WebviewCheckout::class)->name('whatsapp.webview.checkout');
+    Route::livewire('/w/wallet', WebviewWallet::class)->name('whatsapp.webview.wallet');
     Route::livewire('/w/order-confirmation/{publicReference}', WebviewOrderConfirmation::class)
         ->where('publicReference', '[A-Za-z0-9_-]*[A-Za-z_-][A-Za-z0-9_-]*')
         ->name('whatsapp.webview.order-confirmation');
@@ -283,6 +286,10 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
         Route::livewire('/coupons', CouponsIndex::class)
             ->middleware('permission:coupons.view')
             ->name('coupons.index');
+
+        Route::livewire('/cashback', CashbackIndex::class)
+            ->middleware('permission:cashback.view')
+            ->name('cashback.index');
 
         Route::livewire('/deals', DealsIndex::class)
             ->middleware('permission:deals.view')

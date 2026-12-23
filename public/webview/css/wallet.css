@@ -1,0 +1,79 @@
+/* /w/wallet: read-only wallet balance and history. */
+
+.page-wallet .wallet-balance {
+  margin-bottom: 1.5rem;
+}
+
+.page-wallet .wallet-balance .eyebrow {
+  margin: 0 0 0.25rem;
+  color: color-mix(in oklch, var(--primary-foreground) 85%, transparent);
+}
+
+.page-wallet .wallet-balance__amount {
+  margin: 0;
+}
+
+.page-wallet .wallet-history-section > .eyebrow {
+  margin: 0 0 0.75rem;
+}
+
+.page-wallet .wallet-history {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page-wallet .wallet-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+}
+
+.page-wallet .wallet-history li > div {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.page-wallet .wallet-history li > div:last-child {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.page-wallet .wallet-history span {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.page-wallet .wallet-history .is-good {
+  color: var(--primary);
+}
+
+.page-wallet .wallet-pending {
+  margin-bottom: 1.5rem;
+}
+
+.page-wallet .wallet-pending > .eyebrow {
+  margin: 0 0 0.5rem;
+}
+
+.page-wallet .wallet-pending .wallet-history + .wallet-history {
+  margin-top: 0.5rem;
+}
+
+.page-wallet .wallet-history em {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-style: normal;
+}
+
+.page-wallet .wallet-pagination {
+  margin-top: 1rem;
+}

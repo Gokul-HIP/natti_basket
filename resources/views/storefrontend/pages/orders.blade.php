@@ -475,6 +475,25 @@
                                 <span>Grand Total</span>
                                 <b>{{ OrdersPage::formatPaise((int) $detail->payable_amount_paise) }}</b>
                             </div>
+                            @if ((int) $detail->wallet_paise > 0)
+                                <div class="payment-summary__total" data-testid="order-detail-wallet">
+                                    <span>Paid from wallet</span>
+                                    <b>{{ OrdersPage::formatPaise((int) $detail->wallet_paise) }}</b>
+                                </div>
+                            @endif
+                            @php $cashbackNotice = app(\App\Services\OrderCashbackService::class)->customerNoticeFor($detail); @endphp
+                            @if ($cashbackNotice !== null)
+                                <div class="payment-summary__total" data-testid="order-detail-cashback">
+                                    @if ($cashbackNotice['state'] === 'credited')
+                                        <span>Cashback credited</span>
+                                    @elseif ($cashbackNotice['state'] === 'cancelled')
+                                        <span data-testid="order-detail-cashback-cancelled">Cashback cancelled — order was cancelled</span>
+                                    @else
+                                        <span>Cashback to be credited after delivery</span>
+                                    @endif
+                                    <b>{{ OrdersPage::formatPaise($cashbackNotice['amount_paise']) }}</b>
+                                </div>
+                            @endif
                         </section>
 
                         @if ($detail->refunds->isNotEmpty())

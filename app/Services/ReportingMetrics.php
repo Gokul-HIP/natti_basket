@@ -155,6 +155,77 @@ class ReportingMetrics
     }
 
     /**
+     * Net revenue (same rules as netRevenuePaise) for many contiguous half-open [start, end) buckets in two
+     * queries instead of two per bucket. Used by the dashboard chart.
+     *
+     * @param  list<array{0: Carbon, 1: Carbon}>  $buckets
+     * @return list<int>
+     */
+    public function netRevenueByBucket(array $buckets): array
+    {
+        $totals = array_fill(0, count($buckets), 0);
+        if ($buckets === []) {
+            return [];
+        }
+
+        $rangeStart = $buckets[0][0];
+        $rangeEnd = $buckets[count($buckets) - 1][1];
+
+        $payments = OrderPayment::query()
+            ->where('status', OrderPaymentRecordStatus::Paid->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('paid_at')
+            ->where('paid_at', '>=', $rangeStart)
+            ->where('paid_at', '<', $rangeEnd)
+            ->get(['paid_at', 'captured_amount_paise']);
+
+        foreach ($payments as $payment) {
+            $index = $this->bucketIndex($buckets, $payment->paid_at);
+            if ($index !== null) {
+                $totals[$index] += (int) $payment->captured_amount_paise;
+            }
+        }
+
+        $refunds = OrderRefund::query()
+            ->where('status', OrderRefundStatus::Processed->value)
+            ->where('is_sandbox', false)
+            ->whereNotNull('processed_at')
+            ->where('processed_at', '>=', $rangeStart)
+            ->where('processed_at', '<', $rangeEnd)
+            ->get(['processed_at', 'amount_paise']);
+
+        foreach ($refunds as $refund) {
+            $index = $this->bucketIndex($buckets, $refund->processed_at);
+            if ($index !== null) {
+                $totals[$index] -= (int) $refund->amount_paise;
+            }
+        }
+
+        return $totals;
+    }
+
+    /**
+     * Index of the half-open bucket that contains the moment, or null.
+     *
+     * @param  list<array{0: Carbon, 1: Carbon}>  $buckets
+     */
+    public function bucketIndex(array $buckets, \DateTimeInterface|string|null $moment): ?int
+    {
+        if ($moment === null) {
+            return null;
+        }
+
+        $timestamp = Carbon::parse($moment)->getTimestamp();
+        foreach ($buckets as $index => [$start, $end]) {
+            if ($timestamp >= $start->getTimestamp() && $timestamp < $end->getTimestamp()) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Captured non-sandbox payment totals grouped by order source_channel (using paid_at event date).
      *
      * @return Collection<string, object{channel: string, order_count: int|string, revenue_paise: int|string}>

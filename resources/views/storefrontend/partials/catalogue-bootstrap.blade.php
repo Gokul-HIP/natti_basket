@@ -9,27 +9,32 @@
     $cartService = app(\App\Services\CartService::class);
     $settings = app(\App\Services\SystemSettingService::class);
     $cartAuthenticated = auth()->check();
+    // The cart page already priced the basket for this render; every other page prices it here, once.
     $cartSummary = $cartAuthenticated
-        ? $cartService->summarizeForUser(auth()->user())
+        ? (isset($cartSummary) && is_array($cartSummary) ? $cartSummary : $cartService->summarizeForUser(auth()->user()))
         : null;
     $cartQtyMap = $cartAuthenticated
-        ? $cartService->quantityMapForUser(auth()->user())
+        ? $cartService->quantityMapFromLines($cartSummary['lines'] ?? [])
         : [];
     $cartCount = $cartAuthenticated
         ? (int) ($cartSummary['total_quantity'] ?? 0)
         : 0;
 
     $lastMinutePayload = [];
-    try {
-        $catalogueService = app(\App\Services\StorefrontCatalogueService::class);
-        $cartProductIds = collect($cartSummary['lines'] ?? [])->pluck('product_id')->all();
-        $lastMinutePayload = app(\App\Services\LastMinuteAdditionService::class)->presentForCart(
-            $catalogueService,
-            $cartService,
-            $cartProductIds,
-        );
-    } catch (\Throwable) {
-        $lastMinutePayload = [];
+    if (isset($lastMinuteProducts) && is_array($lastMinuteProducts)) {
+        $lastMinutePayload = $lastMinuteProducts;
+    } else {
+        try {
+            $catalogueService = app(\App\Services\StorefrontCatalogueService::class);
+            $cartProductIds = collect($cartSummary['lines'] ?? [])->pluck('product_id')->all();
+            $lastMinutePayload = app(\App\Services\LastMinuteAdditionService::class)->presentForCart(
+                $catalogueService,
+                $cartService,
+                $cartProductIds,
+            );
+        } catch (\Throwable) {
+            $lastMinutePayload = [];
+        }
     }
 @endphp
 <script type="application/json" id="naati-catalogue-data">

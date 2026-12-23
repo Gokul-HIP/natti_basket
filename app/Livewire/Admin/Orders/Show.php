@@ -14,6 +14,7 @@ use App\Models\OrderPayment;
 use App\Models\OrderRefund;
 use App\Services\AssignmentEligibilityService;
 use App\Services\OrderAdminDiscountAdjustmentService;
+use App\Services\OrderCashbackService;
 use App\Services\OrderDeliveryService;
 use App\Services\OrderFulfillmentService;
 use App\Services\OrderPaymentService;
@@ -443,6 +444,7 @@ class Show extends Component
             'failureReasons' => DeliveryFailureReason::options(),
             'refundDestinations' => RefundDestination::cases(),
             'refundableRemainingPaise' => $refundService->refundableRemainingPaise($order),
+            'cashbackSummary' => app(OrderCashbackService::class)->summaryFor($order),
         ])->layout('layouts.admin', [
             'title' => "Order {$order->order_code}",
             'breadcrumbs' => [

@@ -14,9 +14,11 @@ use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderRefundStatus;
 use App\Enums\OrderStatus;
 use App\Enums\RazorpayPaymentStatus;
+use App\Enums\WalletTransactionSource;
 use App\Events\AdminOperationalAlertOccurred;
 use App\Events\CheckoutOrderPaid;
 use App\Exceptions\CartStockException;
+use App\Exceptions\InsufficientWalletBalanceException;
 use App\Models\Cart;
 use App\Models\CartGiftClaim;
 use App\Models\CartItem;
@@ -41,6 +43,9 @@ use Throwable;
 
 class CheckoutPaymentAttemptService
 {
+    /** Razorpay will not create an order below this amount. */
+    public const MINIMUM_GATEWAY_CHARGE_PAISE = 100;
+
     /** failure_code stored on an attempt whose capture was voided because the final payable changed. */
     public const FAILURE_PAYABLE_AMOUNT_CHANGED = 'payable_amount_changed';
 
@@ -70,6 +75,7 @@ class CheckoutPaymentAttemptService
         private readonly OrderPaymentService $payments,
         private readonly OrderLifecycleService $lifecycle,
         private readonly AuditLogger $auditLogger,
+        private readonly WalletService $wallets,
     ) {}
 
     private function razorpay(): RazorpayPaymentGateway
@@ -87,7 +93,8 @@ class CheckoutPaymentAttemptService
      *     delivery_instructions?: ?string,
      *     payment_method: string,
      *     idempotency_key: string,
-     *     coupon_code?: string|null
+     *     coupon_code?: string|null,
+     *     use_wallet?: bool
      * }  $data
      * @return array{attempt: CheckoutPaymentAttempt, key_id: string}
      */
@@ -102,7 +109,13 @@ class CheckoutPaymentAttemptService
             ->first();
 
         if ($existing !== null) {
-            if ((int) $existing->amount_paise !== (int) $prepared['payable_amount_paise']
+            if ((int) $existing->wallet_paise !== (int) $prepared['wallet_paise']
+                && (int) $existing->amount_paise + (int) $existing->wallet_paise === (int) $prepared['payable_amount_paise']) {
+                throw InsufficientWalletBalanceException::balanceChanged();
+            }
+
+            if ((int) $existing->amount_paise !== (int) $prepared['gateway_amount_paise']
+                || (int) $existing->wallet_paise !== (int) $prepared['wallet_paise']
                 || $existing->cart_fingerprint !== $prepared['cart_fingerprint']) {
                 throw ValidationException::withMessages([
                     'idempotency_key' => 'Idempotency key already used with a different checkout.',
@@ -129,17 +142,20 @@ class CheckoutPaymentAttemptService
         $remoteOrderId = null;
         $gatewaySnapshot = null;
 
-        if ($this->gateway->isSandbox()) {
+        if ($prepared['gateway_amount_paise'] === 0) {
+            // The wallet covers the whole order: no gateway order exists and none is needed.
+            $gatewaySnapshot = ['wallet_only' => true];
+        } elseif ($this->gateway->isSandbox()) {
             $remoteOrderId = 'sandbox_order_'.substr(hash('sha256', $publicReference.'|'.$cleanKey), 0, 24);
             $gatewaySnapshot = [
                 'id' => $remoteOrderId,
-                'amount' => $prepared['payable_amount_paise'],
+                'amount' => $prepared['gateway_amount_paise'],
                 'currency' => 'INR',
                 'sandbox' => true,
             ];
         } else {
             $remote = $this->razorpay()->createRemoteOrderByAmount(
-                $prepared['payable_amount_paise'],
+                $prepared['gateway_amount_paise'],
                 $receipt,
                 [
                     'public_reference' => $publicReference,
@@ -165,7 +181,8 @@ class CheckoutPaymentAttemptService
                 'pricing_snapshot' => $prepared['pricing_snapshot'],
                 'checkout_snapshot' => $prepared['checkout_snapshot'],
                 'razorpay_order_id' => $remoteOrderId,
-                'amount_paise' => $prepared['payable_amount_paise'],
+                'amount_paise' => $prepared['gateway_amount_paise'],
+                'wallet_paise' => $prepared['wallet_paise'],
                 'currency' => 'INR',
                 'status' => CheckoutPaymentAttemptStatus::Initiated,
                 'idempotency_key' => $cleanKey,
@@ -203,7 +220,8 @@ class CheckoutPaymentAttemptService
      *     delivery_instructions?: ?string,
      *     payment_method: string,
      *     idempotency_key: string,
-     *     coupon_code?: string|null
+     *     coupon_code?: string|null,
+     *     use_wallet?: bool
      * }  $data
      */
     public function initiateAndCompleteSandbox(User $customerUser, array $data): Order
@@ -214,7 +232,9 @@ class CheckoutPaymentAttemptService
 
         $started = $this->initiate($customerUser, $data);
         $attempt = $started['attempt'];
-        $paymentId = 'sandbox_pay_'.substr(hash('sha256', $attempt->public_reference.'|pay'), 0, 24);
+        $paymentId = (int) $attempt->amount_paise > 0
+            ? 'sandbox_pay_'.substr(hash('sha256', $attempt->public_reference.'|pay'), 0, 24)
+            : '';
 
         $outcome = $this->acceptVerifiedCapture(
             $customerUser,
@@ -223,7 +243,7 @@ class CheckoutPaymentAttemptService
             (int) $attempt->amount_paise,
             'INR',
             ['id' => $paymentId, 'status' => 'captured', 'sandbox' => true],
-            'signature',
+            $paymentId === '' ? 'wallet' : 'signature',
         );
 
         if ($outcome['order'] === null) {
@@ -251,7 +271,7 @@ class CheckoutPaymentAttemptService
         string $verifiedVia,
     ): array {
         $razorpayPaymentId = trim($razorpayPaymentId);
-        if ($razorpayPaymentId === '') {
+        if ($razorpayPaymentId === '' && $capturedPaise > 0) {
             throw ValidationException::withMessages([
                 'payment' => 'A Razorpay payment id is required.',
             ]);
@@ -318,18 +338,49 @@ class CheckoutPaymentAttemptService
                 }
 
                 $customerUser = $this->customerUserFor($locked);
+                $walletPaise = (int) $locked->wallet_paise;
 
+                // Placing the order and spending the wallet share one savepoint: if the balance changed since
+                // checkout began, the order is rolled back and the capture is returned like any unfulfilled one.
                 try {
-                    $order = $this->checkout->placeStorefrontOrder($customerUser, [
-                        'customer_address_id' => (int) $locked->customer_address_id,
-                        'scheduled_delivery_date' => $locked->scheduled_delivery_date?->toDateString() ?? (string) $locked->scheduled_delivery_date,
-                        'delivery_slot' => $locked->delivery_slot instanceof DeliverySlot
-                            ? $locked->delivery_slot->value
-                            : (string) $locked->delivery_slot,
-                        'delivery_instructions' => $locked->delivery_instructions,
-                        'idempotency_key' => 'paid-'.$locked->public_reference,
-                        'coupon_code' => $locked->entered_coupon_code,
-                    ]);
+                    $placed = DB::transaction(function () use ($locked, $customerUser, $capturedPaise, $walletPaise): array {
+                        $order = $this->checkout->placeStorefrontOrder($customerUser, [
+                            'customer_address_id' => (int) $locked->customer_address_id,
+                            'scheduled_delivery_date' => $locked->scheduled_delivery_date?->toDateString() ?? (string) $locked->scheduled_delivery_date,
+                            'delivery_slot' => $locked->delivery_slot instanceof DeliverySlot
+                                ? $locked->delivery_slot->value
+                                : (string) $locked->delivery_slot,
+                            'delivery_instructions' => $locked->delivery_instructions,
+                            'idempotency_key' => 'paid-'.$locked->public_reference,
+                            'coupon_code' => $locked->entered_coupon_code,
+                            'wallet_paise' => $walletPaise,
+                        ]);
+
+                        // The order is repriced live above. It may only become paid when that final
+                        // server-calculated amount equals what the customer authorised: the verified capture plus the wallet share.
+                        $priceMatches = (int) $order->payable_amount_paise === $capturedPaise + $walletPaise
+                            && (int) $order->wallet_paise === $walletPaise;
+
+                        if (! $priceMatches && $capturedPaise === 0) {
+                            throw ValidationException::withMessages([
+                                'cart' => 'Prices changed while you were checking out. Please review your cart and try again.',
+                            ]);
+                        }
+
+                        if ($priceMatches && $walletPaise > 0) {
+                            $this->wallets->debit(
+                                $customerUser,
+                                $walletPaise,
+                                WalletTransactionSource::OrderPayment,
+                                'wallet-order-'.$locked->public_reference,
+                                "Paid for order {$order->order_code}",
+                                $order,
+                            );
+                        }
+
+                        return ['order' => $order, 'price_matches' => $priceMatches];
+                    });
+                    $order = $placed['order'];
                 } catch (ValidationException $exception) {
                     // The order transaction has already rolled back to its savepoint. The money is
                     // captured, so record that fact and return it rather than losing it.
@@ -344,9 +395,7 @@ class CheckoutPaymentAttemptService
                     );
                 }
 
-                // The order is repriced live above. It may only become paid when that final
-                // server-calculated amount equals the verified captured amount.
-                if ((int) $order->payable_amount_paise !== $capturedPaise) {
+                if (! $placed['price_matches']) {
                     return $this->voidOrderForCapturedAmountMismatch(
                         $actor,
                         $locked,
@@ -358,61 +407,101 @@ class CheckoutPaymentAttemptService
                     );
                 }
 
-                $method = $this->capturedPaymentMethod($locked, $snapshot);
+                $method = $capturedPaise > 0
+                    ? $this->capturedPaymentMethod($locked, $snapshot)
+                    : OrderPaymentMethod::Wallet;
 
-                $payloadHash = hash('sha256', (string) json_encode([
-                    'checkout_payment_attempt_id' => $locked->id,
-                    'order_id' => $order->id,
-                    'amount_paise' => (int) $locked->amount_paise,
-                ]));
+                // The wallet tender is recorded first so the gateway payment stays the newest payment row.
+                $walletPayment = null;
+                if ($walletPaise > 0) {
+                    $walletPayment = OrderPayment::query()->create([
+                        'payment_reference' => $this->sequences->nextCode('payment_reference', 'NB-PAY-', 5),
+                        'order_id' => $order->id,
+                        'payment_method' => OrderPaymentMethod::Wallet,
+                        'gateway' => 'wallet',
+                        'is_sandbox' => false,
+                        'status' => OrderPaymentRecordStatus::Paid,
+                        'expected_amount_paise' => $walletPaise,
+                        'captured_amount_paise' => $walletPaise,
+                        'gateway_payment_id' => 'wallet-'.$locked->public_reference,
+                        'paid_at' => now(),
+                        'idempotency_key' => 'wallet-'.$locked->public_reference,
+                        'payload_hash' => hash('sha256', (string) json_encode([
+                            'checkout_payment_attempt_id' => $locked->id,
+                            'order_id' => $order->id,
+                            'wallet_paise' => $walletPaise,
+                        ])),
+                        'created_by' => $actor->id,
+                    ]);
 
-                $payment = OrderPayment::query()->create([
-                    'payment_reference' => $this->sequences->nextCode('payment_reference', 'NB-PAY-', 5),
-                    'order_id' => $order->id,
-                    'payment_method' => $method,
-                    'gateway' => $this->gateway->isSandbox() ? 'sandbox' : 'razorpay',
-                    'is_sandbox' => $this->gateway->isSandbox(),
-                    'status' => OrderPaymentRecordStatus::Paid,
-                    'expected_amount_paise' => $locked->amount_paise,
-                    'captured_amount_paise' => $capturedPaise,
-                    'gateway_order_id' => $locked->razorpay_order_id,
-                    'gateway_payment_id' => $razorpayPaymentId,
-                    'paid_at' => now(),
-                    'idempotency_key' => 'capture-'.$locked->public_reference,
-                    'payload_hash' => $payloadHash,
-                    'created_by' => $actor->id,
-                ]);
+                    OrderPaymentEvent::query()->create([
+                        'order_payment_id' => $walletPayment->id,
+                        'event_type' => 'captured',
+                        'from_status' => OrderPaymentRecordStatus::Initiated->value,
+                        'to_status' => OrderPaymentRecordStatus::Paid->value,
+                        'notes' => 'Paid from the customer store wallet.',
+                        'actor_user_id' => $actor->id,
+                        'processing_status' => 'processed',
+                        'processed_at' => now(),
+                    ]);
+                }
 
-                $razorpayRow = RazorpayPayment::query()->create([
-                    'order_id' => $order->id,
-                    'order_payment_id' => $payment->id,
-                    'attempt_no' => 1,
-                    'attempt_reference' => 'checkout-'.$locked->public_reference,
-                    'razorpay_order_id' => $locked->razorpay_order_id,
-                    'razorpay_payment_id' => $razorpayPaymentId,
-                    'amount_paise' => (int) $locked->amount_paise,
-                    'currency' => 'INR',
-                    'status' => RazorpayPaymentStatus::Captured,
-                    'is_winning_capture' => true,
-                    'signature_verified_at' => $verifiedVia === 'signature' ? now() : null,
-                    'webhook_verified_at' => $verifiedVia === 'webhook' ? now() : null,
-                    'captured_at' => now(),
-                    'idempotency_key' => 'capture-'.$locked->public_reference,
-                    'gateway_response_snapshot' => $snapshot,
-                ]);
+                $payment = $walletPayment;
+                if ($capturedPaise > 0) {
+                    $payloadHash = hash('sha256', (string) json_encode([
+                        'checkout_payment_attempt_id' => $locked->id,
+                        'order_id' => $order->id,
+                        'amount_paise' => (int) $locked->amount_paise,
+                    ]));
 
-                OrderPaymentEvent::query()->create([
-                    'order_payment_id' => $payment->id,
-                    'razorpay_payment_id' => $razorpayRow->id,
-                    'event_type' => 'captured',
-                    'from_status' => OrderPaymentRecordStatus::Initiated->value,
-                    'to_status' => OrderPaymentRecordStatus::Paid->value,
-                    'raw_payload' => $snapshot,
-                    'notes' => 'Server-verified pre-order Razorpay capture.',
-                    'actor_user_id' => $actor->id,
-                    'processing_status' => 'processed',
-                    'processed_at' => now(),
-                ]);
+                    $payment = OrderPayment::query()->create([
+                        'payment_reference' => $this->sequences->nextCode('payment_reference', 'NB-PAY-', 5),
+                        'order_id' => $order->id,
+                        'payment_method' => $method,
+                        'gateway' => $this->gateway->isSandbox() ? 'sandbox' : 'razorpay',
+                        'is_sandbox' => $this->gateway->isSandbox(),
+                        'status' => OrderPaymentRecordStatus::Paid,
+                        'expected_amount_paise' => $locked->amount_paise,
+                        'captured_amount_paise' => $capturedPaise,
+                        'gateway_order_id' => $locked->razorpay_order_id,
+                        'gateway_payment_id' => $razorpayPaymentId,
+                        'paid_at' => now(),
+                        'idempotency_key' => 'capture-'.$locked->public_reference,
+                        'payload_hash' => $payloadHash,
+                        'created_by' => $actor->id,
+                    ]);
+
+                    $razorpayRow = RazorpayPayment::query()->create([
+                        'order_id' => $order->id,
+                        'order_payment_id' => $payment->id,
+                        'attempt_no' => 1,
+                        'attempt_reference' => 'checkout-'.$locked->public_reference,
+                        'razorpay_order_id' => $locked->razorpay_order_id,
+                        'razorpay_payment_id' => $razorpayPaymentId,
+                        'amount_paise' => (int) $locked->amount_paise,
+                        'currency' => 'INR',
+                        'status' => RazorpayPaymentStatus::Captured,
+                        'is_winning_capture' => true,
+                        'signature_verified_at' => $verifiedVia === 'signature' ? now() : null,
+                        'webhook_verified_at' => $verifiedVia === 'webhook' ? now() : null,
+                        'captured_at' => now(),
+                        'idempotency_key' => 'capture-'.$locked->public_reference,
+                        'gateway_response_snapshot' => $snapshot,
+                    ]);
+
+                    OrderPaymentEvent::query()->create([
+                        'order_payment_id' => $payment->id,
+                        'razorpay_payment_id' => $razorpayRow->id,
+                        'event_type' => 'captured',
+                        'from_status' => OrderPaymentRecordStatus::Initiated->value,
+                        'to_status' => OrderPaymentRecordStatus::Paid->value,
+                        'raw_payload' => $snapshot,
+                        'notes' => 'Server-verified pre-order Razorpay capture.',
+                        'actor_user_id' => $actor->id,
+                        'processing_status' => 'processed',
+                        'processed_at' => now(),
+                    ]);
+                }
 
                 $previousOrderPaymentStatus = $order->payment_status->value;
                 $previousOrderStatus = $order->order_status->value;
@@ -431,7 +520,7 @@ class CheckoutPaymentAttemptService
                     'status' => CheckoutPaymentAttemptStatus::Completed,
                     'payment_method' => $method,
                     'order_id' => $order->id,
-                    'razorpay_payment_id' => $razorpayPaymentId,
+                    'razorpay_payment_id' => $razorpayPaymentId !== '' ? $razorpayPaymentId : null,
                     'signature_verified_at' => $verifiedVia === 'signature' ? now() : $locked->signature_verified_at,
                     'webhook_verified_at' => $verifiedVia === 'webhook' ? now() : $locked->webhook_verified_at,
                     'gateway_response_snapshot' => $snapshot,
@@ -510,16 +599,18 @@ class CheckoutPaymentAttemptService
                 dedupeKey: 'order.placed:'.$result['order']->id,
             );
 
-            AdminOperationalAlertOccurred::dispatch(
-                type: AdminNotificationType::PaymentCaptured,
-                title: 'Payment captured',
-                message: "Payment captured for order {$result['order']->order_code}.",
-                actionUrl: route('admin.orders.show', $result['order']),
-                relatedType: Order::class,
-                relatedId: $result['order']->id,
-                meta: ['razorpay_payment_id' => $razorpayPaymentId],
-                dedupeKey: 'payment.captured:'.$result['order']->id.':'.$razorpayPaymentId,
-            );
+            if ($razorpayPaymentId !== '') {
+                AdminOperationalAlertOccurred::dispatch(
+                    type: AdminNotificationType::PaymentCaptured,
+                    title: 'Payment captured',
+                    message: "Payment captured for order {$result['order']->order_code}.",
+                    actionUrl: route('admin.orders.show', $result['order']),
+                    relatedType: Order::class,
+                    relatedId: $result['order']->id,
+                    meta: ['razorpay_payment_id' => $razorpayPaymentId],
+                    dedupeKey: 'payment.captured:'.$result['order']->id.':'.$razorpayPaymentId,
+                );
+            }
         }
 
         if (($result['outcome'] ?? null) === 'mismatch') {
@@ -591,21 +682,26 @@ class CheckoutPaymentAttemptService
         string $failureCode,
         string $reason,
     ): array {
+        // A wallet-only checkout captured nothing, so there is nothing to send back to a gateway.
+        $hasCapture = $capturedPaise > 0;
+
         $attempt->update([
             'status' => CheckoutPaymentAttemptStatus::Failed,
             'failed_at' => now(),
             'failure_code' => $failureCode,
             'failure_message' => mb_substr($reason, 0, 500),
-            'razorpay_payment_id' => $razorpayPaymentId,
-            'gateway_response_snapshot' => array_merge($snapshot, [
-                'unfulfilled_refund' => [
-                    'status' => 'pending',
-                    'captured_paise' => $capturedPaise,
-                ],
-            ]),
+            'razorpay_payment_id' => $razorpayPaymentId !== '' ? $razorpayPaymentId : null,
+            'gateway_response_snapshot' => $hasCapture
+                ? array_merge($snapshot, [
+                    'unfulfilled_refund' => [
+                        'status' => 'pending',
+                        'captured_paise' => $capturedPaise,
+                    ],
+                ])
+                : $snapshot,
         ]);
 
-        return ['outcome' => 'unfulfilled', 'order' => null, 'auto_refund' => false, 'payment' => null, 'unfulfilled' => true];
+        return ['outcome' => 'unfulfilled', 'order' => null, 'auto_refund' => false, 'payment' => null, 'unfulfilled' => $hasCapture];
     }
 
     /**
@@ -717,6 +813,9 @@ class CheckoutPaymentAttemptService
     ): array {
         $finalPayablePaise = (int) $order->payable_amount_paise;
         $note = "Final payable {$finalPayablePaise} paise differs from captured {$capturedPaise} paise (checkout attempt {$attempt->public_reference}).";
+
+        // The wallet is only debited once the price is confirmed, so a voided order never holds wallet money.
+        $order->update(['wallet_paise' => 0]);
 
         $pendingRedemptions = CouponRedemption::query()
             ->where('order_id', $order->id)
@@ -1112,7 +1211,8 @@ class CheckoutPaymentAttemptService
      *     delivery_instructions?: ?string,
      *     payment_method: string,
      *     idempotency_key: string,
-     *     coupon_code?: string|null
+     *     coupon_code?: string|null,
+     *     use_wallet?: bool
      * }  $data
      * @return array{
      *     profile: CustomerProfile,
@@ -1125,6 +1225,8 @@ class CheckoutPaymentAttemptService
      *     entered_coupon_code: ?string,
      *     cart_fingerprint: string,
      *     payable_amount_paise: int,
+     *     wallet_paise: int,
+     *     gateway_amount_paise: int,
      *     pricing_snapshot: array<string, mixed>,
      *     checkout_snapshot: array<string, mixed>,
      *     idempotency_key: string
@@ -1268,6 +1370,12 @@ class CheckoutPaymentAttemptService
         $payable = $merchandisePaise - $promoDiscountPaise + $deliveryChargePaise;
         $fingerprint = $this->cartFingerprintForUser($customerUser, $enteredCouponCode);
 
+        $walletPaise = $this->walletShareFor($customerUser, (bool) ($data['use_wallet'] ?? false), $payable);
+        $gatewayAmountPaise = $payable - $walletPaise;
+        if ($gatewayAmountPaise === 0) {
+            $method = OrderPaymentMethod::Wallet;
+        }
+
         return [
             'profile' => $profile,
             'cart' => $cart,
@@ -1279,6 +1387,8 @@ class CheckoutPaymentAttemptService
             'entered_coupon_code' => $enteredCouponCode,
             'cart_fingerprint' => $fingerprint,
             'payable_amount_paise' => $payable,
+            'wallet_paise' => $walletPaise,
+            'gateway_amount_paise' => $gatewayAmountPaise,
             'pricing_snapshot' => [
                 'merchandise_subtotal_paise' => $merchandisePaise,
                 'discount_paise' => $promoDiscountPaise,
@@ -1286,6 +1396,8 @@ class CheckoutPaymentAttemptService
                 'deal_discount_paise' => (int) $priced['deal_discount_paise'],
                 'delivery_charge_paise' => $deliveryChargePaise,
                 'payable_amount_paise' => $payable,
+                'wallet_paise' => $walletPaise,
+                'gateway_amount_paise' => $gatewayAmountPaise,
                 'applied_coupon_code' => $priced['coupon']?->code,
                 'promotion_snapshot' => $priced['promotion_snapshot'] ?? null,
             ],
@@ -1299,6 +1411,34 @@ class CheckoutPaymentAttemptService
             ],
             'idempotency_key' => $idempotencyKey,
         ];
+    }
+
+    /**
+     * How much of the payable amount the customer's wallet covers right now: the balance limited by the minimum-order
+     * cap, and never leaving a sub-rupee sliver for the gateway (see {@see WalletCheckoutPolicy}).
+     */
+    public function walletShareFor(User $customerUser, bool $useWallet, int $payablePaise): int
+    {
+        return app(WalletCheckoutPolicy::class)->shareFor($customerUser, $useWallet, $payablePaise);
+    }
+
+    /**
+     * Complete a checkout that the wallet pays in full. There is no gateway step, so this runs the same locked
+     * finalize path a verified capture uses.
+     *
+     * @return array{outcome: string, order: ?Order}
+     */
+    public function completeWalletOnly(User $customer, CheckoutPaymentAttempt $attempt): array
+    {
+        $this->assertOwnsAttempt($customer, $attempt);
+
+        if ((int) $attempt->amount_paise !== 0 || (int) $attempt->wallet_paise <= 0) {
+            throw ValidationException::withMessages([
+                'payment' => 'This checkout needs a card or UPI payment.',
+            ]);
+        }
+
+        return $this->acceptVerifiedCapture($customer, $attempt, '', 0, 'INR', ['wallet_only' => true], 'wallet');
     }
 
     private function assertOwnsAttempt(User $customer, CheckoutPaymentAttempt $attempt): void

@@ -4,6 +4,7 @@ namespace App\Livewire\Storefront;
 
 use App\Enums\DeliverySlot;
 use App\Models\Order;
+use App\Services\CashbackSettings;
 use App\Services\StorefrontCatalogueService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
@@ -80,22 +81,25 @@ class OrderConfirmation extends Component
             $slotLabel = DeliverySlot::tryFrom((string) $order->delivery_slot)?->label() ?? (string) $order->delivery_slot;
         }
 
+        $cashbackPopupPaise = $order !== null && CashbackSettings::enabled()
+            ? (int) $order->items->sum('cashback_paise')
+            : 0;
+        $styles = ['tokens', 'base', 'layout', 'components', 'pages', 'checkout-pages'];
+        if ($cashbackPopupPaise > 0) {
+            $styles[] = 'cashback';
+        }
+
         return view('storefrontend.pages.order-confirmation', [
             'order' => $order,
             'slotLabel' => $slotLabel,
             'catalogue' => $catalogue,
+            'cashbackPopupPaise' => $cashbackPopupPaise,
         ])->layout('storefrontend.layouts.app', [
             'title' => 'Order Confirmation — '.brand()->name(),
             'description' => 'Your '.brand()->name().' order confirmation.',
             'bodyClass' => 'page-body page-confirmation',
-            'styles' => [
-                0 => 'tokens',
-                1 => 'base',
-                2 => 'layout',
-                3 => 'components',
-                4 => 'pages',
-                5 => 'checkout-pages',
-            ],
+            'styles' => $styles,
+            'pageScript' => $cashbackPopupPaise > 0 ? 'cashback-popup' : null,
             'robots' => 'noindex',
         ]);
     }

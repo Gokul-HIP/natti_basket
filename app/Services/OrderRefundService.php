@@ -12,6 +12,7 @@ use App\Enums\OrderRefundStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
 use App\Enums\RefundDestination;
+use App\Enums\WalletTransactionSource;
 use App\Events\AdminOperationalAlertOccurred;
 use App\Models\CouponRedemption;
 use App\Models\Order;
@@ -49,6 +50,8 @@ class OrderRefundService
         private readonly AuditLogger $auditLogger,
         private readonly CouponRedemptionService $couponRedemptions,
         private readonly OrderMerchandiseRefundAccounting $merchandiseAccounting,
+        private readonly WalletService $wallets,
+        private readonly OrderCashbackService $cashback,
     ) {}
 
     /**
@@ -87,18 +90,13 @@ class OrderRefundService
      */
     public function refundableRemainingPaise(Order $order): int
     {
-        $payment = OrderPayment::query()
+        $payments = OrderPayment::query()
             ->where('order_id', $order->id)
             ->whereIn('status', [OrderPaymentRecordStatus::Paid->value, OrderPaymentRecordStatus::ReconciliationRequired->value])
             ->where('captured_amount_paise', '>', 0)
-            ->orderByDesc('id')
-            ->first();
+            ->get();
 
-        if ($payment === null) {
-            return 0;
-        }
-
-        return max(0, (int) $payment->captured_amount_paise - $this->reservedPaise($payment));
+        return (int) $payments->sum(fn (OrderPayment $payment): int => max(0, (int) $payment->captured_amount_paise - $this->reservedPaise($payment)));
     }
 
     public function createSystemReservationFailureRefund(User $actor, Order $order, OrderPayment $payment): OrderRefund
@@ -112,6 +110,25 @@ class OrderRefundService
             triggerType: 'reservation_failure',
             idempotencyKey: 'auto-res-fail-'.$order->id.'-'.$payment->id,
         );
+
+        $otherTenders = OrderPayment::query()
+            ->where('order_id', $order->id)
+            ->whereKeyNot($payment->id)
+            ->where('status', OrderPaymentRecordStatus::Paid->value)
+            ->where('captured_amount_paise', '>', 0)
+            ->orderBy('id')
+            ->get();
+        foreach ($otherTenders as $otherTender) {
+            $this->createRefundRecord(
+                actor: $actor,
+                order: $order,
+                payment: $otherTender,
+                amountPaise: (int) $otherTender->captured_amount_paise,
+                reason: 'Automatic refund request: inventory reservation failed after payment capture.',
+                triggerType: 'reservation_failure',
+                idempotencyKey: 'auto-res-fail-'.$order->id.'-'.$otherTender->id,
+            );
+        }
 
         AdminOperationalAlertOccurred::dispatch(
             type: AdminNotificationType::RefundReservationFailure,
@@ -175,17 +192,18 @@ class OrderRefundService
         if ($refundDestination === null) {
             throw ValidationException::withMessages(['destination' => 'Unknown refund destination.']);
         }
-        if (! $refundDestination->isSelectable()) {
-            throw ValidationException::withMessages(['destination' => 'Wallet refunds are not available yet.']);
-        }
 
-        $payloadHash = hash('sha256', (string) json_encode([
+        $hashPayload = [
             'order_id' => $order->id,
             'amount_paise' => $amountPaise,
             'trigger_type' => $triggerType,
             'reason' => $cleanReason,
             'item_allocations' => $itemAllocations,
-        ]));
+        ];
+        if ($refundDestination === RefundDestination::Wallet) {
+            $hashPayload['destination'] = $refundDestination->value;
+        }
+        $payloadHash = hash('sha256', (string) json_encode($hashPayload));
 
         $result = DB::transaction(function () use ($actor, $order, $payment, $amountPaise, $cleanReason, $triggerType, $cleanKey, $payloadHash, $itemAllocations, $refundDestination): array {
             $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
@@ -206,63 +224,52 @@ class OrderRefundService
                 return ['refund' => $existing, 'replayed' => true];
             }
 
-            $targetPayment = $payment !== null
-                ? OrderPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail()
-                : OrderPayment::query()
-                    ->where('order_id', $lockedOrder->id)
-                    ->whereIn('status', [OrderPaymentRecordStatus::Paid->value, OrderPaymentRecordStatus::ReconciliationRequired->value])
-                    ->where('captured_amount_paise', '>', 0)
-                    ->orderByDesc('id')
-                    ->lockForUpdate()
-                    ->first();
-
-            if ($targetPayment === null) {
-                throw ValidationException::withMessages([
-                    'order' => 'No captured payment found to refund.',
-                ]);
-            }
-
-            if (($this->reservedPaise($targetPayment, lock: true) + $amountPaise) > (int) $targetPayment->captured_amount_paise) {
-                throw ValidationException::withMessages([
-                    'amount_paise' => 'Requested refund exceeds remaining refundable captured amount.',
-                ]);
-            }
+            $targets = $this->resolveRefundTargets($lockedOrder, $payment, $amountPaise, $refundDestination);
 
             $items = $this->merchandiseAccounting->lockOrderItems($lockedOrder);
             $allocations = $this->merchandiseAccounting->resolveRefundAllocations($items, $amountPaise, $itemAllocations);
 
-            $refundReference = $this->sequences->nextCode('refund_reference', 'NB-REF-', 5);
-            $refund = OrderRefund::query()->create([
-                'refund_reference' => $refundReference,
-                'order_id' => $lockedOrder->id,
-                'order_payment_id' => $targetPayment->id,
-                'status' => OrderRefundStatus::Pending,
-                'amount_paise' => $amountPaise,
-                'reason' => $cleanReason,
-                'trigger_type' => $triggerType,
-                'destination' => $refundDestination,
-                'gateway' => $targetPayment->gateway,
-                'is_sandbox' => $targetPayment->is_sandbox,
-                'idempotency_key' => $cleanKey,
-                'payload_hash' => $payloadHash,
-                'requested_by' => $actor->id,
-            ]);
+            $primary = null;
+            foreach ($targets as $index => $target) {
+                /** @var OrderPayment $targetPayment */
+                $targetPayment = $target['payment'];
+                $toWallet = $target['destination'] === RefundDestination::Wallet;
 
-            OrderRefundEvent::query()->create([
-                'order_refund_id' => $refund->id,
-                'event_type' => 'requested',
-                'from_status' => null,
-                'to_status' => OrderRefundStatus::Pending->value,
-                'source' => 'request',
-                'notes' => $cleanReason,
-                'actor_user_id' => $actor->id,
-            ]);
+                $refund = OrderRefund::query()->create([
+                    'refund_reference' => $this->sequences->nextCode('refund_reference', 'NB-REF-', 5),
+                    'order_id' => $lockedOrder->id,
+                    'order_payment_id' => $targetPayment->id,
+                    'status' => OrderRefundStatus::Pending,
+                    'amount_paise' => $target['amount_paise'],
+                    'reason' => $cleanReason,
+                    'trigger_type' => $triggerType,
+                    'destination' => $target['destination'],
+                    'gateway' => $toWallet ? 'wallet' : $targetPayment->gateway,
+                    'is_sandbox' => $toWallet ? false : $targetPayment->is_sandbox,
+                    'idempotency_key' => $index === 0 ? $cleanKey : substr($cleanKey, 0, 60).'-s'.$index,
+                    'payload_hash' => $payloadHash,
+                    'requested_by' => $actor->id,
+                ]);
 
-            if ($allocations !== []) {
-                $this->merchandiseAccounting->applyRefundAllocations($refund, $items, $allocations);
+                OrderRefundEvent::query()->create([
+                    'order_refund_id' => $refund->id,
+                    'event_type' => 'requested',
+                    'from_status' => null,
+                    'to_status' => OrderRefundStatus::Pending->value,
+                    'source' => 'request',
+                    'notes' => $cleanReason,
+                    'actor_user_id' => $actor->id,
+                ]);
+
+                if ($index === 0) {
+                    $primary = $refund;
+                    if ($allocations !== []) {
+                        $this->merchandiseAccounting->applyRefundAllocations($refund, $items, $allocations);
+                    }
+                }
             }
 
-            return ['refund' => $refund->fresh(['allocations']), 'replayed' => false];
+            return ['refund' => $primary->fresh(['allocations']), 'replayed' => false];
         }, 5);
 
         if (! $result['replayed']) {
@@ -284,6 +291,115 @@ class OrderRefundService
     }
 
     /**
+     * Which captured tender(s) a refund draws from. Without an explicit payment the gateway tender is used first and
+     * the wallet tender covers the rest; the wallet-paid part always goes back to the wallet.
+     *
+     * @return list<array{payment: OrderPayment, amount_paise: int, destination: RefundDestination}>
+     *
+     * @throws ValidationException
+     */
+    private function resolveRefundTargets(Order $order, ?OrderPayment $payment, int $amountPaise, RefundDestination $destination): array
+    {
+        $exceeds = ValidationException::withMessages([
+            'amount_paise' => 'Requested refund exceeds remaining refundable captured amount.',
+        ]);
+
+        if ($payment !== null) {
+            $locked = OrderPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            if (($this->reservedPaise($locked, lock: true) + $amountPaise) > (int) $locked->captured_amount_paise) {
+                throw $exceeds;
+            }
+
+            return [[
+                'payment' => $locked,
+                'amount_paise' => $amountPaise,
+                'destination' => $locked->gateway === 'wallet' ? RefundDestination::Wallet : $destination,
+            ]];
+        }
+
+        $payments = OrderPayment::query()
+            ->where('order_id', $order->id)
+            ->whereIn('status', [OrderPaymentRecordStatus::Paid->value, OrderPaymentRecordStatus::ReconciliationRequired->value])
+            ->where('captured_amount_paise', '>', 0)
+            ->orderByDesc('id')
+            ->lockForUpdate()
+            ->get();
+
+        if ($payments->isEmpty()) {
+            throw ValidationException::withMessages([
+                'order' => 'No captured payment found to refund.',
+            ]);
+        }
+
+        $ordered = $payments->sortBy(fn (OrderPayment $candidate): int => $candidate->gateway === 'wallet' ? 1 : 0)->values();
+        $left = $amountPaise;
+        $targets = [];
+
+        foreach ($ordered as $candidate) {
+            $remaining = max(0, (int) $candidate->captured_amount_paise - $this->reservedPaise($candidate, lock: true));
+            $take = min($left, $remaining);
+            if ($take <= 0) {
+                continue;
+            }
+
+            $targets[] = [
+                'payment' => $candidate,
+                'amount_paise' => $take,
+                'destination' => $candidate->gateway === 'wallet' ? RefundDestination::Wallet : $destination,
+            ];
+            $left -= $take;
+        }
+
+        if ($left > 0 || $targets === []) {
+            throw $exceeds;
+        }
+
+        return $targets;
+    }
+
+    /**
+     * Wallet refunds need no gateway: Pending → Processing → Processed in one transaction, crediting the ledger once
+     * (key "refund-<id>"), then the usual order payment-status sync and cashback reversal.
+     */
+    private function settleWalletRefund(User $actor, OrderRefund $refund, Order $order, OrderPayment $payment): void
+    {
+        $user = $order->customerProfile?->user;
+        if ($user === null) {
+            throw ValidationException::withMessages([
+                'refund' => 'This customer has no account to receive a wallet refund.',
+            ]);
+        }
+
+        $this->transition($refund, OrderRefundStatus::Processing, [
+            'approved_by' => $refund->approved_by ?? $actor->id,
+            'approved_at' => $refund->approved_at ?? now(),
+            'retry_count' => $refund->retry_count + 1,
+            'processing_started_at' => now(),
+            'failure_reason' => null,
+            'failure_code' => null,
+        ], 'processing', $actor, 'admin', notes: 'Refund to store wallet');
+
+        $this->wallets->credit(
+            $user,
+            (int) $refund->amount_paise,
+            WalletTransactionSource::Refund,
+            'refund-'.$refund->id,
+            "Refund {$refund->refund_reference} for order {$order->order_code}",
+            $order,
+            $refund,
+            $actor,
+        );
+
+        $this->transition($refund, OrderRefundStatus::Processed, [
+            'gateway_status' => 'wallet',
+            'processed_at' => now(),
+        ], 'processed', $actor, 'admin', notes: 'Credited to store wallet');
+
+        $this->syncOrderRefundedPaymentStatus($order, $payment, $actor);
+        $this->cashback->reverseForProcessedRefund($order, $refund, $actor);
+    }
+
+    /**
      * Approve (first attempt) or retry (failed refund) and send the refund to the gateway.
      *
      * @param  array<string, mixed>  $gatewayOptions
@@ -296,7 +412,7 @@ class OrderRefundService
 
         $claim = DB::transaction(function () use ($actor, $refund): array {
             $lockedRefund = OrderRefund::query()->whereKey($refund->id)->lockForUpdate()->firstOrFail();
-            Order::query()->whereKey($lockedRefund->order_id)->lockForUpdate()->firstOrFail();
+            $lockedOrder = Order::query()->whereKey($lockedRefund->order_id)->lockForUpdate()->firstOrFail();
             $lockedPayment = OrderPayment::query()->whereKey($lockedRefund->order_payment_id)->lockForUpdate()->firstOrFail();
 
             if ($lockedRefund->status === OrderRefundStatus::Processed) {
@@ -321,18 +437,22 @@ class OrderRefundService
                 ]);
             }
 
-            if ($lockedRefund->destination !== RefundDestination::OriginalMethod) {
-                throw ValidationException::withMessages([
-                    'destination' => 'Only refunds to the original payment method can be processed.',
-                ]);
-            }
+            $toWallet = $lockedRefund->destination === RefundDestination::Wallet;
 
-            $this->assertGatewayMatches($lockedRefund);
+            if (! $toWallet) {
+                $this->assertGatewayMatches($lockedRefund);
+            }
 
             if ($this->reservedPaise($lockedPayment, lock: true) > (int) $lockedPayment->captured_amount_paise) {
                 throw ValidationException::withMessages([
                     'amount_paise' => 'Refunds on this payment exceed the captured amount. Reject a refund before processing.',
                 ]);
+            }
+
+            if ($toWallet) {
+                $this->settleWalletRefund($actor, $lockedRefund, $lockedOrder, $lockedPayment);
+
+                return ['refund' => $lockedRefund->fresh(), 'proceed' => false, 'wallet_settled' => true];
             }
 
             $attempt = $lockedRefund->retry_count + 1;
@@ -360,6 +480,19 @@ class OrderRefundService
         }, 5);
 
         if (! $claim['proceed']) {
+            if (($claim['wallet_settled'] ?? false) === true) {
+                $this->auditLogger->log(
+                    action: 'orders.refund_processed',
+                    subject: $claim['refund'],
+                    targetLabel: $claim['refund']->refund_reference,
+                    newState: [
+                        'status' => $claim['refund']->status->value,
+                        'destination' => RefundDestination::Wallet->value,
+                        'amount_paise' => $claim['refund']->amount_paise,
+                    ],
+                );
+            }
+
             return $claim['refund'];
         }
 
@@ -647,6 +780,7 @@ class OrderRefundService
             ], $source === 'gateway' ? 'processed' : $source.'_processed', $actor, $source, $outcome);
 
             $this->syncOrderRefundedPaymentStatus($order, $payment, $actor);
+            $this->cashback->reverseForProcessedRefund($order, $refund, $actor);
 
             return;
         }
@@ -875,12 +1009,17 @@ class OrderRefundService
     private function syncOrderRefundedPaymentStatus(Order $order, OrderPayment $payment, ?User $actor): void
     {
         $totalProcessed = (int) OrderRefund::query()
-            ->where('order_payment_id', $payment->id)
+            ->where('order_id', $order->id)
             ->where('status', OrderRefundStatus::Processed->value)
             ->sum('amount_paise');
 
+        $totalCaptured = (int) OrderPayment::query()
+            ->where('order_id', $order->id)
+            ->whereIn('status', [OrderPaymentRecordStatus::Paid->value, OrderPaymentRecordStatus::ReconciliationRequired->value])
+            ->sum('captured_amount_paise');
+
         $previous = $order->payment_status->value;
-        $next = $totalProcessed >= (int) $payment->captured_amount_paise
+        $next = $totalProcessed >= max($totalCaptured, (int) $payment->captured_amount_paise)
             ? OrderPaymentStatus::Refunded
             : OrderPaymentStatus::PartiallyRefunded;
 

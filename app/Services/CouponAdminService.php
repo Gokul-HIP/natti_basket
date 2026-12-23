@@ -54,9 +54,7 @@ class CouponAdminService
 
     public function automaticCodePrefix(): string
     {
-        $raw = SystemSetting::query()
-            ->where('key', self::SETTING_KEY_AUTOMATIC_CODE_PREFIX)
-            ->value('value');
+        $raw = app(SettingValueStore::class)->get(self::SETTING_KEY_AUTOMATIC_CODE_PREFIX);
 
         if (! is_string($raw) || $raw === '') {
             return self::DEFAULT_AUTOMATIC_CODE_PREFIX;
@@ -70,9 +68,7 @@ class CouponAdminService
      */
     public function storefrontCouponsEnabled(): bool
     {
-        $raw = SystemSetting::query()
-            ->where('key', self::SETTING_KEY_STOREFRONT_COUPONS_ENABLED)
-            ->value('value');
+        $raw = app(SettingValueStore::class)->get(self::SETTING_KEY_STOREFRONT_COUPONS_ENABLED);
 
         if ($raw === null) {
             return self::DEFAULT_STOREFRONT_COUPONS_ENABLED;
@@ -589,9 +585,7 @@ class CouponAdminService
      */
     private function readReservedPrefixesFromStore(): array
     {
-        $raw = SystemSetting::query()
-            ->where('key', self::SETTING_KEY_RESERVED_AUTOMATIC_PREFIXES)
-            ->value('value');
+        $raw = app(SettingValueStore::class)->get(self::SETTING_KEY_RESERVED_AUTOMATIC_PREFIXES);
 
         if (! is_string($raw) || $raw === '') {
             return [];

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\NutritionServingBasis;
+use App\Enums\ProductCashbackType;
 use App\Enums\ProductVerificationStatus;
 use App\Enums\RecipeStatus;
 use App\Enums\UnitOfMeasure;
@@ -29,6 +30,8 @@ use Illuminate\Support\Collection;
     'unit_of_measure',
     'selling_price_paise',
     'actual_price_paise',
+    'cashback_type',
+    'cashback_value',
     'is_active',
     'is_featured',
     'nutrition_serving_basis',
@@ -52,6 +55,8 @@ class Product extends Model
             'unit_of_measure' => UnitOfMeasure::class,
             'selling_price_paise' => 'integer',
             'actual_price_paise' => 'integer',
+            'cashback_type' => ProductCashbackType::class,
+            'cashback_value' => 'integer',
             'is_active' => 'boolean',
             'is_featured' => 'boolean',
             'nutrition_serving_basis' => NutritionServingBasis::class,

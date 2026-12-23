@@ -430,7 +430,26 @@
                                 <dt>Grand Total</dt>
                                 <dd data-testid="checkout-grand-total">{{ $formatPaise($payablePaise) }}</dd>
                             </div>
+                            @if ($walletAppliedPaise > 0)
+                                <div class="is-good">
+                                    <dt>Wallet</dt>
+                                    <dd data-testid="checkout-wallet-applied">−{{ $formatPaise($walletAppliedPaise) }}</dd>
+                                </div>
+                                <div class="totals__grand">
+                                    <dt>To Pay</dt>
+                                    <dd data-testid="checkout-to-pay">{{ $formatPaise($payableAfterWalletPaise) }}</dd>
+                                </div>
+                            @endif
                         </dl>
+
+                        @if ($walletSummary !== null)
+                            <x-wallet-checkout-row :summary="$walletSummary" :disabled="$awaitingGateway" />
+                        @endif
+                        @error('wallet')
+                            <p class="submit-error" role="alert" data-testid="checkout-wallet-error">{{ $message }}</p>
+                        @enderror
+
+                        <x-cashback-hint :hint="$cashbackHint" />
 
                         @if ($belowMinimum)
                             <div class="min-note" role="status" data-testid="checkout-minimum">
@@ -463,7 +482,7 @@
                         >
                             <span class="btn-label" wire:loading.remove wire:target="placeOrder">
                                 <x-storefront.icon name="lock" class="icon-4" />
-                                <span>{{ $awaitingGateway ? 'Pay with Razorpay' : 'Place Order & Pay' }}</span>
+                                <span>{{ $awaitingGateway ? 'Pay with Razorpay' : ($walletAppliedPaise > 0 && $payableAfterWalletPaise === 0 ? 'Place Order with Wallet' : 'Place Order & Pay') }}</span>
                             </span>
                             <span class="btn-loading" wire:loading.inline-flex wire:target="placeOrder">
                                 <span class="btn-spinner" aria-hidden="true"></span>
@@ -478,7 +497,7 @@
                 <div class="checkout-mobile-bar" data-testid="checkout-mobile-bar">
                     <div>
                         <span>Total</span>
-                        <b>{{ $formatPaise($payablePaise) }}</b>
+                        <b>{{ $formatPaise($walletAppliedPaise > 0 ? $payableAfterWalletPaise : $payablePaise) }}</b>
                     </div>
                     <button
                         type="button"

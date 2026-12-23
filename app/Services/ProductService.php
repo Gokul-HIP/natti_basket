@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\NutritionServingBasis;
 use App\Enums\NutritionType;
+use App\Enums\ProductCashbackType;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductHighlight;
@@ -57,6 +58,7 @@ class ProductService
         $actualPaise = (int) $data['actual_price_paise'];
 
         $this->validatePricingAndUnit($sellingPaise, $actualPaise, (float) $data['unit_quantity']);
+        $cashback = $this->normalizeCashback($data, $sellingPaise, null);
 
         $hasHighlightsKey = array_key_exists('highlights', $data);
         $hasNutritionKey = array_key_exists('nutrition_facts', $data)
@@ -81,7 +83,7 @@ class ProductService
         $nutritionFacts = $this->validateAndNormalizeNutritionFacts($data['nutrition_facts'] ?? []);
         $nutritionApproved = (bool) ($data['nutrition_approved'] ?? false);
 
-        $product = DB::transaction(function () use ($actor, $data, $sku, $name, $slug, $categoryId, $sellingPaise, $actualPaise, $imageSpecs, $servingBasis, $highlights, $nutritionFacts, $nutritionApproved): Product {
+        $product = DB::transaction(function () use ($actor, $data, $sku, $name, $slug, $categoryId, $sellingPaise, $actualPaise, $cashback, $imageSpecs, $servingBasis, $highlights, $nutritionFacts, $nutritionApproved): Product {
             if (Product::query()->where('sku', $sku)->exists()) {
                 throw ValidationException::withMessages(['sku' => 'This SKU is already assigned to another product.']);
             }
@@ -106,6 +108,8 @@ class ProductService
                 'unit_of_measure' => $data['unit_of_measure'],
                 'selling_price_paise' => $sellingPaise,
                 'actual_price_paise' => $actualPaise,
+                'cashback_type' => $cashback['type'],
+                'cashback_value' => $cashback['value'],
                 'is_active' => (bool) ($data['is_active'] ?? true),
                 'is_featured' => (bool) ($data['is_featured'] ?? false),
                 'nutrition_serving_basis' => $servingBasis,
@@ -208,6 +212,7 @@ class ProductService
         $actualPaise = (int) $data['actual_price_paise'];
 
         $this->validatePricingAndUnit($sellingPaise, $actualPaise, (float) $data['unit_quantity']);
+        $cashback = $this->normalizeCashback($data, $sellingPaise, $product);
 
         $servingBasis = array_key_exists('nutrition_serving_basis', $data)
             ? (trim((string) ($data['nutrition_serving_basis'] ?? '')) ?: null)
@@ -251,6 +256,7 @@ class ProductService
             $categoryId,
             $sellingPaise,
             $actualPaise,
+            $cashback,
             $keepExistingImageIds,
             $newImageSpecs,
             $primaryImageKey,
@@ -325,6 +331,8 @@ class ProductService
                 'unit_of_measure' => $data['unit_of_measure'],
                 'selling_price_paise' => $sellingPaise,
                 'actual_price_paise' => $actualPaise,
+                'cashback_type' => $cashback['type'],
+                'cashback_value' => $cashback['value'],
                 'is_active' => $nextActive,
                 'is_featured' => (bool) ($data['is_featured'] ?? false),
                 'nutrition_serving_basis' => $servingBasis,
@@ -639,6 +647,46 @@ class ProductService
         if ($sellingPaise > $actualPaise) {
             throw ValidationException::withMessages(['selling_price_rupees' => 'Selling price cannot exceed Actual Price (MRP).']);
         }
+    }
+
+    /**
+     * Cashback keys are optional: when absent a new product gets none and an existing product keeps what it has.
+     * Percent is stored as basis points (0-10000), fixed as paise per unit and never above the selling price.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{type: string, value: int}
+     *
+     * @throws ValidationException
+     */
+    private function normalizeCashback(array $data, int $sellingPaise, ?Product $existing): array
+    {
+        if (! array_key_exists('cashback_type', $data) && ! array_key_exists('cashback_value', $data)) {
+            return [
+                'type' => $existing?->cashback_type?->value ?? ProductCashbackType::None->value,
+                'value' => (int) ($existing?->cashback_value ?? 0),
+            ];
+        }
+
+        $type = ProductCashbackType::tryFrom((string) ($data['cashback_type'] ?? ProductCashbackType::None->value));
+        if ($type === null) {
+            throw ValidationException::withMessages(['cashback_type' => 'Choose a valid cashback type.']);
+        }
+
+        $value = (int) ($data['cashback_value'] ?? 0);
+
+        if ($type === ProductCashbackType::None) {
+            return ['type' => $type->value, 'value' => 0];
+        }
+
+        if ($type === ProductCashbackType::Percent && ($value < 0 || $value > 10000)) {
+            throw ValidationException::withMessages(['cashback_percent' => 'Cashback percent must be between 0 and 100.']);
+        }
+
+        if ($type === ProductCashbackType::Fixed && ($value < 0 || $value > $sellingPaise)) {
+            throw ValidationException::withMessages(['cashback_fixed_rupees' => 'Fixed cashback cannot be negative or exceed the unit selling price.']);
+        }
+
+        return ['type' => $type->value, 'value' => $value];
     }
 
     private function uniqueSlug(string $baseSlug): string
