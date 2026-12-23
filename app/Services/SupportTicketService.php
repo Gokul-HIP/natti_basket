@@ -715,7 +715,7 @@ class SupportTicketService
             ticketCode: $ticket->ticket_code,
             subjectLine: 'Update on your support ticket '.$ticket->ticket_code,
             bodyLine: 'Our support team replied to your ticket. Sign in to view the conversation.',
-            actionUrl: route('storefront.support.show', $ticket->ticket_code),
+            actionUrl: public_route('storefront.support.show', ['ticketCode' => $ticket->ticket_code]),
         ));
     }
 
@@ -730,7 +730,7 @@ class SupportTicketService
             ticketCode: $ticket->ticket_code,
             subjectLine: 'Your support ticket '.$ticket->ticket_code.' was resolved',
             bodyLine: 'Your ticket was marked resolved. You can reply from My Support if you still need help.',
-            actionUrl: route('storefront.support.show', $ticket->ticket_code),
+            actionUrl: public_route('storefront.support.show', ['ticketCode' => $ticket->ticket_code]),
         ));
     }
 }

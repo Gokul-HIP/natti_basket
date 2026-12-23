@@ -290,6 +290,53 @@ class CashbackAdminAndSettingsTest extends TestCase
         $this->assertFalse(AdminNavigation::isVisibleTo($support, $item));
     }
 
+    public function test_cashback_settings_open_in_a_popup_for_managers_and_view_only_users_see_the_status_line(): void
+    {
+        app(CashbackSettings::class)->update($this->admin, true, 30000);
+
+        Livewire::actingAs($this->accountsStaff)->test(AdminCashbackIndex::class)
+            ->assertSeeHtml('data-testid="cashback-settings-button"')
+            ->assertSeeHtml("=== 'cashback-settings-modal'")
+            ->assertSee('Cashback: On · Minimum ₹300')
+            ->set('minimumOrderRupees', '999')
+            ->call('openSettings')
+            ->assertDispatched('open-modal', 'cashback-settings-modal')
+            ->assertSet('minimumOrderRupees', '300');
+
+        $viewer = $this->makeStaff(AdminRole::SupportStaff);
+        $viewer->givePermissionTo('cashback.view');
+
+        Livewire::actingAs($viewer)->test(AdminCashbackIndex::class)
+            ->assertOk()
+            ->assertSee('Cashback: On · Minimum ₹300')
+            ->assertDontSeeHtml('data-testid="cashback-settings-button"')
+            ->assertDontSeeHtml('cashback-settings-modal');
+
+        Livewire::actingAs($viewer)->test(AdminCashbackIndex::class)->call('openSettings')->assertForbidden();
+        $this->assertSame(30000, CashbackSettings::minimumOrderPaise());
+    }
+
+    public function test_saving_cashback_settings_closes_the_popup_and_a_validation_error_keeps_it_open(): void
+    {
+        $auditBefore = AdminAuditLog::query()->count();
+
+        Livewire::actingAs($this->accountsStaff)->test(AdminCashbackIndex::class)
+            ->call('openSettings')
+            ->set('minimumOrderRupees', '-5')
+            ->call('saveSettings')
+            ->assertHasErrors(['minimumOrderRupees'])
+            ->assertNotDispatched('close-modal')
+            ->set('minimumOrderRupees', '120')
+            ->call('saveSettings')
+            ->assertHasNoErrors()
+            ->assertDispatched('close-modal', 'cashback-settings-modal')
+            ->assertDispatched('naati-toast')
+            ->assertSee('Cashback: On · Minimum ₹120');
+
+        $this->assertSame(12000, CashbackSettings::minimumOrderPaise());
+        $this->assertGreaterThan($auditBefore, AdminAuditLog::query()->count());
+    }
+
     public function test_cashback_page_saves_settings_and_shows_ledger_totals_and_the_product_table(): void
     {
         [$userA, $profileA] = $this->makeCustomer('C2-7A');

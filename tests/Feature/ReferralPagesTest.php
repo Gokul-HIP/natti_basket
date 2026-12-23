@@ -73,6 +73,7 @@ class ReferralPagesTest extends TestCase
 
     public function test_page_shows_code_links_stats_and_only_masked_names(): void
     {
+        config(['app.url' => 'https://shop.example.test']);
         $this->configure(referrer: 5000, friend: 2000);
         [$referrer] = $this->makeCustomer('RP-2');
         $code = app(ReferralService::class)->codeFor($referrer)->code;
@@ -86,7 +87,7 @@ class ReferralPagesTest extends TestCase
         $response = $this->actingAs($referrer)->get(route('storefront.referral'))
             ->assertOk()
             ->assertSee($code)
-            ->assertSee(url('/r/'.$code))
+            ->assertSee('https://shop.example.test/r/'.$code)
             ->assertSee('Share on WhatsApp')
             ->assertSee('https://wa.me/?text=', false)
             ->assertSee('Priya ••45')
@@ -104,6 +105,7 @@ class ReferralPagesTest extends TestCase
 
     public function test_share_message_uses_live_rewards_only_when_greater_than_zero_and_the_admin_template(): void
     {
+        config(['app.url' => 'https://shop.example.test']);
         [$referrer] = $this->makeCustomer('RP-3');
         $service = app(ReferralService::class);
         $code = $service->codeFor($referrer);
@@ -111,7 +113,7 @@ class ReferralPagesTest extends TestCase
         $this->configure(friend: 0);
         $plain = $service->shareMessageFor($code);
         $this->assertStringContainsString($code->code, $plain);
-        $this->assertStringContainsString(url('/r/'.$code->code), $plain);
+        $this->assertStringContainsString('https://shop.example.test/r/'.$code->code, $plain);
         $this->assertStringNotContainsString('₹', $plain);
 
         $this->configure(friend: 25000);
@@ -124,7 +126,7 @@ class ReferralPagesTest extends TestCase
         $custom = $service->shareMessageFor($code);
         $this->assertStringContainsString('for ₹250', $custom);
         $this->assertStringContainsString($code->code, $custom);
-        $this->assertStringEndsWith(url('/r/'.$code->code), $custom, 'The link is appended when the template leaves it out.');
+        $this->assertStringEndsWith('https://shop.example.test/r/'.$code->code, $custom, 'The link is appended when the template leaves it out.');
         $this->assertStringContainsString(rawurlencode('Hi from'), $service->whatsappShareUrl($code));
     }
 
@@ -281,6 +283,76 @@ class ReferralPagesTest extends TestCase
         $this->actingAs($this->makeStaff(AdminRole::SupportStaff))->get(route('admin.referrals.index'))->assertForbidden();
         $this->actingAs($this->accountsStaff)->get(route('admin.referrals.index'))->assertOk()->assertSee('Referral Settings');
         $this->actingAs($this->admin)->get(route('admin.referrals.index'))->assertOk();
+    }
+
+    public function test_settings_open_in_a_popup_from_a_header_button_for_managers_only(): void
+    {
+        $this->configure(referrer: 5000, friend: 0);
+
+        Livewire::actingAs($this->accountsStaff)->test(AdminReferralsIndex::class)
+            ->assertSeeHtml('data-testid="referral-settings-button"')
+            ->assertSeeHtml("=== 'referral-settings-modal'")
+            ->assertSee('Referral program: On · Referrer ₹50 · Friend ₹0')
+            ->set('referrerRewardRupees', '999')
+            ->call('openSettings')
+            ->assertDispatched('open-modal', 'referral-settings-modal')
+            ->assertSet('referrerRewardRupees', '50');
+
+        $viewer = $this->makeStaff(AdminRole::SupportStaff);
+        $viewer->givePermissionTo('referral.view');
+
+        Livewire::actingAs($viewer)->test(AdminReferralsIndex::class)
+            ->assertOk()
+            ->assertSee('Referral program: On · Referrer ₹50 · Friend ₹0')
+            ->assertDontSeeHtml('data-testid="referral-settings-button"')
+            ->assertDontSeeHtml('referral-settings-modal');
+
+        Livewire::actingAs($viewer)->test(AdminReferralsIndex::class)->call('openSettings')->assertForbidden();
+        Livewire::actingAs($viewer)->test(AdminReferralsIndex::class)->call('saveSettings')->assertForbidden();
+        $this->assertSame(5000, ReferralSettings::referrerRewardPaise());
+    }
+
+    public function test_saving_settings_closes_the_popup_and_a_validation_error_keeps_it_open(): void
+    {
+        $this->configure();
+
+        Livewire::actingAs($this->accountsStaff)->test(AdminReferralsIndex::class)
+            ->call('openSettings')
+            ->set('referrerRewardRupees', '-5')
+            ->call('saveSettings')
+            ->assertHasErrors(['referrerRewardRupees'])
+            ->assertNotDispatched('close-modal')
+            ->set('referrerRewardRupees', '60')
+            ->call('saveSettings')
+            ->assertHasNoErrors()
+            ->assertDispatched('close-modal', 'referral-settings-modal')
+            ->assertDispatched('naati-toast')
+            ->assertSee('Referrer ₹60');
+
+        $this->assertSame(6000, ReferralSettings::referrerRewardPaise());
+    }
+
+    public function test_share_link_is_built_from_app_url_whatever_the_request_host(): void
+    {
+        [$referrer] = $this->makeCustomer('RP-URL');
+        $this->configure();
+        $service = app(ReferralService::class);
+        $code = $service->codeFor($referrer);
+
+        config(['app.url' => 'https://shop.example.test']);
+        $this->assertSame('https://shop.example.test/r/'.$code->code, $service->linkFor($code));
+
+        config(['app.url' => 'https://shop.example.test/']);
+        $this->assertSame('https://shop.example.test/r/'.$code->code, $service->linkFor($code), 'A trailing slash never doubles up.');
+
+        $this->actingAs($referrer)->get('http://other-host.test'.route('storefront.referral', [], false))
+            ->assertOk()
+            ->assertSee('https://shop.example.test/r/'.$code->code)
+            ->assertDontSee('other-host.test/r/');
+
+        config(['app.url' => '']);
+        $this->assertStringEndsWith('/r/'.$code->code, $service->linkFor($code), 'An empty APP_URL falls back to the request host.');
+        $this->get('http://other-host.test/r/'.$code->code)->assertRedirect();
     }
 
     public function test_admin_saves_settings_with_an_audit_trail(): void

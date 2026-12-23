@@ -164,7 +164,7 @@ class ReferralService
 
     public function linkFor(ReferralCode $code): string
     {
-        return route('referral.link', ['code' => $code->code]);
+        return public_route('referral.link', ['code' => $code->code]);
     }
 
     /**

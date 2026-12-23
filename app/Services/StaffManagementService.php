@@ -252,10 +252,10 @@ class StaffManagementService
 
         $user->notify(new StaffAccountInvitationNotification($token, $isInitialSetup));
 
-        return url(route('password.reset', [
+        return public_route('password.reset', [
             'token' => $token,
             'email' => $user->email,
-        ], false));
+        ]);
     }
 
     /**

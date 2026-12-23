@@ -3,6 +3,7 @@
     'title' => null,
     'maxWidth' => null,
     'size' => null,
+    'confirmClose' => false,
 ])
 
 @php
@@ -26,6 +27,14 @@
 <div
     x-data="{
         show: false,
+        dirty: false,
+        confirmClose: @js((bool) $confirmClose),
+        requestClose() {
+            if (this.confirmClose && this.dirty && ! window.confirm('Discard your unsaved changes?')) {
+                return;
+            }
+            this.show = false;
+        },
         focusables() {
             return [...this.$refs.panel.querySelectorAll('a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex=\'-1\'])')]
                 .filter((el) => ! el.hasAttribute('disabled') && el.offsetParent !== null);
@@ -48,10 +57,11 @@
     }"
     x-on:open-modal.window="if ($event.detail === '{{ $name }}' || $event.detail?.name === '{{ $name }}' || (Array.isArray($event.detail) && $event.detail[0] === '{{ $name }}')) { show = true; $nextTick(() => focusables()[0]?.focus()) }"
     x-on:close-modal.window="if (! $event.detail || $event.detail === '{{ $name }}' || $event.detail?.name === '{{ $name }}' || (Array.isArray($event.detail) && ($event.detail.length === 0 || $event.detail[0] === '{{ $name }}'))) show = false"
-    x-on:keydown.escape.window="show = false"
+    x-on:keydown.escape.window="if (show) requestClose()"
+    x-init="$watch('show', (value) => { document.body.style.overflow = value ? 'hidden' : ''; if (value) { dirty = false; } })"
     x-show="show"
     x-cloak
-    @click.self="show = false"
+    @click.self="requestClose()"
     class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
     role="dialog"
     aria-modal="true"
@@ -65,13 +75,15 @@
         x-transition:leave-start="opacity-100"
         x-transition:leave-end="opacity-0"
         class="fixed inset-0 nb-modal-backdrop"
-        @click="show = false"
+        @click="requestClose()"
     ></div>
 
     <div
         x-ref="panel"
         x-show="show"
         x-on:keydown.tab="trapFocus($event)"
+        x-on:input="dirty = true"
+        x-on:change="dirty = true"
         x-transition:enter="transition ease-out duration-150"
         x-transition:enter-start="opacity-0 translate-y-2 scale-95"
         x-transition:enter-end="opacity-100 translate-y-0 scale-100"
@@ -90,7 +102,7 @@
 
                 <button
                     type="button"
-                    @click="show = false"
+                    @click="requestClose()"
                     class="rounded-lg p-1 text-outline hover:text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
                     aria-label="Close modal"
                 >

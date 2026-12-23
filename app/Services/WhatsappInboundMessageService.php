@@ -130,7 +130,7 @@ class WhatsappInboundMessageService
             $phone,
             (string) ($cta['body_text'] ?? ''),
             (string) ($cta['button_text'] ?? ''),
-            route('whatsapp.order-link', ['token' => $issued['token']]),
+            public_route('whatsapp.order-link', ['token' => $issued['token']]),
             $cta['header_text'] ?? null,
             $cta['footer_text'] ?? null,
         );

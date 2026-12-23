@@ -237,10 +237,10 @@ class AgronomistService
         $setupUrl = null;
         if (! $hasPassword && $linked->user !== null) {
             $token = Password::broker()->createToken($linked->user);
-            $setupUrl = url(route('password.reset', [
+            $setupUrl = public_route('password.reset', [
                 'token' => $token,
                 'email' => $linked->user->email,
-            ], false));
+            ]);
         }
 
         $this->auditLogger->log(
@@ -324,10 +324,10 @@ class AgronomistService
         }
 
         $token = Password::broker()->createToken($agronomist->user);
-        $setupUrl = url(route('password.reset', [
+        $setupUrl = public_route('password.reset', [
             'token' => $token,
             'email' => $agronomist->user->email,
-        ], false));
+        ]);
 
         $agronomist->update([
             'account_invited_at' => now(),

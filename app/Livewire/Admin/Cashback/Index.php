@@ -10,6 +10,7 @@ use App\Services\CashbackSettings;
 use App\Services\CatalogueMediaService;
 use App\Services\CategoryService;
 use App\Services\OrderCashbackService;
+use App\Services\ReferralService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Livewire\Component;
@@ -60,6 +61,18 @@ class Index extends Component
         $this->resetPage();
     }
 
+    /**
+     * Open the settings popup with the saved values, so a cancelled edit never shows up again.
+     */
+    public function openSettings(): void
+    {
+        abort_unless(auth()->user()->can('cashback.manage'), 403);
+
+        $this->resetErrorBag();
+        $this->loadSettings();
+        $this->dispatch('open-modal', 'cashback-settings-modal');
+    }
+
     public function saveSettings(CashbackSettings $settings): void
     {
         abort_unless(auth()->user()->can('cashback.manage'), 403);
@@ -75,6 +88,7 @@ class Index extends Component
         $settings->update(auth()->user(), (bool) $validated['cashbackEnabled'], (int) round(((float) $validated['minimumOrderRupees']) * 100));
         $this->loadSettings();
 
+        $this->dispatch('close-modal', 'cashback-settings-modal');
         $this->dispatch('naati-toast', type: 'success', title: 'Cashback Settings Saved', message: 'The cashback settings were updated.');
     }
 
@@ -84,6 +98,7 @@ class Index extends Component
             'products' => $this->productQuery($categoryService)->paginate(10),
             'categoryOptions' => $categoryService->activeHierarchyOptions(),
             'totals' => $cashback->ledgerTotals(),
+            'statusLine' => $this->statusLine(),
             'canManage' => auth()->user()->can('cashback.manage'),
             'media' => $media,
         ])->layout('layouts.admin', [
@@ -94,6 +109,20 @@ class Index extends Component
                 ['label' => 'Cashback'],
             ],
         ]);
+    }
+
+    /**
+     * The saved settings in one line, shown to everyone who can view the page.
+     */
+    private function statusLine(): string
+    {
+        if (! CashbackSettings::enabled()) {
+            return 'Cashback: Off';
+        }
+
+        $minimum = CashbackSettings::minimumOrderPaise();
+
+        return 'Cashback: On · '.($minimum > 0 ? 'Minimum '.ReferralService::formatRupees($minimum) : 'No minimum');
     }
 
     private function loadSettings(): void

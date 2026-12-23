@@ -25,10 +25,10 @@ class CustomerAccountActivationNotification extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $resetUrl = url(route('password.reset', [
+        $resetUrl = public_route('password.reset', [
             'token' => $this->token,
             'email' => $notifiable->getEmailForPasswordReset(),
-        ], false));
+        ]);
 
         $expireMinutes = config('auth.passwords.'.config('auth.defaults.passwords').'.expire', 60);
 

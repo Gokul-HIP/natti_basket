@@ -3,11 +3,17 @@
         $money = static fn (int $paise): string => '₹'.number_format($paise / 100, 2);
     @endphp
 
-    <div>
-        <h1 class="font-headline-lg text-primary">Cashback</h1>
-        <p class="mt-0.5 font-body-md text-on-surface-variant">
-            Product cashback is credited to the customer wallet after delivery and taken back in proportion when items are refunded.
-        </p>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+            <h1 class="font-headline-lg text-primary">Cashback</h1>
+            <p class="mt-0.5 font-body-md text-on-surface-variant">
+                Product cashback is credited to the customer wallet after delivery and taken back in proportion when items are refunded.
+            </p>
+            <p class="mt-1 text-body-sm text-outline" data-testid="cashback-status-line">{{ $statusLine }}</p>
+        </div>
+        @if ($canManage)
+            <x-admin.button variant="outline" size="sm" icon="settings" wire:click="openSettings" data-testid="cashback-settings-button">Settings</x-admin.button>
+        @endif
     </div>
 
     <!-- Summary Cards -->
@@ -19,12 +25,11 @@
         <x-admin.stat-card label="Customer wallets" :value="$money($totals['wallet_balance_paise'])" caption="Total balance of all customers" icon="account_balance_wallet" data-testid="cashback-total-wallets" />
     </div>
 
-    <!-- Settings -->
-    <form wire:submit="saveSettings" class="bg-card rounded-card border border-card-border p-4 shadow-card space-y-4 sm:p-6" data-testid="cashback-settings-card">
-        <div class="border-b border-border-subtle pb-3">
-            <h2 class="font-headline-md text-primary font-bold">Cashback Settings</h2>
-            <p class="font-body-sm text-outline">Orders placed while cashback is on still earn it after they are delivered, even if you switch it off later.</p>
-        </div>
+    <!-- Settings popup -->
+    @if ($canManage)
+    <x-admin.modal name="cashback-settings-modal" title="Cashback Settings" maxWidth="lg" :confirm-close="true">
+    <form wire:submit="saveSettings" id="cashback-settings-form" class="space-y-4" data-testid="cashback-settings-card">
+        <p class="font-body-sm text-outline">Orders placed while cashback is on still earn it after they are delivered, even if you switch it off later.</p>
 
         <div class="flex items-center justify-between gap-4 rounded-xl border border-border-subtle bg-surface-subtle p-3">
             <div>
@@ -58,10 +63,13 @@
 
         <p class="text-body-sm text-on-surface-variant" data-testid="cashback-destination-note">Cashback is credited to the customer wallet.</p>
 
-        @if ($canManage)
-            <x-admin.button type="submit" variant="primary" size="sm" icon="save">Save Settings</x-admin.button>
-        @endif
     </form>
+        <x-slot:footer>
+            <x-admin.button variant="outline" size="sm" @click="requestClose()" data-testid="cashback-settings-cancel">Cancel</x-admin.button>
+            <x-admin.button type="submit" form="cashback-settings-form" variant="primary" size="sm" icon="save" wire:loading.attr="disabled" wire:target="saveSettings" data-testid="cashback-settings-save">Save Settings</x-admin.button>
+        </x-slot:footer>
+    </x-admin.modal>
+    @endif
 
     <!-- Filters -->
     <div class="bg-card rounded-card border border-card-border p-4 shadow-card">

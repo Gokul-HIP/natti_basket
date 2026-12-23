@@ -4,11 +4,17 @@
         $inputClass = 'w-full max-w-xs rounded-control border border-input-border bg-input-bg px-3.5 py-2 text-body-md text-input-text focus:border-input-focus focus:outline-none focus:ring-3 focus:ring-input-focus/15';
     @endphp
 
-    <div>
-        <h1 class="font-headline-lg text-primary">Referrals</h1>
-        <p class="mt-0.5 font-body-md text-on-surface-variant">
-            Customers share a code. When the friend's first order is delivered, the wallet rewards are credited once, and taken back if that order is refunded.
-        </p>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+            <h1 class="font-headline-lg text-primary">Referrals</h1>
+            <p class="mt-0.5 font-body-md text-on-surface-variant">
+                Customers share a code. When the friend's first order is delivered, the wallet rewards are credited once, and taken back if that order is refunded.
+            </p>
+            <p class="mt-1 text-body-sm text-outline" data-testid="referral-status-line">{{ $statusLine }}</p>
+        </div>
+        @if ($canManage)
+            <x-admin.button variant="outline" size="sm" icon="settings" wire:click="openSettings" data-testid="referral-settings-button">Settings</x-admin.button>
+        @endif
     </div>
 
     <!-- Summary Cards -->
@@ -20,12 +26,11 @@
         <x-admin.stat-card label="Rewards paid" :value="$money($totals['paid_paise'])" caption="Net of reversals" icon="savings" data-testid="referral-paid" />
     </div>
 
-    <!-- Settings -->
-    <form wire:submit="saveSettings" class="bg-card rounded-card border border-card-border p-4 shadow-card space-y-4 sm:p-6" data-testid="referral-settings-card">
-        <div class="border-b border-border-subtle pb-3">
-            <h2 class="font-headline-md text-primary font-bold">Referral Settings</h2>
-            <p class="font-body-sm text-outline">Codes already applied keep earning their reward after delivery, even if you switch the program off later. Reward amounts are fixed when the first order is delivered.</p>
-        </div>
+    <!-- Settings popup -->
+    @if ($canManage)
+    <x-admin.modal name="referral-settings-modal" title="Referral Settings" maxWidth="2xl" :confirm-close="true">
+    <form wire:submit="saveSettings" id="referral-settings-form" class="space-y-4" data-testid="referral-settings-card">
+        <p class="font-body-sm text-outline">Codes already applied keep earning their reward after delivery, even if you switch the program off later. Reward amounts are fixed when the first order is delivered.</p>
 
         <div class="flex items-center justify-between gap-4 rounded-xl border border-border-subtle bg-surface-subtle p-3">
             <div>
@@ -73,10 +78,13 @@
             @error('shareMessage') <p class="text-body-sm text-danger">{{ $message }}</p> @enderror
         </div>
 
-        @if ($canManage)
-            <x-admin.button type="submit" variant="primary" size="sm" icon="save">Save Settings</x-admin.button>
-        @endif
     </form>
+        <x-slot:footer>
+            <x-admin.button variant="outline" size="sm" @click="requestClose()" data-testid="referral-settings-cancel">Cancel</x-admin.button>
+            <x-admin.button type="submit" form="referral-settings-form" variant="primary" size="sm" icon="save" wire:loading.attr="disabled" wire:target="saveSettings" data-testid="referral-settings-save">Save Settings</x-admin.button>
+        </x-slot:footer>
+    </x-admin.modal>
+    @endif
 
     <!-- Filters -->
     <div class="bg-card rounded-card border border-card-border p-4 shadow-card">

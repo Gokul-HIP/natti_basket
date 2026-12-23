@@ -64,6 +64,18 @@ class Index extends Component
         $this->resetPage();
     }
 
+    /**
+     * Open the settings popup with the saved values, so a cancelled edit never shows up again.
+     */
+    public function openSettings(): void
+    {
+        abort_unless(auth()->user()->can('referral.manage'), 403);
+
+        $this->resetErrorBag();
+        $this->loadSettings();
+        $this->dispatch('open-modal', 'referral-settings-modal');
+    }
+
     public function saveSettings(ReferralSettings $settings): void
     {
         abort_unless(auth()->user()->can('referral.manage'), 403);
@@ -99,6 +111,7 @@ class Index extends Component
 
         $this->loadSettings();
 
+        $this->dispatch('close-modal', 'referral-settings-modal');
         $this->dispatch('naati-toast', type: 'success', title: 'Referral Settings Saved', message: 'The referral settings were updated.');
     }
 
@@ -144,6 +157,7 @@ class Index extends Component
         return view('livewire.admin.referrals.index', [
             'referrals' => $this->referralQuery()->paginate(15),
             'totals' => $this->totals(),
+            'statusLine' => $this->statusLine(),
             'statusOptions' => ['all' => 'All statuses'] + ReferralStatus::options(),
             'canManage' => auth()->user()->can('referral.manage'),
             'canViewCustomers' => auth()->user()->can('customers.view'),
@@ -155,6 +169,19 @@ class Index extends Component
                 ['label' => 'Referrals'],
             ],
         ]);
+    }
+
+    /**
+     * The saved settings in one line, shown to everyone who can view the page.
+     */
+    private function statusLine(): string
+    {
+        if (! ReferralSettings::enabled()) {
+            return 'Referral program: Off';
+        }
+
+        return 'Referral program: On · Referrer '.ReferralService::formatRupees(ReferralSettings::referrerRewardPaise())
+            .' · Friend '.ReferralService::formatRupees(ReferralSettings::referredRewardPaise());
     }
 
     private function loadSettings(): void
