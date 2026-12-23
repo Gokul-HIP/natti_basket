@@ -82,6 +82,9 @@
                 if ($canViewWallet) {
                     $tabs[] = ['key' => 'wallet', 'label' => 'Wallet', 'icon' => 'account_balance_wallet'];
                 }
+                if ($canViewReferral) {
+                    $tabs[] = ['key' => 'referral', 'label' => 'Referral', 'icon' => 'group_add'];
+                }
                 $tabs[] = ['key' => 'activity', 'label' => 'Activity & Linked Modules', 'icon' => 'history'];
             @endphp
 
@@ -531,7 +534,7 @@
                     <div wire:key="wallet-tx-{{ $transaction->id }}" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-container-low/50 p-3" data-testid="admin-wallet-row">
                         <div>
                             <p class="font-semibold text-body-sm text-primary">
-                                {{ $transaction->source->label() }}
+                                {{ $transaction->sourceLabel() }}
                                 @if ($transaction->order !== null)
                                     · <a class="underline" href="{{ route('admin.orders.show', $transaction->order_id) }}">{{ $transaction->order->order_code }}</a>
                                 @endif
@@ -784,6 +787,53 @@
                     </table>
                 </div>
             @endif
+        </div>
+    @endif
+
+    <!-- Tab: Referral -->
+    @if ($tab === 'referral' && $referralPanel !== null)
+        <div class="space-y-6" data-testid="admin-customer-referral">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <x-admin.stat-card label="Referral code" :value="$referralPanel['code'] ?? '—'" icon="group_add" data-testid="admin-referral-code" />
+                <x-admin.stat-card label="Friends referred" :value="(string) $referralPanel['referred']->count()" icon="diversity_3" data-testid="admin-referral-count" />
+                <x-admin.stat-card label="Rewards earned" :value="'₹'.number_format($referralPanel['earned_paise'] / 100, 2)" icon="redeem" data-testid="admin-referral-earned" />
+            </div>
+
+            <div class="bg-card rounded-card border border-card-border p-4 shadow-card space-y-3 sm:p-6">
+                <h3 class="font-headline-md text-primary font-bold">Referred by</h3>
+                @if ($referralPanel['referred_by'] !== null)
+                    <p class="text-body-md" data-testid="admin-referral-referred-by">
+                        {{ $referralPanel['referred_by']->referrer?->name }}
+                        · {{ $referralPanel['referred_by']->code_used }}
+                        · <x-admin.badge :variant="$referralPanel['referred_by']->status->badgeVariant()" :dot="true">{{ $referralPanel['referred_by']->status->label() }}</x-admin.badge>
+                    </p>
+                @else
+                    <p class="text-body-sm text-outline" data-testid="admin-referral-none">This customer was not referred.</p>
+                @endif
+            </div>
+
+            <div class="bg-card rounded-card border border-card-border p-4 shadow-card space-y-3 sm:p-6">
+                <h3 class="font-headline-md text-primary font-bold">Referred friends</h3>
+                @forelse ($referralPanel['referred'] as $referral)
+                    <div wire:key="customer-referral-{{ $referral->id }}" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-container-low/50 p-3" data-testid="admin-referral-row">
+                        <div>
+                            @if ($referral->referredUser?->customerProfile)
+                                <a class="font-semibold text-primary underline" href="{{ route('admin.customers.show', $referral->referredUser->customerProfile->id) }}">{{ $referral->referredUser->name }}</a>
+                            @else
+                                <span class="font-semibold text-primary">{{ $referral->referredUser?->name }}</span>
+                            @endif
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <x-admin.badge :variant="$referral->status->badgeVariant()" :dot="true">{{ $referral->status->label() }}</x-admin.badge>
+                            @if ($referral->status === \App\Enums\ReferralStatus::Rewarded)
+                                <span class="font-data-mono">₹{{ number_format($referral->referrer_reward_paise / 100, 2) }}</span>
+                            @endif
+                        </div>
+                    </div>
+                @empty
+                    <p class="text-body-sm text-outline">This customer has not referred anyone yet.</p>
+                @endforelse
+            </div>
         </div>
     @endif
 

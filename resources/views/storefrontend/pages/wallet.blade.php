@@ -41,14 +41,14 @@
                         @foreach ($transactions as $transaction)
                             <li wire:key="wallet-tx-{{ $transaction->id }}" data-testid="wallet-row">
                                 <div>
-                                    <b>{{ $transaction->source->customerLabel($cashbackEnabled) }}</b>
+                                    <b>{{ $transaction->customerSourceLabel($cashbackEnabled) }}</b>
                                     <span>{{ $transaction->created_at?->timezone('Asia/Kolkata')->format('j M Y, g:i A') }}</span>
                                     @if ($transaction->order !== null)
                                         <a href="{{ route('storefront.orders.show', ['orderCode' => $transaction->order->order_code]) }}">
                                             {{ $transaction->order->order_code }}
                                         </a>
                                     @endif
-                                    @if ($cashbackEnabled && $transaction->source === \App\Enums\WalletTransactionSource::Reversal)
+                                    @if ($transaction->showsCustomerReason($cashbackEnabled))
                                         <em data-testid="wallet-row-reason">{{ $transaction->displayNote() }}</em>
                                     @endif
                                 </div>

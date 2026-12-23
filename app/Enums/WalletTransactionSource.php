@@ -9,6 +9,7 @@ enum WalletTransactionSource: string
     case OrderPayment = 'order_payment';
     case AdminAdjustment = 'admin_adjustment';
     case Reversal = 'reversal';
+    case Referral = 'referral';
 
     public function label(): string
     {
@@ -18,6 +19,7 @@ enum WalletTransactionSource: string
             self::OrderPayment => 'Order payment',
             self::AdminAdjustment => 'Adjustment',
             self::Reversal => 'Cashback reversal',
+            self::Referral => 'Referral reward',
         };
     }
 

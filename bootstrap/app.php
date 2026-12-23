@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\CaptureReferralCode;
 use App\Http\Middleware\CheckSystemMaintenance;
 use App\Http\Middleware\TrustCloudflareVisitorScheme;
 use App\Services\Auth\PostAuthenticationRedirector;
@@ -35,6 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(append: [
             CheckSystemMaintenance::class,
+            CaptureReferralCode::class,
         ]);
 
         $middleware->alias([

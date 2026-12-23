@@ -92,7 +92,8 @@ class WalletService
     /**
      * Take back up to $amountPaise (a cashback reversal) without ever going below zero. When the customer already
      * spent part of it only what is left is taken back and the shortfall is written to the audit log. When only part
-     * could be taken back, $partialNote replaces $note as the ledger reason.
+     * could be taken back, $partialNote replaces $note as the ledger reason. The row's source is "reversal" for
+     * cashback and "referral" for a taken-back referral reward.
      *
      * @return array{transaction: ?WalletTransaction, reversed_paise: int, shortfall_paise: int}
      */
@@ -105,13 +106,14 @@ class WalletService
         ?OrderRefund $refund = null,
         ?User $createdBy = null,
         ?string $partialNote = null,
+        WalletTransactionSource $source = WalletTransactionSource::Reversal,
     ): array {
         $this->assertPositive($amountPaise);
         $cleanKey = $this->cleanKey($idempotencyKey);
 
         $walletId = $this->walletFor($user)->id;
 
-        return DB::transaction(function () use ($user, $walletId, $amountPaise, $cleanKey, $note, $partialNote, $order, $refund, $createdBy): array {
+        return DB::transaction(function () use ($user, $walletId, $amountPaise, $cleanKey, $note, $partialNote, $order, $refund, $createdBy, $source): array {
             $wallet = Wallet::query()->whereKey($walletId)->lockForUpdate()->firstOrFail();
 
             $existing = $this->existingTransaction($cleanKey);
@@ -129,7 +131,7 @@ class WalletService
             $transaction = null;
             if ($reversible > 0) {
                 $reason = $shortfall > 0 && $partialNote !== null ? $partialNote : $note;
-                $transaction = $this->apply($user, WalletTransactionType::Debit, $reversible, WalletTransactionSource::Reversal, $cleanKey, $reason, $order, $refund, $createdBy);
+                $transaction = $this->apply($user, WalletTransactionType::Debit, $reversible, $source, $cleanKey, $reason, $order, $refund, $createdBy);
             }
 
             if ($shortfall > 0) {

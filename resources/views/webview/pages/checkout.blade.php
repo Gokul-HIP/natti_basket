@@ -439,6 +439,8 @@
                             @endif
                         @enderror
 
+                        <x-referral-checkout-box :state="$referralState" :message="$referralMessage" />
+
                         <x-cashback-hint :hint="$cashbackHint" />
 
                         @if ($totals['below_minimum'])

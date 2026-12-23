@@ -77,6 +77,20 @@
                         @error('password_confirmation') <p class="field-error" role="alert">{{ $message }}</p> @enderror
                     </div>
 
+                    @if ($referralEnabled)
+                        <div class="field" data-testid="register-referral">
+                            <div class="field__label-row">
+                                <label for="referral_code">Referral code</label>
+                                <span class="field__hint">Optional</span>
+                            </div>
+                            <div class="field-control">
+                                <span class="field-control__icon" aria-hidden="true"><span data-icon="user-plus" data-icon-class="icon-4"></span></span>
+                                <input id="referral_code" type="text" wire:model="referral_code" autocomplete="off" autocapitalize="characters" placeholder="NB-REF-XXXXXX" @error('referral_code') aria-invalid="true" @enderror>
+                            </div>
+                            @error('referral_code') <p class="field-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                    @endif
+
                     <div class="field">
                         <label class="check-row check-row--terms">
                             <input type="checkbox" wire:model="terms" @error('terms') aria-invalid="true" @enderror>

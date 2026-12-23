@@ -5,6 +5,7 @@ namespace App\Livewire\Storefront;
 use App\Contracts\PaymentGatewayInterface;
 use App\Enums\DeliverySlot;
 use App\Enums\OrderPaymentMethod;
+use App\Livewire\Concerns\InteractsWithReferralCode;
 use App\Models\CheckoutPaymentAttempt;
 use App\Models\CustomerAddress;
 use App\Models\User;
@@ -27,6 +28,8 @@ use Throwable;
 
 class Checkout extends Component
 {
+    use InteractsWithReferralCode;
+
     public int $customerAddressId = 0;
 
     public string $scheduledDeliveryDate = '';
@@ -91,6 +94,11 @@ class Checkout extends Component
                 ->value('id');
             $this->customerAddressId = (int) ($defaultId ?? 0);
         }
+    }
+
+    protected function referralCustomer(): ?User
+    {
+        return Auth::user();
     }
 
     public function updatedScheduledDeliveryDate(): void
@@ -599,7 +607,14 @@ class Checkout extends Component
             $styles[] = 'cashback';
         }
 
+        $referralState = $this->referralCheckoutState();
+        if ($referralState['state'] !== 'hidden') {
+            $styles[] = 'referral';
+        }
+
         return view('storefrontend.pages.checkout', [
+            'referralState' => $referralState,
+            'referralMessage' => $this->referralMessage,
             'cashbackHint' => $cashbackHint,
             'walletSummary' => $walletSummary,
             'walletBalancePaise' => $walletBalancePaise,

@@ -5,6 +5,7 @@ namespace App\Livewire\Storefront;
 use App\Enums\DeliverySlot;
 use App\Models\Order;
 use App\Services\CashbackSettings;
+use App\Services\ReferralService;
 use App\Services\StorefrontCatalogueService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
@@ -89,7 +90,13 @@ class OrderConfirmation extends Component
             $styles[] = 'cashback';
         }
 
+        $referralNotice = $order !== null ? app(ReferralService::class)->confirmationNoticeFor($user) : null;
+        if ($referralNotice !== null) {
+            $styles[] = 'referral';
+        }
+
         return view('storefrontend.pages.order-confirmation', [
+            'referralNotice' => $referralNotice,
             'order' => $order,
             'slotLabel' => $slotLabel,
             'catalogue' => $catalogue,

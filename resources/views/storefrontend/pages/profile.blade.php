@@ -111,12 +111,14 @@
                                         <span>My Wallet</span>
                                     </button>
                                 </li>
-                                <li>
-                                    <button type="button" data-href="{{ route('storefront.referral') }}">
-                                        <span data-icon="user-plus" data-icon-class="icon-4"></span>
-                                        <span>Invite a Friend</span>
-                                    </button>
-                                </li>
+                                @if (\App\Services\ReferralSettings::enabled())
+                                    <li>
+                                        <button type="button" data-href="{{ route('storefront.referral') }}" data-testid="nav-referral">
+                                            <span data-icon="user-plus" data-icon-class="icon-4"></span>
+                                            <span>Refer &amp; Earn</span>
+                                        </button>
+                                    </li>
+                                @endif
                                 <li>
                                     <button type="button" data-soon="invoices">
                                         <span data-icon="file-text" data-icon-class="icon-4"></span>

@@ -20,6 +20,7 @@ use App\Services\OrderFulfillmentService;
 use App\Services\OrderPaymentService;
 use App\Services\OrderRefundService;
 use App\Services\OrderReturnService;
+use App\Services\ReferralService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -445,6 +446,7 @@ class Show extends Component
             'refundDestinations' => RefundDestination::cases(),
             'refundableRemainingPaise' => $refundService->refundableRemainingPaise($order),
             'cashbackSummary' => app(OrderCashbackService::class)->summaryFor($order),
+            'referralNotice' => auth()->user()->can('referral.view') ? app(ReferralService::class)->adminNoticeFor($order) : null,
         ])->layout('layouts.admin', [
             'title' => "Order {$order->order_code}",
             'breadcrumbs' => [

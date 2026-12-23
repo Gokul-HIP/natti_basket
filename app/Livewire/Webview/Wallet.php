@@ -7,6 +7,7 @@ use App\Models\WalletTransaction;
 use App\Services\CartService;
 use App\Services\CashbackSettings;
 use App\Services\OrderCashbackService;
+use App\Services\ReferralSettings;
 use App\Services\WalletService;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
@@ -36,6 +37,7 @@ class Wallet extends Component
             'balancePaise' => $wallets->balancePaise($user),
             'transactions' => $transactions,
             'cashbackEnabled' => CashbackSettings::enabled(),
+            'referralEnabled' => ReferralSettings::enabled(),
             'pendingCashback' => $cashback->pendingCashbackFor($user),
         ])->layout('webview.layouts.app', [
             'title' => 'My Wallet — '.brand()->name(),

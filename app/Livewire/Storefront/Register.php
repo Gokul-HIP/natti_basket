@@ -6,6 +6,8 @@ use App\Services\Auth\MobileNumberNormalizer;
 use App\Services\Auth\PostAuthenticationRedirector;
 use App\Services\Auth\UserMobileDirectory;
 use App\Services\CustomerPortalService;
+use App\Services\ReferralService;
+use App\Services\ReferralSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -30,17 +32,27 @@ class Register extends Component
 
     public bool $showConfirmPassword = false;
 
-    public function mount(): void
+    public string $referral_code = '';
+
+    public function mount(ReferralService $referrals): void
     {
         if (Auth::check()) {
             $this->redirect(app(PostAuthenticationRedirector::class)->url(Auth::user()), navigate: false);
+
+            return;
+        }
+
+        if (ReferralSettings::enabled()) {
+            $this->referral_code = (string) $referrals->rememberedCode();
         }
     }
 
-    public function register(CustomerPortalService $portal, MobileNumberNormalizer $mobileNormalizer, UserMobileDirectory $mobileDirectory, PostAuthenticationRedirector $redirector): mixed
+    public function register(CustomerPortalService $portal, MobileNumberNormalizer $mobileNormalizer, UserMobileDirectory $mobileDirectory, PostAuthenticationRedirector $redirector, ReferralService $referrals): mixed
     {
         $this->mobile_number = $mobileNormalizer->normalize($this->mobile_number);
         $this->email = mb_strtolower(trim($this->email));
+        $this->referral_code = ReferralService::normalizeCode($this->referral_code);
+        $useReferral = ReferralSettings::enabled() && $this->referral_code !== '';
 
         $validated = $this->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
@@ -48,6 +60,11 @@ class Register extends Component
             'email' => ['required', 'email:filter', 'max:255', Rule::unique('users', 'email')],
             'password' => ['required', 'confirmed', Password::defaults()],
             'terms' => ['accepted'],
+            'referral_code' => ['nullable', 'string', 'max:32', function (string $attribute, mixed $value, \Closure $fail) use ($useReferral, $referrals): void {
+                if ($useReferral && $referrals->findCode((string) $value) === null) {
+                    $fail("That referral code doesn't look right. Check it and try again.");
+                }
+            }],
         ], [
             'terms.accepted' => 'You must accept the terms and conditions.',
         ]);
@@ -61,6 +78,10 @@ class Register extends Component
             'terms_accepted_at' => now(),
             'terms_version' => config('naatibasket.terms_version', '1.0'),
         ]);
+
+        if ($useReferral) {
+            $referrals->attach($profile->user, $this->referral_code, 'signup');
+        }
 
         Auth::login($profile->user);
 
@@ -76,6 +97,7 @@ class Register extends Component
     {
         return view('storefrontend.pages.register', [
             'termsVersion' => config('naatibasket.terms_version', '1.0'),
+            'referralEnabled' => ReferralSettings::enabled(),
             'passwordStrength' => $this->passwordStrength(),
         ])->layout('storefrontend.layouts.app', [
             'title' => 'Create Your Account — '.brand()->name(),

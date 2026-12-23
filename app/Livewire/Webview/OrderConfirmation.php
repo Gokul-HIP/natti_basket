@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Services\CartService;
 use App\Services\CashbackSettings;
 use App\Services\CheckoutPaymentAttemptService;
+use App\Services\ReferralService;
 use App\Services\WebviewCheckoutPaymentService;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
@@ -70,7 +71,16 @@ class OrderConfirmation extends Component
             ? (int) $order->items->sum('cashback_paise')
             : 0;
 
+        $referralNotice = $state === self::STATE_CONFIRMED && $order !== null
+            ? app(ReferralService::class)->confirmationNoticeFor($user)
+            : null;
+        $styles = $cashbackPopupPaise > 0 ? ['pages', 'account-hub', 'cashback'] : ['pages', 'account-hub'];
+        if ($referralNotice !== null) {
+            $styles[] = 'referral';
+        }
+
         return view('webview.pages.order-confirmation', [
+            'referralNotice' => $referralNotice,
             'state' => $state,
             'attempt' => $attempt,
             'order' => $order,
@@ -80,7 +90,7 @@ class OrderConfirmation extends Component
         ])->layout('webview.layouts.app', [
             'title' => 'Order Confirmation — '.brand()->name(),
             'bodyClass' => 'page-confirm',
-            'styles' => $cashbackPopupPaise > 0 ? ['pages', 'account-hub', 'cashback'] : ['pages', 'account-hub'],
+            'styles' => $styles,
             'scripts' => $cashbackPopupPaise > 0 ? ['cashback-popup'] : [],
             'showSearch' => false,
             'showFooter' => true,

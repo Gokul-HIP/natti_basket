@@ -296,6 +296,23 @@
                     </div>
                 @endif
 
+                @if ($referralNotice !== null)
+                    <div class="mb-3 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3 text-sm" data-testid="order-referral-notice">
+                        <b>First order of a referred customer</b>
+                        — referral reward {{ match ($referralNotice['status']) {
+                            \App\Enums\ReferralStatus::Rewarded => 'paid',
+                            \App\Enums\ReferralStatus::Reversed => 'reversed',
+                            \App\Enums\ReferralStatus::Rejected => 'rejected',
+                            default => 'pending',
+                        } }}
+                        <span class="block text-xs text-[var(--nb-text-secondary)]">
+                            Referred by {{ $referralNotice['referrer_name'] }}:
+                            ₹{{ number_format($referralNotice['referrer_reward_paise'] / 100, 2) }} to the referrer,
+                            ₹{{ number_format($referralNotice['friend_reward_paise'] / 100, 2) }} to the customer.
+                        </span>
+                    </div>
+                @endif
+
                 <div class="space-y-2 text-sm">
                     @forelse ($order->payments as $payment)
                         <div class="rounded-lg border border-[var(--nb-border)] p-3">

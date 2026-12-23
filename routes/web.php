@@ -8,6 +8,7 @@ use App\Http\Controllers\RazorpayWebhookController;
 use App\Http\Controllers\Storefront\BlogImageController as StorefrontBlogImageController;
 use App\Http\Controllers\Storefront\CartController as StorefrontCartController;
 use App\Http\Controllers\Storefront\CatalogueMediaController as StorefrontCatalogueMediaController;
+use App\Http\Controllers\Storefront\ReferralLinkController;
 use App\Http\Controllers\Storefront\WishlistController as StorefrontWishlistController;
 use App\Http\Controllers\SupportTicketAttachmentController;
 use App\Http\Controllers\WhatsappOrderLinkController;
@@ -69,6 +70,7 @@ use App\Livewire\Admin\Profile;
 use App\Livewire\Admin\Recipes\Form as RecipeForm;
 use App\Livewire\Admin\Recipes\Index as RecipesIndex;
 use App\Livewire\Admin\Recipes\Show as RecipeShow;
+use App\Livewire\Admin\Referrals\Index as ReferralsIndex;
 use App\Livewire\Admin\Refunds\Index as RefundsIndex;
 use App\Livewire\Admin\Reports\Index as ReportsIndex;
 use App\Livewire\Admin\Reports\PackageSales as ReportsPackageSales;
@@ -120,6 +122,7 @@ use App\Livewire\Webview\Address as WebviewAddress;
 use App\Livewire\Webview\Cart as WebviewCart;
 use App\Livewire\Webview\Checkout as WebviewCheckout;
 use App\Livewire\Webview\OrderConfirmation as WebviewOrderConfirmation;
+use App\Livewire\Webview\Refer as WebviewRefer;
 use App\Livewire\Webview\Shop as WebviewShop;
 use App\Livewire\Webview\Wallet as WebviewWallet;
 use App\Services\SystemSettingService;
@@ -148,6 +151,7 @@ Route::middleware([EnsureWebviewSession::class])->group(function (): void {
     Route::livewire('/w/address', WebviewAddress::class)->name('whatsapp.webview.address');
     Route::livewire('/w/checkout', WebviewCheckout::class)->name('whatsapp.webview.checkout');
     Route::livewire('/w/wallet', WebviewWallet::class)->name('whatsapp.webview.wallet');
+    Route::livewire('/w/refer', WebviewRefer::class)->name('whatsapp.webview.refer');
     Route::livewire('/w/order-confirmation/{publicReference}', WebviewOrderConfirmation::class)
         ->where('publicReference', '[A-Za-z0-9_-]*[A-Za-z_-][A-Za-z0-9_-]*')
         ->name('whatsapp.webview.order-confirmation');
@@ -198,6 +202,9 @@ Route::get('/orders/{orderCode}/invoice', [InvoiceDownloadController::class, 'fo
 Route::livewire('/orders/{orderCode}', StorefrontOrders::class)->name('storefront.orders.show');
 Route::livewire('/wallet', StorefrontWallet::class)->name('storefront.wallet');
 Route::livewire('/referral', StorefrontReferral::class)->name('storefront.referral');
+Route::get('/r/{code}', ReferralLinkController::class)
+    ->where('code', '[A-Za-z0-9-]{1,32}')
+    ->name('referral.link');
 Route::redirect('/storefront/login', '/login')->name('storefront.login');
 Route::livewire('/register', StorefrontRegister::class)->name('storefront.register');
 Route::livewire('/storefront/404', StorefrontNotFound::class)->name('storefront.404');
@@ -290,6 +297,10 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
         Route::livewire('/cashback', CashbackIndex::class)
             ->middleware('permission:cashback.view')
             ->name('cashback.index');
+
+        Route::livewire('/referrals', ReferralsIndex::class)
+            ->middleware('permission:referral.view')
+            ->name('referrals.index');
 
         Route::livewire('/deals', DealsIndex::class)
             ->middleware('permission:deals.view')

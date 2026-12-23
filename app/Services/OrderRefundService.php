@@ -52,6 +52,7 @@ class OrderRefundService
         private readonly OrderMerchandiseRefundAccounting $merchandiseAccounting,
         private readonly WalletService $wallets,
         private readonly OrderCashbackService $cashback,
+        private readonly ReferralService $referrals,
     ) {}
 
     /**
@@ -397,6 +398,7 @@ class OrderRefundService
 
         $this->syncOrderRefundedPaymentStatus($order, $payment, $actor);
         $this->cashback->reverseForProcessedRefund($order, $refund, $actor);
+        $this->referrals->reverseForProcessedRefund($order, $refund, $actor);
     }
 
     /**
@@ -781,6 +783,7 @@ class OrderRefundService
 
             $this->syncOrderRefundedPaymentStatus($order, $payment, $actor);
             $this->cashback->reverseForProcessedRefund($order, $refund, $actor);
+            $this->referrals->reverseForProcessedRefund($order, $refund, $actor);
 
             return;
         }

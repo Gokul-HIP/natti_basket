@@ -126,6 +126,15 @@ class AdminNavigation
                         'badge' => null,
                     ],
                     [
+                        'label' => 'Referrals',
+                        'icon' => 'group_add',
+                        'route' => 'admin.referrals.index',
+                        'active_patterns' => ['admin.referrals.*'],
+                        'permission' => 'referral.view',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::AccountsStaff->value],
+                        'badge' => null,
+                    ],
+                    [
                         'label' => 'Deal of the Day',
                         'icon' => 'local_offer',
                         'route' => 'admin.deals.index',

@@ -4,6 +4,7 @@ namespace App\Livewire\Webview;
 
 use App\Enums\CartGiftClaimStatus;
 use App\Enums\DeliverySlot;
+use App\Livewire\Concerns\InteractsWithReferralCode;
 use App\Livewire\Webview\Concerns\InteractsWithWebview;
 use App\Models\User;
 use App\Services\Auth\MobileNumberNormalizer;
@@ -28,6 +29,7 @@ use Throwable;
  */
 class Checkout extends Component
 {
+    use InteractsWithReferralCode;
     use InteractsWithWebview;
 
     public int $customerAddressId = 0;
@@ -45,6 +47,11 @@ class Checkout extends Component
     public string $paymentMessage = '';
 
     public bool $useWallet = false;
+
+    protected function referralCustomer(): ?User
+    {
+        return $this->webviewUser();
+    }
 
     public function mount(): void
     {
@@ -416,7 +423,18 @@ class Checkout extends Component
             ? app(OrderCashbackService::class)->minimumHintFor($user, (int) $totals['merchandise_net_paise'])
             : null;
 
+        $referralState = $this->referralCheckoutState();
+        $styles = ['pages', 'checkout-pages'];
+        if ($cashbackHint !== null) {
+            $styles[] = 'cashback';
+        }
+        if ($referralState['state'] !== 'hidden') {
+            $styles[] = 'referral';
+        }
+
         return view('webview.pages.checkout', [
+            'referralState' => $referralState,
+            'referralMessage' => $this->referralMessage,
             'cashbackHint' => $cashbackHint,
             'walletSummary' => $walletSummary,
             'walletBalancePaise' => $walletBalancePaise,
@@ -436,7 +454,7 @@ class Checkout extends Component
         ])->layout('webview.layouts.app', [
             'title' => 'Checkout — '.brand()->name(),
             'bodyClass' => 'page-checkout',
-            'styles' => $cashbackHint !== null ? ['pages', 'checkout-pages', 'cashback'] : ['pages', 'checkout-pages'],
+            'styles' => $styles,
             'showSearch' => false,
             'opensAddressSheet' => true,
             'scripts' => ['razorpay-checkout'],

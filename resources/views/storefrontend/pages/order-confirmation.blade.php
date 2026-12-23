@@ -52,6 +52,10 @@
                     />
                 @endif
 
+                @if ($referralNotice !== null)
+                    <div class="referral-box" role="status" data-testid="confirmation-referral"><p>{{ $referralNotice }}</p></div>
+                @endif
+
                 <div
                     class="confirm-banner {{ $confirmed ? 'is-confirmed' : ($paidPending ? 'is-pending' : 'is-neutral') }}"
                     role="status"

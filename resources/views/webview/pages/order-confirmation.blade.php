@@ -55,6 +55,10 @@
                     />
                 @endif
 
+                @if ($referralNotice !== null)
+                    <div class="referral-box" role="status" data-testid="confirmation-referral"><p>{{ $referralNotice }}</p></div>
+                @endif
+
                 @if ($order !== null)
                     <div class="confirm-grid">
                         <section class="plain-card" aria-label="Delivery">

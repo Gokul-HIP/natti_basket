@@ -22,6 +22,7 @@ use App\Services\CustomerManagementService;
 use App\Services\CustomerNoteService;
 use App\Services\CustomerPreferenceService;
 use App\Services\OrderCashbackService;
+use App\Services\ReferralService;
 use App\Services\WalletService;
 use App\Services\WishlistService;
 use App\Support\ServiceabilityQuery;
@@ -138,7 +139,11 @@ class Show extends Component
 
     public function setTab(string $tab): void
     {
-        $allowed = ['overview', 'addresses', 'preferences', 'notes', 'activity', 'wishlist', 'cart', 'wallet'];
+        $allowed = ['overview', 'addresses', 'preferences', 'notes', 'activity', 'wishlist', 'cart', 'wallet', 'referral'];
+
+        if ($tab === 'referral' && ! auth()->user()->can('referral.view')) {
+            return;
+        }
 
         if ($tab === 'notes' && ! Gate::allows('viewNotes', $this->customer)) {
             return;
@@ -560,6 +565,10 @@ class Show extends Component
                 ? app(OrderCashbackService::class)->customerWalletSummary($this->customer->user)
                 : null,
             'walletTransactions' => $walletTransactions,
+            'canViewReferral' => auth()->user()->can('referral.view'),
+            'referralPanel' => $this->tab === 'referral' && auth()->user()->can('referral.view')
+                ? app(ReferralService::class)->adminPanelFor($this->customer)
+                : null,
             'addressTypeOptions' => AddressType::options(),
             'channelOptions' => ContactChannel::options(),
             'noteCategoryOptions' => CustomerNoteCategory::options(),

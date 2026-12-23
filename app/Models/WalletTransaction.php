@@ -83,6 +83,40 @@ class WalletTransaction extends Model
     }
 
     /**
+     * The ledger label for admins. A referral debit is a taken-back reward, not a reward.
+     */
+    public function sourceLabel(): string
+    {
+        if ($this->source === WalletTransactionSource::Referral && ! $this->isCredit()) {
+            return 'Referral reversal';
+        }
+
+        return $this->source->label();
+    }
+
+    /**
+     * The label a customer sees; see {@see WalletTransactionSource::customerLabel()}.
+     */
+    public function customerSourceLabel(bool $cashbackVisible): string
+    {
+        if ($this->source === WalletTransactionSource::Referral) {
+            return $this->sourceLabel();
+        }
+
+        return $this->source->customerLabel($cashbackVisible);
+    }
+
+    /**
+     * Whether the customer's wallet list shows the reason line under this row: always for referral rows (they are
+     * not cashback), and for cashback reversals only while cashback is visible.
+     */
+    public function showsCustomerReason(bool $cashbackVisible): bool
+    {
+        return $this->source === WalletTransactionSource::Referral
+            || ($cashbackVisible && $this->source === WalletTransactionSource::Reversal);
+    }
+
+    /**
      * The reason shown next to the row. Cashback reversals written before readable reasons existed carry a refund
      * reference instead, so they get a plain fallback sentence.
      */

@@ -428,7 +428,7 @@ class OrderCashbackService
     /**
      * @return array<int, int> order item id => merchandise paise refunded by processed refunds
      */
-    private function processedRefundedMerchandiseByItem(Order $order): array
+    public function processedRefundedMerchandiseByItem(Order $order): array
     {
         return OrderRefundAllocation::query()
             ->join('order_refunds', 'order_refunds.id', '=', 'order_refund_allocations.order_refund_id')

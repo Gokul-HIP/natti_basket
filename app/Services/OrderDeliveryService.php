@@ -36,6 +36,7 @@ class OrderDeliveryService
         private readonly AuditLogger $auditLogger,
         private readonly InvoiceService $invoices,
         private readonly OrderCashbackService $cashback,
+        private readonly ReferralService $referrals,
     ) {}
 
     public function assignPartner(
@@ -277,6 +278,7 @@ class OrderDeliveryService
 
             $this->invoices->issueForDeliveredOrder($lockedOrder);
             $this->cashback->creditForDeliveredOrder($lockedOrder, $actor);
+            $this->referrals->qualifyAndReward($lockedOrder, $actor);
 
             return $lockedOrder->fresh();
         }, 5);

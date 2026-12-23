@@ -24,6 +24,12 @@
                 <p class="wallet-balance__amount" data-testid="wallet-balance-amount">{{ $fmt($balancePaise) }}</p>
             </section>
 
+            @if ($referralEnabled)
+                <p class="lede" data-testid="wallet-refer-link">
+                    <a href="{{ route('whatsapp.webview.refer') }}">Refer &amp; Earn — invite a friend and get wallet credit</a>
+                </p>
+            @endif
+
             @if ($pendingCashback !== null)
                 <x-wallet-pending-cashback :pending="$pendingCashback" />
             @endif
@@ -38,12 +44,12 @@
                         @foreach ($transactions as $transaction)
                             <li wire:key="wallet-tx-{{ $transaction->id }}" data-testid="wallet-row">
                                 <div>
-                                    <b>{{ $transaction->source->customerLabel($cashbackEnabled) }}</b>
+                                    <b>{{ $transaction->customerSourceLabel($cashbackEnabled) }}</b>
                                     <span>{{ $transaction->created_at?->timezone('Asia/Kolkata')->format('j M Y, g:i A') }}</span>
                                     @if ($transaction->order !== null)
                                         <span>{{ $transaction->order->order_code }}</span>
                                     @endif
-                                    @if ($cashbackEnabled && $transaction->source === \App\Enums\WalletTransactionSource::Reversal)
+                                    @if ($transaction->showsCustomerReason($cashbackEnabled))
                                         <em data-testid="wallet-row-reason">{{ $transaction->displayNote() }}</em>
                                     @endif
                                 </div>
