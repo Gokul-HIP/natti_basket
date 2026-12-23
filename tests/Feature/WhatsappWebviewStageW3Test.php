@@ -603,6 +603,165 @@ class WhatsappWebviewStageW3Test extends TestCase
         $this->assertCount(2, $this->whatsJetCalls, 'One failed attempt during the outage and exactly one successful send.');
     }
 
+    public function test_a_payment_started_on_a_replaced_link_still_finalizes_sends_the_confirmation_and_the_new_link_sees_the_cart(): void
+    {
+        $shopper = $this->makeShopper('Link Swap', '+919876500301');
+        $profile = $shopper['profile'];
+        $links = app(WhatsappOrderLinkService::class);
+        $replaced = 'This link has expired or was replaced by a newer one. Send Hi on WhatsApp to get a fresh link.';
+
+        // Link A is opened and a payment is started from it.
+        Carbon::setTestNow(now()->addMinutes(3));
+        $linkA = $links->issue($profile, '919876500301');
+        $this->assertNotNull($linkA);
+        $this->get('/w/'.$linkA['token'])->assertRedirect(route('whatsapp.webview.home'));
+        $sessionA = session()->all();
+
+        $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+
+        // Link B is sent and opened in a new browser session: A ends, the server-side cart stays.
+        Carbon::setTestNow(now()->addMinutes(3));
+        $linkB = $links->issue($profile, '919876500301');
+        $this->assertNotNull($linkB);
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        $this->get('/w/'.$linkB['token'])->assertRedirect(route('whatsapp.webview.home'));
+        $this->assertFalse($linkA['link']->fresh()->expires_at->isFuture());
+        $this->assertTrue($linkB['link']->fresh()->expires_at->isFuture());
+        $this->get('/w/cart')->assertOk()->assertSee('W3 Basmati');
+        $this->get('/w/address')->assertOk()->assertSee('7 Harvest Lane');
+        $this->assertSame(1, CartItem::query()->count());
+
+        // The old browser session is turned away...
+        $sessionB = session()->all();
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        $this->withSession($sessionA)->get('/w/cart')->assertStatus(410)->assertSee($replaced);
+
+        // ...but the payment it started still finalizes: the webhook and the browser callback need no valid session.
+        $this->postWebhook('evt_swap', 'payment.captured', $razorpayOrderId, 'pay_swap', (int) $attempt->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'won']);
+
+        $order = Order::query()->sole();
+        $this->assertSame((int) $attempt->amount_paise, (int) $order->payable_amount_paise);
+        $this->assertCount(1, $this->whatsJetCalls);
+        $this->assertStringContainsString($order->order_code, $this->whatsJetCalls[0]['message_body']);
+        $this->assertSame('919876500301', $this->whatsJetCalls[0]['phone_number']);
+        $this->assertSame(WhatsappOrderConfirmation::STATUS_SENT, WhatsappOrderConfirmation::query()->sole()->status);
+
+        $this->checkoutFor($shopper)->call('confirmRazorpayPayment', 'pay_swap', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_swap'));
+        $this->assertSame(1, Order::query()->count());
+        $this->assertCount(1, $this->whatsJetCalls, 'The confirmation is sent once.');
+
+        // The new session is still valid.
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        $this->withSession($sessionB)->get('/w')->assertOk();
+    }
+
+    public function test_webhook_only_finalize_empties_the_paid_cart_and_a_new_hi_link_shows_an_empty_cart(): void
+    {
+        $shopper = $this->makeShopper('Cart Webhook', '+919876500401');
+        $user = $shopper['profile']->user;
+        $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $this->assertSame(1, CartItem::query()->count());
+
+        // The customer closed the tab after paying: only the webhook arrives.
+        $this->postWebhook('evt_cart_only', 'payment.captured', (string) $attempt->razorpay_order_id, 'pay_cart_only', (int) $attempt->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'won']);
+
+        $this->assertSame(1, Order::query()->count());
+        $this->assertSame(0, CartItem::query()->count(), 'The paid lines are deleted, not just hidden.');
+        $this->assertSame(0, app(CartService::class)->totalQuantityForUser($user));
+
+        // The customer sends "Hi" again: a fresh link opens onto an empty cart that cannot be paid twice.
+        Carbon::setTestNow(now()->addMinutes(3));
+        $fresh = app(WhatsappOrderLinkService::class)->issue($shopper['profile'], '919876500401');
+        $this->assertNotNull($fresh);
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        $this->get('/w/'.$fresh['token'])->assertRedirect(route('whatsapp.webview.home'));
+        $this->get('/w/cart')->assertOk()->assertDontSee('W3 Basmati');
+
+        $this->checkoutFor($shopper)->call('startPayment');
+        $this->assertSame(1, CheckoutPaymentAttempt::query()->count(), 'An empty cart starts no new payment.');
+        $this->assertSame(1, $this->razorpayOrderCounter);
+    }
+
+    public function test_callback_and_webhook_in_either_order_and_replays_clear_the_cart_once_and_keep_later_additions(): void
+    {
+        // Callback first, then webhook replays.
+        $first = $this->makeShopper('Cart Callback', '+919876500402');
+        $component = $this->checkoutFor($first)->call('startPayment');
+        $attemptOne = CheckoutPaymentAttempt::query()->sole();
+        $orderIdOne = (string) $attemptOne->razorpay_order_id;
+        $this->registerRemotePayment('pay_cb_first', $orderIdOne, (int) $attemptOne->amount_paise);
+
+        $component->call('confirmRazorpayPayment', 'pay_cb_first', $orderIdOne, $this->signature($orderIdOne, 'pay_cb_first'));
+        $this->assertSame(0, CartItem::query()->count());
+
+        // Something added after the payment is a different line and must survive every replay.
+        app(CartService::class)->add($first['profile']->user, $this->product->id, $this->package->id, 2);
+        $this->assertSame(1, CartItem::query()->count());
+
+        $this->postWebhook('evt_cb_first', 'payment.captured', $orderIdOne, 'pay_cb_first', (int) $attemptOne->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'duplicate']);
+        $this->postWebhook('evt_cb_first_paid', 'order.paid', $orderIdOne, 'pay_cb_first', (int) $attemptOne->amount_paise)->assertOk();
+        $this->checkoutFor($first)->call('confirmRazorpayPayment', 'pay_cb_first', $orderIdOne, $this->signature($orderIdOne, 'pay_cb_first'));
+
+        $this->assertSame(1, Order::query()->count());
+        $this->assertSame(1, CartItem::query()->count(), 'The later addition is kept.');
+        $this->assertSame(2, (int) CartItem::query()->sole()->quantity);
+        $this->assertNull(CartItem::query()->sole()->committed_order_id);
+
+        // Webhook first, then the callback, for another customer.
+        $second = $this->makeShopper('Cart Webhook First', '+919876500403');
+        $componentTwo = $this->checkoutFor($second)->call('startPayment');
+        $attemptTwo = CheckoutPaymentAttempt::query()->latest('id')->first();
+        $orderIdTwo = (string) $attemptTwo->razorpay_order_id;
+        $this->registerRemotePayment('pay_wh_first', $orderIdTwo, (int) $attemptTwo->amount_paise);
+        $this->assertSame(2, CartItem::query()->count());
+
+        $this->postWebhook('evt_wh_first', 'payment.captured', $orderIdTwo, 'pay_wh_first', (int) $attemptTwo->amount_paise)
+            ->assertOk()
+            ->assertJson(['status' => 'won']);
+        $this->assertSame(1, CartItem::query()->count(), 'Only the first customer later addition remains.');
+
+        $componentTwo->call('confirmRazorpayPayment', 'pay_wh_first', $orderIdTwo, $this->signature($orderIdTwo, 'pay_wh_first'));
+        $this->postWebhook('evt_wh_first_again', 'payment.captured', $orderIdTwo, 'pay_wh_first', (int) $attemptTwo->amount_paise)->assertOk();
+
+        $this->assertSame(2, Order::query()->count());
+        $this->assertSame(1, OrderPayment::query()->where('status', OrderPaymentRecordStatus::Paid)->where('order_id', (int) $attemptTwo->fresh()->order_id)->count());
+        $this->assertSame(1, CartItem::query()->count());
+        $this->assertSame(0, CartItem::query()->whereIn('cart_id', function ($query) use ($second): void {
+            $query->select('id')->from('carts')->where('user_id', $second['profile']->user->id);
+        })->count());
+    }
+
+    public function test_a_failed_or_refunded_payment_leaves_the_cart_exactly_as_it_was(): void
+    {
+        $shopper = $this->makeShopper('Cart Refund', '+919876500404');
+        $component = $this->checkoutFor($shopper)->call('startPayment');
+        $attempt = CheckoutPaymentAttempt::query()->sole();
+        $razorpayOrderId = (string) $attempt->razorpay_order_id;
+        $this->registerRemotePayment('pay_cart_refund', $razorpayOrderId, (int) $attempt->amount_paise);
+        $before = CartItem::query()->sole()->only(['id', 'quantity', 'committed_order_id']);
+
+        StoreInventory::query()->update(['quantity_on_hand' => '0.000']);
+        $component->call('confirmRazorpayPayment', 'pay_cart_refund', $razorpayOrderId, $this->signature($razorpayOrderId, 'pay_cart_refund'));
+        $this->postWebhook('evt_cart_refund', 'payment.captured', $razorpayOrderId, 'pay_cart_refund', (int) $attempt->amount_paise)->assertOk();
+
+        $this->assertSame(0, Order::query()->count());
+        $this->assertCount(1, $this->refundCalls);
+        $this->assertSame($before, CartItem::query()->sole()->only(['id', 'quantity', 'committed_order_id']));
+    }
+
     public function test_main_storefront_orders_never_send_a_webview_whatsapp_confirmation(): void
     {
         $shopper = $this->makeShopper('Padma', '+919876500016');
@@ -622,6 +781,7 @@ class WhatsappWebviewStageW3Test extends TestCase
             ->assertJson(['status' => 'won']);
 
         $this->assertSame(1, Order::query()->count());
+        $this->assertSame(0, CartItem::query()->count(), 'The main storefront cart is emptied by the same finalize step.');
         $this->assertSame(0, WhatsappOrderConfirmation::query()->count());
         $this->assertCount(0, $this->whatsJetCalls);
     }

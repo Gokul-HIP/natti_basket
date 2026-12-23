@@ -315,6 +315,63 @@ class WhatsappOrderingFoundationTest extends TestCase
         $this->get(route('storefront.profile'))->assertRedirect(route('login'));
     }
 
+    public function test_opening_the_newest_link_expires_the_customers_older_links_and_nothing_else(): void
+    {
+        $this->fakeWhatsJet();
+        $replacedMessage = 'This link has expired or was replaced by a newer one. Send Hi on WhatsApp to get a fresh link.';
+
+        // Link A is sent and opened in the first browser session.
+        $this->postJson($this->webhookUrl(), $this->payload())->assertOk();
+        $tokenA = $this->sentToken();
+        $this->get('/w/'.$tokenA)->assertRedirect(route('whatsapp.webview.home'));
+        $sessionA = session()->all();
+
+        // Another customer has a link that is only sent.
+        $this->travel(3)->minutes();
+        $this->postJson($this->webhookUrl(), $this->payload(phone: '919800000001'))->assertOk();
+        $otherLink = WhatsappOrderLink::query()->where('phone', '919800000001')->sole();
+        $otherExpiry = $otherLink->expires_at->copy();
+
+        // Link B is sent: sending alone never expires link A.
+        $this->postJson($this->webhookUrl(), $this->payload())->assertOk();
+        $tokenB = $this->sentToken();
+        $linkA = WhatsappOrderLink::query()->where('token_hash', hash('sha256', $tokenA))->sole();
+        $linkB = WhatsappOrderLink::query()->where('token_hash', hash('sha256', $tokenB))->sole();
+        $this->assertTrue($linkA->fresh()->expires_at->isFuture(), 'A link that was only sent expires nothing.');
+
+        // Opening B in a new browser session ends A and leaves B and the other customer alone.
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        $this->get('/w/'.$tokenB)->assertRedirect(route('whatsapp.webview.home'));
+
+        $this->assertFalse($linkA->fresh()->expires_at->isFuture());
+        $this->assertTrue($linkB->fresh()->expires_at->isFuture());
+        $this->assertTrue($linkB->fresh()->expires_at->between(now()->addMinutes(119), now()->addMinutes(121)));
+        $this->assertSame($otherExpiry->timestamp, $otherLink->fresh()->expires_at->timestamp);
+        $this->get('/w')->assertOk();
+
+        // The old browser session is told, in plain words, to ask for a new link.
+        $newSession = session()->all();
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        $this->withSession($sessionA)->get('/w/cart')
+            ->assertStatus(410)
+            ->assertSee($replacedMessage)
+            ->assertSee('This link has expired');
+        $this->assertGuest('webview');
+
+        // Opening link A again fails too.
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        $this->get('/w/'.$tokenA)->assertStatus(410)->assertSee($replacedMessage);
+        $this->assertGuest('webview');
+
+        // The newest session keeps working.
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        $this->withSession($newSession)->get('/w')->assertOk();
+    }
+
     public function test_forwarded_link_opened_in_another_session_is_rejected(): void
     {
         $this->fakeWhatsJet();

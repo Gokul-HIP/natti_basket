@@ -44,6 +44,26 @@ class StorefrontCartCommitmentService
     }
 
     /**
+     * Delete the cart lines, basket lines and gift claims that were committed to this order once it is paid.
+     * Called inside the locked finalize transaction, so the browser callback, the webhook and any replay all
+     * leave the same cart behind. Only rows stamped with this order are removed; anything added later stays.
+     * Safe to repeat: a second call finds nothing to delete.
+     */
+    public function clearPaidSources(Order $order): void
+    {
+        DB::transaction(function () use ($order): void {
+            $locked = Order::query()->whereKey($order->id)->lockForUpdate()->first();
+            if ($locked === null || $locked->payment_status !== OrderPaymentStatus::Paid) {
+                return;
+            }
+
+            CartItem::query()->where('committed_order_id', $locked->id)->delete();
+            CartWeeklyBasketLine::query()->where('committed_order_id', $locked->id)->delete();
+            CartGiftClaim::query()->where('committed_order_id', $locked->id)->delete();
+        }, 5);
+    }
+
+    /**
      * Release unpaid commitments. Captured or winning payments keep their stamps.
      * An existing uncommitted twin is merged for packages and baskets, then the committed row is deleted.
      */

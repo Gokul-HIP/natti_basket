@@ -739,6 +739,11 @@ class OrderPaymentService
             }
         }
 
+        if (! $needsAutoRefund) {
+            // Paid and fulfilled: the paid cart lines leave the cart on every finalize path, exactly once.
+            $this->cartCommitments->clearPaidSources($lockedOrder);
+        }
+
         return $needsAutoRefund;
     }
 

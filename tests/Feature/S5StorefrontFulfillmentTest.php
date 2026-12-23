@@ -508,7 +508,7 @@ class S5StorefrontFulfillmentTest extends TestCase
         $this->assertSame(OrderPaymentStatus::Paid, $order->payment_status);
         $this->assertSame(OrderStatus::Placed, $order->order_status);
         $this->assertNull($order->assigned_store_id);
-        $this->assertSame(1, CartItem::query()->where('committed_order_id', $order->id)->count());
+        $this->assertSame(0, CartItem::query()->where('committed_order_id', $order->id)->count(), 'The paid lines leave the cart at payment, before any store is assigned.');
 
         $store = $this->assignHub($order);
         $confirmed = app(OrderFulfillmentService::class)->confirmOrder($admin, $order->fresh());
@@ -560,7 +560,7 @@ class S5StorefrontFulfillmentTest extends TestCase
         $this->assertSame(OrderStatus::Placed, $order->fresh()->order_status);
         $this->assertSame(0, $this->activeReservations($order)->count());
         $this->assertSame(0, $this->reservedMilli($store, $product));
-        $this->assertSame(1, CartItem::query()->where('committed_order_id', $order->id)->count());
+        $this->assertSame(0, CartItem::query()->where('committed_order_id', $order->id)->count(), 'The paid lines were already cleared at payment.');
     }
 
     public function test_store_reassignment_uses_storefront_reservation_without_duplicating_stock(): void

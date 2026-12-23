@@ -120,6 +120,14 @@ class WhatsappOrderLinkService
                     'last_used_at' => now(),
                 ])->save();
 
+                // The newest opened link wins: every other still-valid link of this customer ends now.
+                // Links that were only sent (never opened) never reach this point, so they expire nothing.
+                WhatsappOrderLink::query()
+                    ->where('customer_profile_id', $link->customer_profile_id)
+                    ->whereKeyNot($link->id)
+                    ->where('expires_at', '>', now())
+                    ->update(['expires_at' => now()]);
+
                 return ['status' => self::REDEEMED, 'link' => $link];
             }
 
@@ -183,7 +191,7 @@ class WhatsappOrderLinkService
         [$title, $message, $status] = match ($reason) {
             self::EXPIRED => [
                 'This link has expired',
-                'Order links are valid for 2 hours. Send "hi" to us on WhatsApp and we will send you a new one.',
+                'This link has expired or was replaced by a newer one. Send Hi on WhatsApp to get a fresh link.',
                 410,
             ],
             self::BOUND_ELSEWHERE => [
