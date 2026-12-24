@@ -14,8 +14,7 @@
                         type="button"
                         variant="secondary"
                         size="sm"
-                        wire:click="toggleFeature"
-                        wire:confirm="{{ $featureEnabled ? 'Hide the Blog from shoppers? Blog posts keep their own status.' : 'Show the Blog to shoppers again?' }}"
+                        @click="$dispatch('open-modal', 'blog-feature-toggle-modal')"
                         data-testid="blog-feature-toggle"
                     >
                         {{ $featureEnabled ? 'Disable' : 'Enable' }}
@@ -116,4 +115,40 @@
             </div>
         @endif
     </x-admin.card>
+
+    {{-- Blog Feature Enable/Disable Confirmation Modal --}}
+    @can('blogs.update')
+        <x-admin.modal
+            name="blog-feature-toggle-modal"
+            :title="$featureEnabled ? 'Disable Blog Feature' : 'Enable Blog Feature'"
+            maxWidth="md"
+        >
+            <p class="text-sm text-[var(--nb-text-secondary)]">
+                {{ $featureEnabled
+                    ? 'Hide the Blog from shoppers? Individual blog posts will keep their own status.'
+                    : 'Show the Blog to shoppers again on the storefront?' }}
+            </p>
+            <x-slot:footer>
+                <x-admin.button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    @click="$dispatch('close-modal', 'blog-feature-toggle-modal')"
+                >
+                    Cancel
+                </x-admin.button>
+                <x-admin.button
+                    type="button"
+                    :variant="$featureEnabled ? 'danger' : 'primary'"
+                    size="sm"
+                    wire:click="toggleFeature"
+                    wire:loading.attr="disabled"
+                    @click="$dispatch('close-modal', 'blog-feature-toggle-modal')"
+                    data-testid="blog-feature-confirm"
+                >
+                    {{ $featureEnabled ? 'Disable Blog' : 'Enable Blog' }}
+                </x-admin.button>
+            </x-slot:footer>
+        </x-admin.modal>
+    @endcan
 </div>
