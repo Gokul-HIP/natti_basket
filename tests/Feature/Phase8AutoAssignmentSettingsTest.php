@@ -567,31 +567,25 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
         $linkedPartner = $this->createPartner('Linked Rider', 'linkedrider@example.test', '9800000021', $autoStore, false);
         $indepPartner = $this->createPartner('Ronald', 'ronald@example.test', '9800000022', null, false);
 
-        // 1. Livewire mutual exclusion & stale ID clearing
+        // 1. Livewire always shows Assign to Store dropdown without Independent Delivery Partner option
         Livewire::actingAs($this->admin)
             ->test(OrdersCreate::class)
+            ->assertSee('Assign to Store')
+            ->assertDontSee('Assign to Independent Delivery Partner')
             ->set('customerProfileId', $this->customer->id)
             ->set('customerAddressId', $this->address->id)
-            ->call('selectAssignmentMode', 'store')
-            ->assertSet('assignmentMode', 'store')
             ->set('assignedStoreId', $autoStore->id)
-            ->call('selectAssignmentMode', 'independent_partner')
-            ->assertSet('assignmentMode', 'independent_partner')
-            ->assertSet('assignedStoreId', null)
-            ->set('assignedPartnerId', $indepPartner->id)
-            ->assertSee('Fulfillment Store:')
-            ->assertSee('JP Nagar Fresh Hub')
-            ->assertSee('Independent — '.$indepPartner->partner_code)
-            ->call('selectAssignmentMode', 'independent_partner')
+            ->assertSet('assignmentMode', 'store')
+            ->assertSee('Partner Selection Mode:')
+            ->set('assignedStoreId', '')
             ->assertSet('assignmentMode', '')
-            ->assertSet('assignedPartnerId', null);
+            ->assertSet('assignedStoreId', null);
 
         // 2. Option A (Assign to Store with Automatic partner mode) assigns store + linked partner
         Livewire::actingAs($this->admin)
             ->test(OrdersCreate::class)
             ->set('customerProfileId', $this->customer->id)
             ->set('customerAddressId', $this->address->id)
-            ->call('selectAssignmentMode', 'store')
             ->set('assignedStoreId', $autoStore->id)
             ->set('items', [['product_id' => $this->product->id, 'quantity' => '2']])
             ->call('submit')
@@ -603,18 +597,17 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
         $this->assertSame('manual', $storeOrder->store_assignment_mode);
         $this->assertSame('automatic', $storeOrder->partner_assignment_mode);
 
-        // 3. Option B (Assign to Independent Delivery Partner) derives fulfillment store without linking partner
-        Livewire::actingAs($this->admin)
-            ->test(OrdersCreate::class)
-            ->set('customerProfileId', $this->customer->id)
-            ->set('customerAddressId', $this->address->id)
-            ->call('selectAssignmentMode', 'independent_partner')
-            ->set('assignedPartnerId', $indepPartner->id)
-            ->set('items', [['product_id' => $this->product->id, 'quantity' => '2']])
-            ->call('submit')
-            ->assertSessionHas('naati_toast');
+        // 3. Service-level Option B (Assign to Independent Delivery Partner) derives fulfillment store without linking partner
+        $orderService = app(OrderService::class);
+        $indepOrder = $orderService->createManualOrder($this->admin, [
+            'customer_profile_id' => $this->customer->id,
+            'customer_address_id' => $this->address->id,
+            'items' => [['product_id' => $this->product->id, 'quantity' => '2']],
+            'assignment_mode' => 'independent_partner',
+            'assigned_delivery_partner_id' => $indepPartner->id,
+            'source_channel' => 'admin',
+        ]);
 
-        $indepOrder = Order::query()->latest('id')->firstOrFail();
         $this->assertSame($autoStore->id, $indepOrder->assigned_store_id);
         $this->assertSame('automatic', $indepOrder->store_assignment_mode);
         $this->assertSame($indepPartner->id, $indepOrder->assigned_delivery_partner_id);
@@ -634,7 +627,6 @@ class Phase8AutoAssignmentSettingsTest extends TestCase
             ->assertSee('Independent Partner — Not Linked to a Store');
 
         // 4. Server-side validation rejects conflicting or ineligible assignments
-        $orderService = app(OrderService::class);
         try {
             $orderService->createManualOrder($this->admin, [
                 'customer_profile_id' => $this->customer->id,

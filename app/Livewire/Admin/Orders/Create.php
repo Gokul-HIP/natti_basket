@@ -71,6 +71,19 @@ class Create extends Component
     {
         $this->assignedStoreId = null;
         $this->assignedPartnerId = null;
+        $this->assignmentMode = '';
+    }
+
+    public function updatedAssignedStoreId(mixed $value): void
+    {
+        if ($value === null || $value === '') {
+            $this->assignedStoreId = null;
+            $this->assignmentMode = '';
+        } else {
+            $this->assignedStoreId = (int) $value;
+            $this->assignmentMode = 'store';
+        }
+        $this->assignedPartnerId = null;
     }
 
     public function selectAssignmentMode(string $mode): void
@@ -119,22 +132,17 @@ class Create extends Component
             $rules = [
                 'customerProfileId' => ['required', 'integer', 'exists:customer_profiles,id'],
                 'customerAddressId' => ['required', 'integer', 'exists:customer_addresses,id'],
-                'assignmentMode' => ['nullable', 'in:,store,independent_partner'],
+                'assignedStoreId' => ['nullable', 'integer', 'exists:local_stores,id'],
                 'items' => ['required', 'array', 'min:1'],
                 'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
                 'items.*.quantity' => ['required', 'string'],
             ];
 
-            if ($this->assignmentMode === 'store') {
-                $rules['assignedStoreId'] = ['required', 'integer', 'exists:local_stores,id'];
-            } elseif ($this->assignmentMode === 'independent_partner') {
-                $rules['assignedPartnerId'] = ['required', 'integer', 'exists:delivery_partners,id'];
-            }
-
             $this->validate($rules);
 
             $discountPaise = (int) round(((float) ($this->discountRupees ?: 0)) * 100);
             $deliveryPaise = (int) round(((float) ($this->deliveryChargeRupees ?: 0)) * 100);
+            $hasStore = $this->assignedStoreId !== null;
 
             $payload = [
                 'customer_profile_id' => (int) $this->customerProfileId,
@@ -145,7 +153,7 @@ class Create extends Component
                 ], $this->items),
                 'discount_paise' => $discountPaise,
                 'delivery_charge_paise' => $deliveryPaise,
-                'assignment_mode' => $this->assignmentMode !== '' ? $this->assignmentMode : 'none',
+                'assignment_mode' => $hasStore ? 'store' : 'none',
                 'scheduled_delivery_date' => $this->scheduledDeliveryDate ?: null,
                 'delivery_slot' => $this->deliverySlot ?: null,
                 'delivery_instructions' => $this->deliveryInstructions ?: null,
@@ -153,10 +161,8 @@ class Create extends Component
                 'source_channel' => 'admin',
             ];
 
-            if ($this->assignmentMode === 'store') {
+            if ($hasStore) {
                 $payload['assigned_store_id'] = (int) $this->assignedStoreId;
-            } elseif ($this->assignmentMode === 'independent_partner') {
-                $payload['assigned_delivery_partner_id'] = (int) $this->assignedPartnerId;
             }
 
             $order = $orderService->createManualOrder(auth()->user(), $payload);
@@ -193,16 +199,9 @@ class Create extends Component
 
         $products = Product::query()->where('is_active', true)->orderBy('name')->get();
         $stores = $serviceArea !== null ? $eligibility->eligibleStoresForServiceArea($serviceArea) : collect();
-        $independentPartners = $serviceArea !== null ? $eligibility->eligibleIndependentPartnersForManual($serviceArea) : collect();
 
-        $selectedStore = ($this->assignmentMode === 'store' && $this->assignedStoreId !== null)
+        $selectedStore = $this->assignedStoreId !== null
             ? $stores->firstWhere('id', $this->assignedStoreId)
-            : null;
-        $selectedPartner = ($this->assignmentMode === 'independent_partner' && $this->assignedPartnerId !== null)
-            ? $independentPartners->firstWhere('id', $this->assignedPartnerId)
-            : null;
-        $derivedFulfillmentStore = ($selectedPartner !== null && $serviceArea !== null)
-            ? $stores->first()
             : null;
 
         $estimatedSubtotalPaise = 0;
@@ -230,10 +229,7 @@ class Create extends Component
             'addresses' => $addresses,
             'products' => $products,
             'stores' => $stores,
-            'independentPartners' => $independentPartners,
             'selectedStore' => $selectedStore,
-            'selectedPartner' => $selectedPartner,
-            'derivedFulfillmentStore' => $derivedFulfillmentStore,
             'hasServiceArea' => $serviceArea !== null,
             'estimatedSubtotalPaise' => $estimatedSubtotalPaise,
             'discountedSubtotalPaise' => $discountedSubtotal,
