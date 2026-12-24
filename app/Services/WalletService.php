@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -47,6 +48,148 @@ class WalletService
     public function balancePaise(User $user): int
     {
         return (int) Wallet::query()->where('user_id', $user->id)->value('balance_paise');
+    }
+
+    /**
+     * Consistent money formatting: whole rupees when no paise ("₹130"), two decimals when paise exist ("₹130.50").
+     */
+    public static function formatPaise(int $paise): string
+    {
+        $sign = $paise < 0 ? '-' : '';
+        $abs = abs($paise);
+        $rupees = intdiv($abs, 100);
+        $rem = $abs % 100;
+
+        if ($rem === 0) {
+            return $sign.'₹'.number_format($rupees, 0);
+        }
+
+        return $sign.'₹'.number_format($rupees, 0).'.'.str_pad((string) $rem, 2, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * @return array{
+     *     filter: string,
+     *     transactions: Collection<int, WalletTransaction>,
+     *     has_more: bool,
+     *     has_any_transactions: bool,
+     *     stats: array{cashback_earned_paise: int, referral_earned_paise: int, used_on_orders_paise: int}
+     * }
+     */
+    public function customerLedgerViewData(User $user, string $filter = 'all', int $limit = 15): array
+    {
+        $normalizedFilter = in_array($filter, ['all', 'earned', 'spent', 'refunds'], true) ? $filter : 'all';
+        $safeLimit = max(1, $limit);
+        $walletId = Wallet::query()->where('user_id', $user->id)->value('id');
+
+        if ($walletId === null) {
+            return [
+                'filter' => $normalizedFilter,
+                'transactions' => collect(),
+                'has_more' => false,
+                'has_any_transactions' => false,
+                'stats' => [
+                    'cashback_earned_paise' => 0,
+                    'referral_earned_paise' => 0,
+                    'used_on_orders_paise' => 0,
+                ],
+            ];
+        }
+
+        $agg = WalletTransaction::query()
+            ->where('wallet_id', $walletId)
+            ->selectRaw('COUNT(*) as total_count')
+            ->selectRaw('COALESCE(SUM(CASE WHEN source = ? AND type = ? THEN amount_paise ELSE 0 END), 0) as cashback_earned_paise', [
+                WalletTransactionSource::Cashback->value,
+                WalletTransactionType::Credit->value,
+            ])
+            ->selectRaw('COALESCE(SUM(CASE WHEN source = ? AND type = ? THEN amount_paise ELSE 0 END), 0) as referral_earned_paise', [
+                WalletTransactionSource::Referral->value,
+                WalletTransactionType::Credit->value,
+            ])
+            ->selectRaw('COALESCE(SUM(CASE WHEN source = ? AND type = ? THEN amount_paise ELSE 0 END), 0) as used_on_orders_paise', [
+                WalletTransactionSource::OrderPayment->value,
+                WalletTransactionType::Debit->value,
+            ])
+            ->first();
+
+        $query = WalletTransaction::query()
+            ->with('order:id,order_code')
+            ->where('wallet_id', $walletId);
+
+        if ($normalizedFilter === 'earned') {
+            $query->where('type', WalletTransactionType::Credit->value)
+                ->whereIn('source', [
+                    WalletTransactionSource::Cashback->value,
+                    WalletTransactionSource::Referral->value,
+                    WalletTransactionSource::AdminAdjustment->value,
+                ]);
+        } elseif ($normalizedFilter === 'spent') {
+            $query->where('type', WalletTransactionType::Debit->value);
+        } elseif ($normalizedFilter === 'refunds') {
+            $query->where('source', WalletTransactionSource::Refund->value);
+        }
+
+        $rows = $query
+            ->orderByDesc('id')
+            ->limit($safeLimit + 1)
+            ->get();
+
+        $hasMore = $rows->count() > $safeLimit;
+        $transactions = $rows->take($safeLimit)->values();
+
+        return [
+            'filter' => $normalizedFilter,
+            'transactions' => $transactions,
+            'has_more' => $hasMore,
+            'has_any_transactions' => ((int) ($agg->total_count ?? 0)) > 0,
+            'stats' => [
+                'cashback_earned_paise' => (int) ($agg->cashback_earned_paise ?? 0),
+                'referral_earned_paise' => (int) ($agg->referral_earned_paise ?? 0),
+                'used_on_orders_paise' => (int) ($agg->used_on_orders_paise ?? 0),
+            ],
+        ];
+    }
+
+    /**
+     * @return array{title: string, icon: string, tone: string, signed_amount: string, balance_after: string, date_label: string, month_label: string}
+     */
+    public static function presentTransaction(WalletTransaction $transaction, bool $cashbackVisible): array
+    {
+        $isCredit = $transaction->isCredit();
+        $isReversal = $transaction->source === WalletTransactionSource::Reversal
+            || ($transaction->source === WalletTransactionSource::Referral && ! $isCredit);
+
+        $title = match ($transaction->source) {
+            WalletTransactionSource::Cashback => $cashbackVisible ? 'Cashback earned' : 'Wallet credit',
+            WalletTransactionSource::Referral => $isCredit ? 'Referral reward' : 'Referral reversal',
+            WalletTransactionSource::OrderPayment => 'Paid from wallet',
+            WalletTransactionSource::Refund => 'Refund to wallet',
+            WalletTransactionSource::AdminAdjustment => 'Adjustment by '.brand()->name(),
+            WalletTransactionSource::Reversal => $cashbackVisible ? 'Cashback reversed' : 'Wallet adjustment',
+        };
+
+        $icon = match ($transaction->source) {
+            WalletTransactionSource::Cashback => 'gift',
+            WalletTransactionSource::Referral => $isCredit ? 'people' : 'minus-circle',
+            WalletTransactionSource::OrderPayment => 'bag',
+            WalletTransactionSource::Refund => 'undo',
+            WalletTransactionSource::AdminAdjustment => 'sliders',
+            WalletTransactionSource::Reversal => 'minus-circle',
+        };
+
+        $tone = $isReversal ? 'reversal' : ($isCredit ? 'credit' : 'debit');
+        $createdIst = $transaction->created_at?->timezone('Asia/Kolkata');
+
+        return [
+            'title' => $title,
+            'icon' => $icon,
+            'tone' => $tone,
+            'signed_amount' => ($isCredit ? '+' : '−').self::formatPaise((int) $transaction->amount_paise),
+            'balance_after' => self::formatPaise((int) $transaction->balance_after_paise),
+            'date_label' => $createdIst?->format('j M Y, g:i A') ?? '',
+            'month_label' => $createdIst?->format('F Y') ?? 'Earlier',
+        ];
     }
 
     /**
