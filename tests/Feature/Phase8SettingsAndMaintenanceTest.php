@@ -238,6 +238,116 @@ class Phase8SettingsAndMaintenanceTest extends TestCase
         $this->actingAs($storeManager)->get(route('admin.dashboard'))->assertOk();
     }
 
+    public function test_maintenance_mode_scopes_and_end_time_work_independently(): void
+    {
+        $storeManager = User::factory()->create(['account_status' => AccountStatus::Active]);
+        $storeManager->assignRole(AdminRole::LocalStoreManager->value);
+
+        // Enabling without any target scope fails validation
+        Livewire::actingAs($this->admin)
+            ->test(SettingsIndex::class)
+            ->set('maintenanceEnabled', true)
+            ->set('maintenanceScopeAdminDashboard', false)
+            ->set('maintenanceScopeStorefront', false)
+            ->set('maintenanceMessage', 'Scheduled maintenance.')
+            ->call('saveMaintenanceMode')
+            ->assertHasErrors(['maintenanceScopeAdminDashboard']);
+
+        $futureEnd = now('Asia/Kolkata')->addHours(2);
+        $expectedLabel = $futureEnd->isToday()
+            ? $futureEnd->format('g:i A')
+            : $futureEnd->format('j M, g:i A');
+
+        // 1. Admin dashboard only (storefront stays open)
+        Livewire::actingAs($this->admin)
+            ->test(SettingsIndex::class)
+            ->set('maintenanceEnabled', true)
+            ->set('maintenanceScopeAdminDashboard', true)
+            ->set('maintenanceScopeStorefront', false)
+            ->set('maintenanceEndTime', $futureEnd->format('Y-m-d\TH:i'))
+            ->set('maintenanceMessage', 'Admin maintenance only.')
+            ->call('saveMaintenanceMode')
+            ->assertHasNoErrors();
+
+        $this->actingAs($storeManager)->get(route('admin.dashboard'))->assertStatus(503);
+        $this->get('/')->assertOk();
+
+        // 2. Storefront only (other admin dashboard roles stay open, storefront sees animated page + end time)
+        Livewire::actingAs($this->admin)
+            ->test(SettingsIndex::class)
+            ->set('maintenanceEnabled', true)
+            ->set('maintenanceScopeAdminDashboard', false)
+            ->set('maintenanceScopeStorefront', true)
+            ->set('maintenanceEndTime', $futureEnd->format('Y-m-d\TH:i'))
+            ->set('maintenanceMessage', 'Storefront restocking.')
+            ->call('saveMaintenanceMode')
+            ->assertHasNoErrors();
+
+        $this->actingAs($storeManager)->get(route('admin.dashboard'))->assertOk();
+        $this->get('/')
+            ->assertStatus(503)
+            ->assertSee("We're restocking the shelves", false)
+            ->assertSee('Storefront restocking.')
+            ->assertSee('Expected back by '.$expectedLabel);
+
+        // 3. Both scopes enabled
+        Livewire::actingAs($this->admin)
+            ->test(SettingsIndex::class)
+            ->set('maintenanceEnabled', true)
+            ->set('maintenanceScopeAdminDashboard', true)
+            ->set('maintenanceScopeStorefront', true)
+            ->set('maintenanceEndTime', '')
+            ->set('maintenanceMessage', 'Full platform maintenance.')
+            ->call('saveMaintenanceMode')
+            ->assertHasNoErrors();
+
+        $this->actingAs($storeManager)->get(route('admin.dashboard'))->assertStatus(503);
+        $this->get('/')->assertStatus(503);
+        $this->actingAs($this->superAdmin)->get(route('admin.dashboard'))->assertOk();
+    }
+
+    public function test_maintenance_mode_ends_automatically_at_configured_end_time(): void
+    {
+        $storeManager = User::factory()->create(['account_status' => AccountStatus::Active]);
+        $storeManager->assignRole(AdminRole::LocalStoreManager->value);
+
+        // Past end time is rejected when enabling maintenance mode
+        Livewire::actingAs($this->admin)
+            ->test(SettingsIndex::class)
+            ->set('maintenanceEnabled', true)
+            ->set('maintenanceScopeAdminDashboard', true)
+            ->set('maintenanceScopeStorefront', true)
+            ->set('maintenanceEndTime', now('Asia/Kolkata')->subMinutes(5)->format('Y-m-d\TH:i'))
+            ->set('maintenanceMessage', 'Scheduled maintenance.')
+            ->call('saveMaintenanceMode')
+            ->assertHasErrors(['maintenanceEndTime']);
+
+        // Future end time enables maintenance and auto-ends once time passes
+        $endTime = now('Asia/Kolkata')->addMinutes(10);
+
+        Livewire::actingAs($this->admin)
+            ->test(SettingsIndex::class)
+            ->set('maintenanceEnabled', true)
+            ->set('maintenanceScopeAdminDashboard', true)
+            ->set('maintenanceScopeStorefront', true)
+            ->set('maintenanceEndTime', $endTime->format('Y-m-d\TH:i'))
+            ->set('maintenanceMessage', 'Timed maintenance.')
+            ->call('saveMaintenanceMode')
+            ->assertHasNoErrors();
+
+        auth()->logout();
+        $this->get('/')->assertStatus(503);
+        $this->actingAs($storeManager)->get(route('admin.dashboard'))->assertStatus(503);
+
+        // Travel past the configured end time -> maintenance automatically ends
+        $this->travel(11)->minutes();
+
+        $this->assertFalse(app(SystemSettingService::class)->isMaintenanceEnabled());
+        auth()->logout();
+        $this->get('/')->assertOk();
+        $this->actingAs($storeManager)->get(route('admin.dashboard'))->assertOk();
+    }
+
     public function test_delivery_partner_opens_assigned_order_via_partner_workspace_and_cannot_access_others(): void
     {
         $store = app(LocalStoreService::class)->create($this->admin, [

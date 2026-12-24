@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\SystemSetting;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -96,7 +97,16 @@ class SystemSettingService
     }
 
     /**
-     * @return array{enabled: bool, message: string, updated_by: ?int, updated_by_name: ?string, updated_at: ?string}
+     * @return array{
+     *     enabled: bool,
+     *     message: string,
+     *     scope_admin_dashboard: bool,
+     *     scope_storefront: bool,
+     *     end_time: ?string,
+     *     updated_by: ?int,
+     *     updated_by_name: ?string,
+     *     updated_at: ?string,
+     * }
      */
     public function maintenanceState(): array
     {
@@ -109,11 +119,29 @@ class SystemSettingService
         $enabled = is_array($decoded) ? (bool) ($decoded['enabled'] ?? false) : false;
         $message = is_array($decoded) && ! empty($decoded['message'])
             ? (string) $decoded['message']
-            : self::DEFAULT_MAINTENANCE_MESSAGE;
+            : self::DEFAULT_MAINTENANCE_MESSAGE;    
+        $scopeAdminDashboard = is_array($decoded) ? (bool) ($decoded['scope_admin_dashboard'] ?? true) : true;
+        $scopeStorefront = is_array($decoded) ? (bool) ($decoded['scope_storefront'] ?? false) : false;
+        $endTime = is_array($decoded) && ! empty($decoded['end_time'])
+            ? (string) $decoded['end_time']
+            : null;
+
+        if ($enabled && $endTime !== null) {
+            try {
+                if (Carbon::now('Asia/Kolkata')->greaterThanOrEqualTo(Carbon::parse($endTime, 'Asia/Kolkata'))) {
+                    $enabled = false;
+                }
+            } catch (\Throwable) {
+                // Keep enabled if stored end_time cannot be parsed
+            }
+        }
 
         return [
             'enabled' => $enabled,
             'message' => $message,
+            'scope_admin_dashboard' => $scopeAdminDashboard,
+            'scope_storefront' => $scopeStorefront,
+            'end_time' => $endTime,
             'updated_by' => $setting?->updated_by,
             'updated_by_name' => $setting?->updatedByUser?->name,
             'updated_at' => $setting?->updated_at?->toDateTimeString(),
@@ -125,8 +153,14 @@ class SystemSettingService
         return $this->maintenanceState()['enabled'];
     }
 
-    public function updateMaintenanceMode(User $actor, bool $enabled, string $message): SystemSetting
-    {
+    public function updateMaintenanceMode(
+        User $actor,
+        bool $enabled,
+        string $message,
+        bool $scopeAdminDashboard = true,
+        bool $scopeStorefront = false,
+        ?string $endTime = null,
+    ): SystemSetting {
         if (! $actor->can('settings.update')) {
             abort(403);
         }
@@ -138,13 +172,28 @@ class SystemSettingService
             ]);
         }
 
+        $cleanEndTime = $endTime !== null ? trim($endTime) : null;
+        if ($cleanEndTime === '') {
+            $cleanEndTime = null;
+        }
+
         $previous = $this->maintenanceState();
 
-        $setting = DB::transaction(function () use ($actor, $enabled, $cleanMessage): SystemSetting {
+        $setting = DB::transaction(function () use (
+            $actor,
+            $enabled,
+            $cleanMessage,
+            $scopeAdminDashboard,
+            $scopeStorefront,
+            $cleanEndTime,
+        ): SystemSetting {
             $row = SystemSetting::query()->firstOrNew(['key' => self::KEY_MAINTENANCE_MODE]);
             $row->value = json_encode([
                 'enabled' => $enabled,
                 'message' => $cleanMessage,
+                'scope_admin_dashboard' => $scopeAdminDashboard,
+                'scope_storefront' => $scopeStorefront,
+                'end_time' => $cleanEndTime,
             ], JSON_THROW_ON_ERROR);
             $row->updated_by = $actor->id;
             $row->save();
@@ -159,10 +208,16 @@ class SystemSettingService
             previousState: [
                 'enabled' => $previous['enabled'],
                 'message' => $previous['message'],
+                'scope_admin_dashboard' => $previous['scope_admin_dashboard'],
+                'scope_storefront' => $previous['scope_storefront'],
+                'end_time' => $previous['end_time'],
             ],
             newState: [
                 'enabled' => $enabled,
                 'message' => $cleanMessage,
+                'scope_admin_dashboard' => $scopeAdminDashboard,
+                'scope_storefront' => $scopeStorefront,
+                'end_time' => $cleanEndTime,
             ],
         );
 

@@ -217,9 +217,12 @@ Route::livewire('/storefront/404', StorefrontNotFound::class)->name('storefront.
 Route::livewire('/storefront/error', StorefrontErrorPage::class)->name('storefront.error');
 
 Route::get('/maintenance', function (SystemSettingService $settings) {
+    $state = $settings->maintenanceState();
+
     return response()->view('maintenance', [
-        'message' => $settings->maintenanceState()['message'],
-    ], $settings->isMaintenanceEnabled() ? 503 : 200);
+        'message' => $state['message'],
+        'endTime' => $state['end_time'],
+    ], $state['enabled'] ? 503 : 200);
 })->name('maintenance');
 
 Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::class, 'permission:dashboard.view'])

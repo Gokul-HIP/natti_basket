@@ -150,9 +150,9 @@
         </x-admin.card>
 
         {{-- Section 2: Maintenance Mode --}}
-        <x-admin.card title="2. Maintenance Mode" subtitle="Restrict non-admin roles while Admin and Super Admin retain full access">
+        <x-admin.card title="2. Maintenance Mode" subtitle="Enable maintenance mode and choose which areas are restricted">
             <form wire:submit="saveMaintenanceMode" class="space-y-4">
-                <div class="flex items-center justify-between rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3">
+                <div class="flex items-center justify-between gap-4 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3">
                     <div>
                         <div class="flex items-center gap-2 text-sm font-semibold text-[var(--nb-text-primary)]">
                             <span>Maintenance Status</span>
@@ -161,13 +161,67 @@
                             </x-admin.badge>
                         </div>
                         <div class="mt-0.5 text-xs text-[var(--nb-text-secondary)]">
-                            Delivery Partners, Store Managers, Packing Staff, and other roles will see the branded maintenance page.
+                            Check to enable maintenance mode for the selected target areas below.
                         </div>
                     </div>
-                    <x-admin.toggle
-                        wire:model="maintenanceEnabled"
-                        @cannot('settings.update') disabled @endcannot
+                    <label class="inline-flex cursor-pointer items-center gap-2 select-none">
+                        <input
+                            type="checkbox"
+                            wire:model.live="maintenanceEnabled"
+                            @disabled(auth()->user()?->cannot('settings.update'))
+                            class="h-4 w-4 rounded border border-[var(--nb-border-strong)] accent-[var(--nb-brand-secondary)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                        />
+                        <span class="text-xs font-semibold text-[var(--nb-text-primary)]">
+                            {{ $maintenanceEnabled ? 'Enabled' : 'Disabled' }}
+                        </span>
+                    </label>
+                </div>
+
+                <div class="space-y-2">
+                    <label class="block text-xs font-medium text-[var(--nb-text-secondary)]">Apply Maintenance To</label>
+                    <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <label class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3">
+                            <input
+                                type="checkbox"
+                                wire:model="maintenanceScopeAdminDashboard"
+                                @disabled(auth()->user()?->cannot('settings.update'))
+                                class="mt-0.5 h-4 w-4 shrink-0 rounded border border-[var(--nb-border-strong)] accent-[var(--nb-brand-secondary)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                            />
+                            <span class="min-w-0">
+                                <span class="block text-xs font-semibold text-[var(--nb-text-primary)]">Other Admin Dashboard Roles</span>
+                                <span class="mt-0.5 block text-[11px] text-[var(--nb-text-secondary)]">Restrict non-Super Admin / Admin staff roles in the admin dashboard.</span>
+                            </span>
+                        </label>
+
+                        <label class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] p-3">
+                            <input
+                                type="checkbox"
+                                wire:model="maintenanceScopeStorefront"
+                                @disabled(auth()->user()?->cannot('settings.update'))
+                                class="mt-0.5 h-4 w-4 shrink-0 rounded border border-[var(--nb-border-strong)] accent-[var(--nb-brand-secondary)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                            />
+                            <span class="min-w-0">
+                                <span class="block text-xs font-semibold text-[var(--nb-text-primary)]">Frontend Store</span>
+                                <span class="mt-0.5 block text-[11px] text-[var(--nb-text-secondary)]">Show the maintenance page to customers on the storefront.</span>
+                            </span>
+                        </label>
+                    </div>
+                    @error('maintenanceScopeAdminDashboard') <p class="mt-1 text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
+                </div>
+
+                <div>
+                    <label for="maintenance-end-time" class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Maintenance End Time (Optional)</label>
+                    <input
+                        id="maintenance-end-time"
+                        type="datetime-local"
+                        wire:model="maintenanceEndTime"
+                        @disabled(auth()->user()?->cannot('settings.update'))
+                        class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)] disabled:cursor-not-allowed disabled:opacity-60"
                     />
+                    <p class="mt-1 text-[11px] text-[var(--nb-text-secondary)]">
+                        Optional. Maintenance ends automatically at this time (and shows &ldquo;Expected back by ...&rdquo;). Leave blank to end maintenance manually.
+                    </p>
+                    @error('maintenanceEndTime') <p class="mt-1 text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
@@ -175,7 +229,7 @@
                     <textarea
                         rows="3"
                         wire:model="maintenanceMessage"
-                        @cannot('settings.update') disabled @endcannot
+                        @disabled(auth()->user()?->cannot('settings.update'))
                         class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]"
                     ></textarea>
                     @error('maintenanceMessage') <p class="mt-1 text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
@@ -185,7 +239,7 @@
                     <x-admin.button
                         type="submit"
                         wire:loading.attr="disabled"
-                        wire:confirm="Save maintenance mode settings? Non-admin users will be restricted immediately when enabled."
+                        wire:confirm="Save maintenance mode settings? Selected areas will be restricted immediately when enabled."
                         variant="primary"
                         size="sm"
                     >

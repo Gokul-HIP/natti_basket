@@ -4,6 +4,7 @@ namespace App\Livewire\Admin\Settings;
 
 use App\Services\BrandSettings;
 use App\Services\SystemSettingService;
+use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
@@ -29,6 +30,12 @@ class Index extends Component
 
     public bool $maintenanceEnabled = false;
 
+    public bool $maintenanceScopeAdminDashboard = true;
+
+    public bool $maintenanceScopeStorefront = false;
+
+    public string $maintenanceEndTime = '';
+
     public string $maintenanceMessage = '';
 
     public ?string $maintenanceUpdatedBy = null;
@@ -46,6 +53,9 @@ class Index extends Component
         $this->minimumOrderValueRupees = number_format($settings->minimumOrderValuePaise() / 100, 2, '.', '');
         $state = $settings->maintenanceState();
         $this->maintenanceEnabled = $state['enabled'];
+        $this->maintenanceScopeAdminDashboard = $state['scope_admin_dashboard'];
+        $this->maintenanceScopeStorefront = $state['scope_storefront'];
+        $this->maintenanceEndTime = $state['end_time'] ?? '';
         $this->maintenanceMessage = $state['message'];
         $this->maintenanceUpdatedBy = $state['updated_by_name'];
         $this->maintenanceUpdatedAt = $state['updated_at'];
@@ -161,10 +171,44 @@ class Index extends Component
         abort_unless(auth()->user()?->can('settings.update'), 403);
 
         $this->validate([
+            'maintenanceEnabled' => ['boolean'],
+            'maintenanceScopeAdminDashboard' => ['boolean'],
+            'maintenanceScopeStorefront' => ['boolean'],
+            'maintenanceEndTime' => ['nullable', 'string', 'max:64'],
             'maintenanceMessage' => ['required', 'string', 'max:500'],
         ]);
 
-        $settings->updateMaintenanceMode(auth()->user(), $this->maintenanceEnabled, $this->maintenanceMessage);
+        if ($this->maintenanceEnabled && ! $this->maintenanceScopeAdminDashboard && ! $this->maintenanceScopeStorefront) {
+            throw ValidationException::withMessages([
+                'maintenanceScopeAdminDashboard' => 'Select at least one target (Admin Dashboard or Frontend Store) when enabling maintenance mode.',
+            ]);
+        }
+
+        if ($this->maintenanceEnabled && trim($this->maintenanceEndTime) !== '') {
+            try {
+                $parsedEnd = Carbon::parse($this->maintenanceEndTime, 'Asia/Kolkata');
+                if ($parsedEnd->lessThanOrEqualTo(Carbon::now('Asia/Kolkata'))) {
+                    throw ValidationException::withMessages([
+                        'maintenanceEndTime' => 'Maintenance end time must be in the future, or leave it blank to end maintenance manually.',
+                    ]);
+                }
+            } catch (ValidationException $e) {
+                throw $e;
+            } catch (\Throwable) {
+                throw ValidationException::withMessages([
+                    'maintenanceEndTime' => 'Please enter a valid maintenance end time.',
+                ]);
+            }
+        }
+
+        $settings->updateMaintenanceMode(
+            actor: auth()->user(),
+            enabled: $this->maintenanceEnabled,
+            message: $this->maintenanceMessage,
+            scopeAdminDashboard: $this->maintenanceScopeAdminDashboard,
+            scopeStorefront: $this->maintenanceScopeStorefront,
+            endTime: $this->maintenanceEndTime !== '' ? $this->maintenanceEndTime : null,
+        );
         $state = $settings->maintenanceState();
         $this->maintenanceUpdatedBy = $state['updated_by_name'];
         $this->maintenanceUpdatedAt = $state['updated_at'];
