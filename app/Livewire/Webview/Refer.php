@@ -25,6 +25,8 @@ class Refer extends Component
 
         return view('webview.pages.refer', [
             'summary' => $referrals->summaryFor($user),
+            'minFirstOrderPaise' => ReferralSettings::minimumFirstOrderPaise(),
+            'maxRewardsPerReferrer' => ReferralSettings::maxRewardsPerReferrer(),
         ])->layout('webview.layouts.app', [
             'title' => 'Refer & Earn — '.brand()->name(),
             'bodyClass' => 'page-refer',

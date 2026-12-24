@@ -30,7 +30,11 @@ class Referral extends Component
         $user = Auth::user();
         $summary = $user?->customerProfile !== null ? $referrals->summaryFor($user) : null;
 
-        return view('storefrontend.pages.referral', ['summary' => $summary])
+        return view('storefrontend.pages.referral', [
+            'summary' => $summary,
+            'minFirstOrderPaise' => ReferralSettings::minimumFirstOrderPaise(),
+            'maxRewardsPerReferrer' => ReferralSettings::maxRewardsPerReferrer(),
+        ])
             ->layout('storefrontend.layouts.app', [
                 'title' => 'Refer & Earn — '.brand()->name(),
                 'description' => 'Share '.brand()->name().' and earn referral rewards.',

@@ -172,8 +172,12 @@ class ReferralPagesTest extends TestCase
             ->assertOk()
             ->assertSee($ownerCode)
             ->assertSee('Share on WhatsApp')
-            ->assertDontSee($otherCode)
-            ->assertDontSee('Friends joined');
+            ->assertSee('webview/css/referral.css', false)
+            ->assertSee('webview/js/referral.js', false)
+            ->assertSee('data-testid="webview-refer-shop-link"', false)
+            ->assertSee('data-testid="webview-refer-wallet-link"', false)
+            ->assertSee('Friends joined')
+            ->assertDontSee($otherCode);
 
         $this->actingAs($other, 'webview')->get('/w/refer')->assertOk()->assertSee($otherCode)->assertDontSee($ownerCode);
 
@@ -514,10 +518,107 @@ class ReferralPagesTest extends TestCase
         $this->assertNotFalse($source);
         $this->assertSame($source, file_get_contents(public_path('storefront/js/pages/referral.js')));
         $this->assertSame($source, file_get_contents(public_path('webview/js/referral.js')));
-        $this->assertSame(
-            file_get_contents(public_path('storefront/css/referral.css')),
-            file_get_contents(public_path('webview/css/referral.css')),
-        );
+
+        $cssSource = file_get_contents(resource_path('storefront/css/referral.css'));
+        $this->assertNotFalse($cssSource);
+        $this->assertSame($cssSource, file_get_contents(public_path('storefront/css/referral.css')));
+        $this->assertSame($cssSource, file_get_contents(public_path('webview/css/referral.css')));
+    }
+
+    public function test_referral_hub_hero_copy_attributes_native_share_and_empty_state(): void
+    {
+        config(['app.url' => 'https://shop.example.test']);
+        $this->configure(referrer: 5000, friend: 2000);
+        [$user] = $this->makeCustomer('UI4-HERO');
+        $code = app(ReferralService::class)->codeFor($user)->code;
+        $link = 'https://shop.example.test/r/'.$code;
+
+        // Friend reward > 0: shown in hero & step 2; copy & native share attributes present; empty state shown
+        $this->actingAs($user)
+            ->get(route('storefront.referral'))
+            ->assertOk()
+            ->assertSee('storefront/css/referral.css', false)
+            ->assertSee('storefront/js/pages/referral.js', false)
+            ->assertSee('Give friends fresh produce, earn ₹50')
+            ->assertSee('They get ₹20 too on their first order.')
+            ->assertSee('data-testid="referral-hero-friend-reward"', false)
+            ->assertSee('data-referral-copy="'.$code.'"', false)
+            ->assertSee('data-referral-copy="'.$link.'"', false)
+            ->assertSee('title="'.$link.'"', false)
+            ->assertSee('data-referral-native-share', false)
+            ->assertSee('data-share-url="'.$link.'"', false)
+            ->assertSee('data-testid="referral-empty"', false)
+            ->assertSee('No friends yet — share your code to get started')
+            ->assertSee('data-testid="referral-view-wallet"', false);
+
+        // Friend reward = 0: friend-reward line hidden on both storefront and webview
+        $this->configure(referrer: 5000, friend: 0);
+
+        $this->actingAs($user)
+            ->get(route('storefront.referral'))
+            ->assertOk()
+            ->assertSee('Give friends fresh produce, earn ₹50')
+            ->assertDontSee('data-testid="referral-hero-friend-reward"', false);
+
+        $this->actingAs($user, 'webview')
+            ->get(route('whatsapp.webview.refer'))
+            ->assertOk()
+            ->assertSee('Give friends fresh produce, earn ₹50')
+            ->assertDontSee('data-testid="referral-hero-friend-reward"', false);
+    }
+
+    public function test_referral_hub_status_chips_reversed_strikethrough_and_dynamic_terms(): void
+    {
+        $this->app->make(ReferralSettings::class)->update($this->admin, [
+            'enabled' => true,
+            'referrer_reward_paise' => 5000,
+            'referred_reward_paise' => 1500,
+            'min_first_order_paise' => 49900,
+            'max_rewards_per_referrer' => 5,
+            'share_message' => '',
+        ]);
+
+        [$referrer] = $this->makeCustomer('UI4-STATUS');
+        $code = app(ReferralService::class)->codeFor($referrer)->code;
+
+        $fPending = User::factory()->create(['name' => 'Asha Rao', 'mobile_number' => '+919876540001']);
+        $fQualified = User::factory()->create(['name' => 'Bala Nair', 'mobile_number' => '+919876540002']);
+        $fRewarded = User::factory()->create(['name' => 'Chitra Sen', 'mobile_number' => '+919876540003']);
+        $fReversed = User::factory()->create(['name' => 'Deepak Verma', 'mobile_number' => '+919876540004']);
+
+        Referral::factory()->create(['referrer_id' => $referrer->id, 'referred_user_id' => $fPending->id, 'code_used' => $code, 'status' => ReferralStatus::Pending]);
+        Referral::factory()->create(['referrer_id' => $referrer->id, 'referred_user_id' => $fQualified->id, 'code_used' => $code, 'status' => ReferralStatus::Qualified, 'referrer_reward_paise' => 5000]);
+        Referral::factory()->rewarded(5000, 1500)->create(['referrer_id' => $referrer->id, 'referred_user_id' => $fRewarded->id, 'code_used' => $code]);
+        Referral::factory()->create(['referrer_id' => $referrer->id, 'referred_user_id' => $fReversed->id, 'code_used' => $code, 'status' => ReferralStatus::Reversed, 'referrer_reward_paise' => 5000]);
+
+        $response = $this->actingAs($referrer)
+            ->get(route('storefront.referral'))
+            ->assertOk()
+            ->assertSee('Waiting for first delivery')
+            ->assertSee('Qualified')
+            ->assertSee('Rewarded')
+            ->assertSee('Reversed')
+            ->assertSee('referral-row__amount--reversed', false)
+            ->assertSee('Asha ••01')
+            ->assertSee('Deepak ••04')
+            ->assertSee('data-testid="referral-term-min-order"', false)
+            ->assertSee('₹499')
+            ->assertSee('data-testid="referral-term-cap"', false)
+            ->assertSee('5 referral rewards');
+
+        $response->assertDontSee('Rao')
+            ->assertDontSee('Verma')
+            ->assertDontSee('9876540001')
+            ->assertDontSee('9876540004');
+
+        // When min_first_order_paise = 0 and max_rewards_per_referrer = 0, those term lines disappear
+        $this->configure(referrer: 5000, friend: 1500);
+
+        $this->actingAs($referrer)
+            ->get(route('storefront.referral'))
+            ->assertOk()
+            ->assertDontSee('data-testid="referral-term-min-order"', false)
+            ->assertDontSee('data-testid="referral-term-cap"', false);
     }
 
     // ------------------------------------------------------------------ helpers
