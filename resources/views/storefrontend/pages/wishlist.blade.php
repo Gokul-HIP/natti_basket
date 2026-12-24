@@ -69,6 +69,8 @@
                                 $name = (string) ($item['name'] ?? '');
                                 $href = route('storefront.product', ['id' => $slug]);
                                 $unitSuffix = (string) ($item['unit'] ?? 'kg');
+                                $inStock = (bool) ($item['inStock'] ?? true);
+                                $cartQty = (int) (($cartQtyMap ?? [])[$name] ?? 0);
                                 $sizesLabel = $item['availableSizesLabel']
                                     ?? (isset($item['availableSizes']) && is_array($item['availableSizes']) && $item['availableSizes'] !== []
                                         ? 'Available: '.implode(', ', $item['availableSizes'])
@@ -107,7 +109,7 @@
                                     </button>
                                 </div>
                                 <p class="product-card__stock-line">
-                                    <span class="product-card__dot"></span> In Stock
+                                    <span class="product-card__dot{{ $inStock ? '' : ' is-out' }}"></span> {{ $inStock ? 'In Stock' : 'Out of Stock' }}
                                 </p>
                                 <h3><a href="{{ $href }}">{{ $name }}</a></h3>
                                 <p class="product-card__meta">{{ $item['meta'] ?? '' }}</p>
@@ -122,12 +124,28 @@
                                             <p class="product-card__mrp">₹{{ $item['mrp'] }}</p>
                                         @endif
                                     </div>
-                                    <button
-                                        type="button"
-                                        class="product-card__add"
-                                        data-add="{{ $name }}"
-                                        data-delta="1"
-                                    >Add</button>
+                                    <div class="product-card__action" data-cart-action="{{ $name }}" data-in-stock="{{ $inStock ? '1' : '0' }}">
+                                        @if (! $inStock)
+                                            <button type="button" disabled class="product-card__stock">Out of Stock</button>
+                                        @elseif ($cartQty > 0)
+                                            <div class="product-card__stepper">
+                                                <button type="button" aria-label="Remove one" data-add="{{ $name }}" data-delta="-1">
+                                                    <x-storefront.icon name="minus" class="icon-3" />
+                                                </button>
+                                                <span aria-live="polite">{{ $cartQty }}</span>
+                                                <button type="button" aria-label="Add one" data-add="{{ $name }}" data-delta="1">
+                                                    <x-storefront.icon name="plus" class="icon-3" />
+                                                </button>
+                                            </div>
+                                        @else
+                                            <button
+                                                type="button"
+                                                class="product-card__add"
+                                                data-add="{{ $name }}"
+                                                data-delta="1"
+                                            >Add</button>
+                                        @endif
+                                    </div>
                                 </div>
                             </article>
                         @endforeach

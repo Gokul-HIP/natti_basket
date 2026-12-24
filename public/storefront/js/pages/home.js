@@ -1,8 +1,8 @@
 import { cataloguePayload, productsFromCatalogue } from "../data/products.js";
-import { addToCart, getCart } from "../cart.js";
+import { addBasketToCart, addToCart, getBasketCart, getCart } from "../cart.js";
 import { fillIcons } from "../icons.js";
 import { mountChrome } from "../layout.js";
-import { renderProductCard } from "../product-card.js";
+import { renderProductAction, renderProductCard } from "../product-card.js";
 import { subscribeStore } from "../store.js";
 import { isInWishlist, toggleWishlist } from "../wishlist.js";
 
@@ -35,10 +35,20 @@ function paintProducts() {
 }
 
 function paintBaskets() {
-  const cart = getCart();
-  document.querySelectorAll("[data-basket]").forEach((button) => {
-    const qty = cart[button.dataset.basket] ?? 0;
-    button.textContent = qty > 0 ? `Added (${qty})` : "Add Basket";
+  const basketCart = getBasketCart();
+  document.querySelectorAll("[data-basket-action]").forEach((slot) => {
+    const id = Number(slot.dataset.basketAction || 0);
+    if (id < 1) return;
+    const qty = basketCart[id] ?? 0;
+    slot.innerHTML = renderProductAction(
+      id,
+      qty,
+      true,
+      "Add Basket",
+      "data-basket-add",
+      `data-testid="weekly-basket-add-${id}"`,
+    );
+    fillIcons(slot);
   });
 }
 
@@ -476,7 +486,12 @@ function initHome() {
     addToCart(add.dataset.add, Number(add.dataset.delta || "1"));
   });
 
-  // Weekly baskets are Livewire-managed for authenticated customers; guest demo basket keys are retired.
+  document.getElementById("main")?.addEventListener("click", (event) => {
+    const basketAdd = event.target.closest("[data-basket-add]");
+    if (!basketAdd || basketAdd.disabled) return;
+    event.preventDefault();
+    addBasketToCart(basketAdd.dataset.basketAdd, Number(basketAdd.dataset.delta || "1"));
+  });
 
   bindCategoryAccordion();
   bindCategoryCarousel();

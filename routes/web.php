@@ -194,6 +194,12 @@ Route::middleware(['auth', EnsureAccountIsActive::class])->group(function (): vo
         ->name('storefront.cart.items.destroy');
     Route::post('/cart/merge', [StorefrontCartController::class, 'merge'])
         ->name('storefront.cart.merge');
+    Route::post('/cart/baskets', [StorefrontCartController::class, 'storeBasket'])
+        ->name('storefront.cart.baskets.store');
+    Route::patch('/cart/baskets/{cartWeeklyBasketLine}', [StorefrontCartController::class, 'updateBasket'])
+        ->name('storefront.cart.baskets.update');
+    Route::delete('/cart/baskets/{cartWeeklyBasketLine}', [StorefrontCartController::class, 'destroyBasket'])
+        ->name('storefront.cart.baskets.destroy');
 });
 Route::livewire('/orders', StorefrontOrders::class)->name('storefront.orders');
 Route::get('/orders/{orderCode}/invoice', [InvoiceDownloadController::class, 'forCustomer'])

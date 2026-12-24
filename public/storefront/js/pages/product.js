@@ -8,6 +8,8 @@ import {
 } from "../data/products.js";
 import { formatRecipeTime, nutritionRows } from "../data/product-content.js";
 import { icon } from "../icons.js";
+import { renderProductAction } from "../product-card.js";
+import { isProductInStock } from "../wishlist.js";
 import { fillIcons } from "../icons.js";
 import { mountChrome } from "../layout.js";
 import { subscribeStore } from "../store.js";
@@ -221,10 +223,11 @@ function nutritionHtml(nutrition) {
 function relatedCard(item, cart) {
   const saved = isInWishlist(item.id);
   const qtyInCart = cart[item.name] ?? 0;
+  const action = renderProductAction(item.name, qtyInCart, isProductInStock(item), "Add", "data-add");
   return `<article class="related-card">
     <div class="related-card__media"><a href="/product?id=${encodeURIComponent(item.id)}"><img src="${escapeHtml(item.img)}" alt="${escapeHtml(item.name)}"></a><span>${escapeHtml(item.tag)}</span><button type="button" aria-label="${saved ? "Remove from wishlist" : "Add to wishlist"}" aria-pressed="${saved}" data-wish="${escapeHtml(item.id)}">${icon("heart", saved ? "icon-4 icon-fill" : "icon-4")}</button></div>
     <div class="related-card__body"><p class="stock-line"><span class="product-card__dot"></span> In Stock</p><h3><a href="/product?id=${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a></h3><p class="muted">${escapeHtml(item.meta)}</p>
-    <div class="related-card__buy"><div><b>₹${item.price}</b><span class="muted">/${escapeHtml(item.unit)}</span>${item.mrp ? `<span class="muted strike related-card__mrp">₹${item.mrp}</span>` : ""}</div><button type="button" data-add-name="${escapeHtml(item.name)}">${qtyInCart ? `Added (${qtyInCart})` : "Add"}</button></div></div>
+    <div class="related-card__buy"><div><b>₹${item.price}</b><span class="muted">/${escapeHtml(item.unit)}</span>${item.mrp ? `<span class="muted strike related-card__mrp">₹${item.mrp}</span>` : ""}</div>${action}</div></div>
   </article>`;
 }
 
@@ -275,8 +278,8 @@ function init() {
     if (step) qty = Math.max(1, qty + Number(step.dataset.qty));
     if (add) {
       const key = add.dataset.add || add.dataset.buy || add.dataset.addName;
-      const delta = add.dataset.addName ? 1 : qty;
-      addToCart(key, delta);
+      const delta = add.dataset.buy ? qty : Number(add.dataset.delta || 1);
+      addToCart(key, add.dataset.add && !add.dataset.delta ? qty : delta);
     }
     if (nextTab) tab = nextTab.dataset.tab;
     if (recipe) recipeId = recipe.dataset.recipe;

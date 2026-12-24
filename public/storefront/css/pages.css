@@ -1012,7 +1012,8 @@
   line-height: 1rem;
 }
 
-.basket-card__buy button {
+.basket-card__buy > button,
+.basket-card__buy .product-card__add {
   border-radius: var(--radius-md);
   background: var(--primary);
   padding: 0.5rem 1rem;
@@ -1020,6 +1021,14 @@
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1rem;
+}
+
+.basket-card__buy .product-card__stepper button,
+.related-card__buy .product-card__stepper button {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border: 0;
 }
 
 .reasons {

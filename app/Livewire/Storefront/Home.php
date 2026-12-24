@@ -198,6 +198,11 @@ class Home extends Component
 
         $allActive = $this->filter === 'all' && $this->category === '' && $this->search === '';
         $weeklyBasketCards = $weeklyBaskets->presentForStorefront();
+        $basketQtyMap = Auth::check()
+            ? collect($weeklyBaskets->presentCartLinesForUser(Auth::user()))
+                ->mapWithKeys(fn (array $line): array => [(int) $line['weekly_basket_id'] => (int) $line['quantity']])
+                ->all()
+            : [];
         $basketDetail = null;
         if ($this->basketDetailId !== null) {
             $basketDetail = collect($weeklyBasketCards)->firstWhere('id', $this->basketDetailId);
@@ -212,6 +217,7 @@ class Home extends Component
             'initialOpenCategoryId' => $initialOpenCategoryId,
             'allFiltersCleared' => $allActive,
             'weeklyBaskets' => $weeklyBasketCards,
+            'basketQtyMap' => $basketQtyMap,
             'basketDetail' => $basketDetail,
             'basketFlash' => $this->basketFlash,
             'basketFlashTone' => $this->basketFlashTone,

@@ -3,6 +3,7 @@
 namespace App\Livewire\Storefront;
 
 use App\Models\Product;
+use App\Services\CartService;
 use App\Services\StorefrontCatalogueService;
 use App\Services\WishlistService;
 use Illuminate\Contracts\View\View;
@@ -40,10 +41,11 @@ class Wishlist extends Component
         $this->dispatch('wishlist-updated', count: count($slugs), slugs: $slugs, slug: $slug, saved: false);
     }
 
-    public function render(WishlistService $wishlists, StorefrontCatalogueService $catalogue): View
+    public function render(WishlistService $wishlists, StorefrontCatalogueService $catalogue, CartService $carts): View
     {
         $user = Auth::user();
         $items = [];
+        $cartQtyMap = $user !== null ? $carts->quantityMapForUser($user) : [];
 
         if ($user !== null) {
             $items = $wishlists->listForUser($user)
@@ -66,6 +68,7 @@ class Wishlist extends Component
         return view('storefrontend.pages.wishlist', [
             'wishlistItems' => $filtered,
             'wishlistCount' => count($items),
+            'cartQtyMap' => $cartQtyMap,
             'catalogueProducts' => $filtered,
             'catalogueProduct' => null,
             'catalogueNotFound' => false,

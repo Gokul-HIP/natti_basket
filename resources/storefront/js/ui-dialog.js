@@ -104,8 +104,38 @@ export function alertDialog(options = {}) {
   });
 }
 
+let toastContainer = null;
+
+export function showToast(options = {}) {
+  const normalized = typeof options === "string" ? { message: options } : options || {};
+  const message = String(normalized.message || "").trim();
+  if (!message || typeof document === "undefined" || !document.body) return;
+
+  if (!toastContainer || !document.body.contains(toastContainer)) {
+    toastContainer = document.createElement("div");
+    toastContainer.className = "naati-toast-stack";
+    toastContainer.setAttribute("aria-live", "polite");
+    toastContainer.setAttribute("aria-atomic", "true");
+    document.body.appendChild(toastContainer);
+  }
+
+  const tone = normalized.tone || "info";
+  const toast = document.createElement("div");
+  toast.className = `naati-toast is-${tone}`;
+  toast.setAttribute("role", "status");
+  toast.textContent = message;
+  toastContainer.appendChild(toast);
+
+  const duration = Math.max(1500, Number(normalized.duration || 2800));
+  window.setTimeout(() => {
+    toast.classList.add("is-leaving");
+    window.setTimeout(() => toast.remove(), 200);
+  }, duration);
+}
+
 export const NaatiUI = {
   alert: alertDialog,
+  toast: showToast,
 };
 
 if (typeof window !== "undefined") {

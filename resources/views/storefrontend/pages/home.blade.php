@@ -307,9 +307,26 @@
                     @endif
                   </p>
                   @auth
-                    <button type="button" wire:click="addWeeklyBasket({{ $basket['id'] }})" data-testid="weekly-basket-add-{{ $basket['id'] }}">
-                      Add Basket
-                    </button>
+                    @php
+                      $bQty = (int) (($basketQtyMap ?? [])[(int) $basket['id']] ?? 0);
+                    @endphp
+                    <div class="basket-card__action" data-basket-action="{{ $basket['id'] }}">
+                      @if ($bQty > 0)
+                        <div class="product-card__stepper" data-testid="weekly-basket-stepper-{{ $basket['id'] }}">
+                          <button type="button" aria-label="Remove one" data-basket-add="{{ $basket['id'] }}" data-delta="-1">
+                            <x-storefront.icon name="minus" class="icon-3" />
+                          </button>
+                          <span aria-live="polite">{{ $bQty }}</span>
+                          <button type="button" aria-label="Add one" data-basket-add="{{ $basket['id'] }}" data-delta="1">
+                            <x-storefront.icon name="plus" class="icon-3" />
+                          </button>
+                        </div>
+                      @else
+                        <button type="button" class="product-card__add" data-basket-add="{{ $basket['id'] }}" data-delta="1" data-testid="weekly-basket-add-{{ $basket['id'] }}">
+                          Add Basket
+                        </button>
+                      @endif
+                    </div>
                   @else
                     <a class="btn btn-primary" href="{{ route('login') }}" data-testid="weekly-basket-login-{{ $basket['id'] }}">Sign in to add</a>
                   @endauth
@@ -359,10 +376,27 @@
           </ul>
           <div class="dialog__footer">
             @auth
-              <button type="button" class="btn btn-primary" wire:click="addWeeklyBasket({{ $basketDetail['id'] }})" data-testid="weekly-basket-dialog-add">
-                Add Basket
-                <x-storefront.icon name="plus" class="icon-3" />
-              </button>
+              @php
+                $detailBasketQty = (int) (($basketQtyMap ?? [])[(int) $basketDetail['id']] ?? 0);
+              @endphp
+              <div class="basket-card__action" data-basket-action="{{ $basketDetail['id'] }}">
+                @if ($detailBasketQty > 0)
+                  <div class="product-card__stepper">
+                    <button type="button" aria-label="Remove one" data-basket-add="{{ $basketDetail['id'] }}" data-delta="-1">
+                      <x-storefront.icon name="minus" class="icon-3" />
+                    </button>
+                    <span aria-live="polite">{{ $detailBasketQty }}</span>
+                    <button type="button" aria-label="Add one" data-basket-add="{{ $basketDetail['id'] }}" data-delta="1">
+                      <x-storefront.icon name="plus" class="icon-3" />
+                    </button>
+                  </div>
+                @else
+                  <button type="button" class="btn btn-primary" data-basket-add="{{ $basketDetail['id'] }}" data-delta="1" data-testid="weekly-basket-dialog-add">
+                    Add Basket
+                    <x-storefront.icon name="plus" class="icon-3" />
+                  </button>
+                @endif
+              </div>
             @else
               <a class="btn btn-primary" href="{{ route('login') }}">Sign in to add</a>
             @endauth

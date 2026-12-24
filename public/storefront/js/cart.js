@@ -53,15 +53,30 @@ const basketPrices = {
 };
 
 let cachedQtyMap = null;
+let cachedLineIdMap = null;
 let cachedCount = null;
+let serverQtyMap = {};
+let serverCount = 0;
+let cachedBasketQtyMap = null;
+let cachedBasketLineIdMap = null;
+let serverBasketQtyMap = {};
 let mergePromise = null;
 let statusPromise = null;
+
+const productTimers = new Map();
+const productInFlight = new Map();
+const basketTimers = new Map();
+const basketInFlight = new Map();
+const STEPPER_DEBOUNCE_MS = 250;
 
 function cartMeta() {
   return cataloguePayload().cart || {
     authenticated: false,
     count: 0,
     qtyMap: {},
+    lineIdMap: {},
+    basketQtyMap: {},
+    basketLineIdMap: {},
     minOrderRupees: 1000,
     loginUrl: "/login",
     statusUrl: "/cart/status",
@@ -69,6 +84,9 @@ function cartMeta() {
     mergeUrl: "/cart/merge",
     updateUrlTemplate: "/cart/items/__ID__",
     removeUrlTemplate: "/cart/items/__ID__",
+    addBasketUrl: "/cart/baskets",
+    updateBasketUrlTemplate: "/cart/baskets/__ID__",
+    removeBasketUrlTemplate: "/cart/baskets/__ID__",
   };
 }
 
@@ -99,19 +117,51 @@ function ensureAuthCache() {
   const payloadCart = cataloguePayload().cart;
   if (payloadCart && typeof payloadCart === "object") {
     cachedQtyMap = payloadCart.qtyMap && typeof payloadCart.qtyMap === "object" ? { ...payloadCart.qtyMap } : {};
+    cachedLineIdMap = payloadCart.lineIdMap && typeof payloadCart.lineIdMap === "object" ? { ...payloadCart.lineIdMap } : {};
+    cachedBasketQtyMap = payloadCart.basketQtyMap && typeof payloadCart.basketQtyMap === "object" ? { ...payloadCart.basketQtyMap } : {};
+    cachedBasketLineIdMap = payloadCart.basketLineIdMap && typeof payloadCart.basketLineIdMap === "object" ? { ...payloadCart.basketLineIdMap } : {};
     cachedCount = typeof payloadCart.count === "number" ? payloadCart.count : Object.values(cachedQtyMap).reduce((sum, qty) => sum + qty, 0);
+    serverQtyMap = { ...cachedQtyMap };
+    serverBasketQtyMap = { ...cachedBasketQtyMap };
+    serverCount = cachedCount;
     return;
   }
   const headerCount = document.getElementById("site-header")?.dataset.cartCount;
   cachedQtyMap = {};
+  cachedLineIdMap = {};
+  cachedBasketQtyMap = {};
+  cachedBasketLineIdMap = {};
   cachedCount = headerCount !== undefined && headerCount !== "" ? Math.max(0, Number(headerCount) || 0) : 0;
+  serverQtyMap = {};
+  serverBasketQtyMap = {};
+  serverCount = cachedCount;
 }
 
-function setAuthCache(qtyMap, count) {
+function setAuthCache(qtyMap, count, lineIdMap = null, basketQtyMap = null, basketLineIdMap = null) {
   cachedQtyMap = { ...qtyMap };
+  if (lineIdMap !== null) {
+    cachedLineIdMap = { ...lineIdMap };
+  }
+  if (basketQtyMap !== null) {
+    cachedBasketQtyMap = { ...basketQtyMap };
+    serverBasketQtyMap = { ...basketQtyMap };
+  }
+  if (basketLineIdMap !== null) {
+    cachedBasketLineIdMap = { ...basketLineIdMap };
+  }
   cachedCount = count;
+  serverQtyMap = { ...cachedQtyMap };
+  serverCount = count;
   notifyStore();
   dispatchCartUpdated(count);
+}
+
+export function getBasketCart() {
+  if (!isAuthenticatedCart()) {
+    return {};
+  }
+  ensureAuthCache();
+  return { ...cachedBasketQtyMap };
 }
 
 function readCart() {
@@ -224,58 +274,141 @@ async function apiJson(url, options = {}) {
   return payload;
 }
 
-async function addToServerCart(key, delta = 1) {
-  ensureAuthCache();
-  const target = resolveCartTarget(key);
-  if (!target) {
-    throw new Error("This item cannot be added to your account cart.");
-  }
+function notifyOptimisticCount() {
+  notifyStore();
+  dispatchCartUpdated(cachedCount ?? 0);
+}
 
-  const current = cachedQtyMap[key] ?? 0;
-  const next = Math.max(0, current + Number(delta || 0));
-  const meta = cartMeta();
-
-  if (next <= 0) {
-    const summary = await apiJson(meta.statusUrl);
-    const line = (summary?.summary?.lines || []).find((row) => row.storefront_key === key);
-    if (!line) {
-      const map = { ...cachedQtyMap };
-      delete map[key];
-      setAuthCache(map, summary?.count ?? 0);
-      return;
-    }
-    const payload = await apiJson(String(meta.removeUrlTemplate).replace("__ID__", String(line.id)), {
-      method: "DELETE",
-    });
-    setAuthCache(payload.qty_map || {}, payload.count ?? 0);
+function showCartToast(message, tone = "warning") {
+  if (typeof NaatiUI?.toast === "function") {
+    NaatiUI.toast({ message, tone });
     return;
   }
+  NaatiUI.alert({
+    title: tone === "error" ? "Could not update cart" : "Notice",
+    message,
+    tone,
+    confirmText: "Got it",
+  });
+}
 
-  if (current > 0 && next !== current) {
-    const summary = await apiJson(meta.statusUrl);
-    const line = (summary?.summary?.lines || []).find((row) => row.storefront_key === key);
-    if (line) {
-      const payload = await apiJson(String(meta.updateUrlTemplate).replace("__ID__", String(line.id)), {
-        method: "PATCH",
-        body: JSON.stringify({ quantity: next }),
-      });
-      setAuthCache(payload.qty_map || {}, payload.count ?? 0);
-      return;
+async function resolveLineIdForKey(key) {
+  if (cachedLineIdMap?.[key]) {
+    return cachedLineIdMap[key];
+  }
+  const summary = await apiJson(cartMeta().statusUrl);
+  const line = (summary?.summary?.lines || []).find((row) => row.storefront_key === key);
+  if (line?.id) {
+    cachedLineIdMap[key] = Number(line.id);
+    return cachedLineIdMap[key];
+  }
+  return null;
+}
+
+async function syncProductToServer(key, target) {
+  const prevInFlight = productInFlight.get(key);
+  if (prevInFlight) {
+    try {
+      await prevInFlight;
+    } catch {
+      // Previous request already handled its own revert.
     }
   }
 
-  const addQty = current > 0 ? Math.max(0, next - current) : next;
-  if (addQty < 1) return;
+  const run = (async () => {
+    const desiredQty = cachedQtyMap[key] ?? 0;
+    const meta = cartMeta();
+    let payload = null;
 
-  const payload = await apiJson(meta.addUrl, {
-    method: "POST",
-    body: JSON.stringify({
-      product_id: target.productId,
-      product_package_id: target.productPackageId,
-      quantity: addQty,
-    }),
-  });
-  setAuthCache(payload.qty_map || {}, payload.count ?? 0);
+    if (desiredQty <= 0) {
+      const lineId = await resolveLineIdForKey(key);
+      if (!lineId) {
+        delete serverQtyMap[key];
+        delete cachedLineIdMap[key];
+        if (!productTimers.has(key)) {
+          delete cachedQtyMap[key];
+          notifyOptimisticCount();
+        }
+        return;
+      }
+      payload = await apiJson(String(meta.removeUrlTemplate).replace("__ID__", String(lineId)), {
+        method: "DELETE",
+      });
+      delete cachedLineIdMap[key];
+      delete serverQtyMap[key];
+      serverCount = Number(payload?.count ?? 0);
+      if (!productTimers.has(key)) {
+        delete cachedQtyMap[key];
+        cachedCount = serverCount;
+        notifyOptimisticCount();
+      }
+      return;
+    }
+
+    const existingLineId = cachedLineIdMap?.[key] || null;
+    if (existingLineId) {
+      payload = await apiJson(String(meta.updateUrlTemplate).replace("__ID__", String(existingLineId)), {
+        method: "PATCH",
+        body: JSON.stringify({ quantity: desiredQty }),
+      });
+    } else {
+      payload = await apiJson(meta.addUrl, {
+        method: "POST",
+        body: JSON.stringify({
+          product_id: target.productId,
+          product_package_id: target.productPackageId,
+          quantity: desiredQty,
+        }),
+      });
+    }
+
+    const serverQty = Number(payload?.item?.quantity ?? desiredQty);
+    if (payload?.item?.id) {
+      cachedLineIdMap[key] = Number(payload.item.id);
+    }
+    serverQtyMap[key] = serverQty;
+    serverCount = Number(payload?.count ?? serverCount);
+
+    if (!productTimers.has(key)) {
+      if (serverQty <= 0) {
+        delete cachedQtyMap[key];
+      } else {
+        cachedQtyMap[key] = serverQty;
+      }
+      cachedCount = serverCount;
+      notifyOptimisticCount();
+    }
+
+    if (payload?.limit_message) {
+      showCartToast(payload.limit_message, "warning");
+    }
+  })()
+    .catch((error) => {
+      const prevQty = serverQtyMap[key] ?? 0;
+      if (prevQty <= 0) {
+        delete cachedQtyMap[key];
+      } else {
+        cachedQtyMap[key] = prevQty;
+      }
+      cachedCount = serverCount;
+      notifyOptimisticCount();
+
+      const rawMessage = String(error?.message || "Unable to update cart");
+      const isLimit = /out of stock|only /i.test(rawMessage);
+      const productName = target?.product?.name;
+      const friendly = /out of stock/i.test(rawMessage) && productName
+        ? `${productName} is out of stock right now.`
+        : rawMessage;
+      showCartToast(friendly, isLimit ? "warning" : "error");
+    })
+    .finally(() => {
+      if (productInFlight.get(key) === run) {
+        productInFlight.delete(key);
+      }
+    });
+
+  productInFlight.set(key, run);
+  return run;
 }
 
 /** Same rule as the React shop store: add a delta, and never go below zero. */
@@ -285,19 +418,48 @@ export function addToCart(key, delta = 1) {
   }
 
   if (isAuthenticatedCart()) {
-    return addToServerCart(key, delta).catch((error) => {
-      const rawMessage = String(error?.message || "Unable to update cart");
-      const target = resolveCartTarget(key);
-      const productName = target?.product?.name;
-      const isOutOfStock = /out of stock/i.test(rawMessage);
-      NaatiUI.alert({
-        title: isOutOfStock ? "Out of stock" : "Could not add item",
-        message: isOutOfStock && productName
-          ? `${productName} is out of stock right now. Please check back soon.`
-          : rawMessage,
-        tone: isOutOfStock ? "warning" : "error",
-        confirmText: "Got it",
-      });
+    ensureAuthCache();
+    const target = resolveCartTarget(key);
+    if (!target) {
+      showCartToast("This item cannot be added to your account cart.", "error");
+      return Promise.resolve();
+    }
+
+    const current = cachedQtyMap[key] ?? 0;
+    const step = Number(delta || 0);
+    if (current === 0 && step > 0 && productInFlight.has(key)) {
+      return productInFlight.get(key);
+    }
+
+    const next = Math.max(0, current + step);
+    if (next === current) {
+      return Promise.resolve();
+    }
+
+    if (next <= 0) {
+      delete cachedQtyMap[key];
+    } else {
+      cachedQtyMap[key] = next;
+    }
+    cachedCount = Math.max(0, (cachedCount ?? 0) + (next - current));
+    notifyOptimisticCount();
+
+    const pendingTimer = productTimers.get(key);
+    if (pendingTimer) {
+      window.clearTimeout(pendingTimer);
+      productTimers.delete(key);
+    }
+
+    if (current === 0 && next > 0 && !cachedLineIdMap?.[key]) {
+      return syncProductToServer(key, target);
+    }
+
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        productTimers.delete(key);
+        void syncProductToServer(key, target).finally(resolve);
+      }, STEPPER_DEBOUNCE_MS);
+      productTimers.set(key, timer);
     });
   }
 
@@ -310,6 +472,151 @@ export function addToCart(key, delta = 1) {
   }
   saveCart(cart);
   return Promise.resolve();
+}
+
+async function syncBasketToServer(basketId) {
+  const prevInFlight = basketInFlight.get(basketId);
+  if (prevInFlight) {
+    try {
+      await prevInFlight;
+    } catch {
+      // Previous request already handled revert.
+    }
+  }
+
+  const run = (async () => {
+    const desiredQty = cachedBasketQtyMap[basketId] ?? 0;
+    const meta = cartMeta();
+    let payload = null;
+
+    if (desiredQty <= 0) {
+      const lineId = cachedBasketLineIdMap?.[basketId] || null;
+      if (!lineId) {
+        delete serverBasketQtyMap[basketId];
+        if (!basketTimers.has(basketId)) {
+          delete cachedBasketQtyMap[basketId];
+          notifyOptimisticCount();
+        }
+        return;
+      }
+      payload = await apiJson(String(meta.removeBasketUrlTemplate).replace("__ID__", String(lineId)), {
+        method: "DELETE",
+      });
+      delete cachedBasketLineIdMap[basketId];
+      delete serverBasketQtyMap[basketId];
+      serverCount = Number(payload?.count ?? 0);
+      if (!basketTimers.has(basketId)) {
+        delete cachedBasketQtyMap[basketId];
+        cachedCount = serverCount;
+        notifyOptimisticCount();
+      }
+      return;
+    }
+
+    const existingLineId = cachedBasketLineIdMap?.[basketId] || null;
+    if (existingLineId) {
+      payload = await apiJson(String(meta.updateBasketUrlTemplate).replace("__ID__", String(existingLineId)), {
+        method: "PATCH",
+        body: JSON.stringify({ quantity: desiredQty }),
+      });
+    } else {
+      payload = await apiJson(meta.addBasketUrl, {
+        method: "POST",
+        body: JSON.stringify({
+          weekly_basket_id: Number(basketId),
+          quantity: desiredQty,
+        }),
+      });
+    }
+
+    const serverQty = Number(payload?.basket?.quantity ?? desiredQty);
+    if (payload?.basket?.id) {
+      cachedBasketLineIdMap[basketId] = Number(payload.basket.id);
+    }
+    serverBasketQtyMap[basketId] = serverQty;
+    serverCount = Number(payload?.count ?? serverCount);
+
+    if (!basketTimers.has(basketId)) {
+      if (serverQty <= 0) {
+        delete cachedBasketQtyMap[basketId];
+      } else {
+        cachedBasketQtyMap[basketId] = serverQty;
+      }
+      cachedCount = serverCount;
+      notifyOptimisticCount();
+    }
+  })()
+    .catch((error) => {
+      const prevQty = serverBasketQtyMap[basketId] ?? 0;
+      if (prevQty <= 0) {
+        delete cachedBasketQtyMap[basketId];
+      } else {
+        cachedBasketQtyMap[basketId] = prevQty;
+      }
+      cachedCount = serverCount;
+      notifyOptimisticCount();
+
+      const rawMessage = String(error?.message || "Unable to update weekly basket.");
+      showCartToast(rawMessage, /only |stock|available/i.test(rawMessage) ? "warning" : "error");
+    })
+    .finally(() => {
+      if (basketInFlight.get(basketId) === run) {
+        basketInFlight.delete(basketId);
+      }
+    });
+
+  basketInFlight.set(basketId, run);
+  return run;
+}
+
+export function addBasketToCart(basketId, delta = 1) {
+  const id = Number(basketId || 0);
+  if (id < 1) {
+    return Promise.resolve();
+  }
+
+  if (!isAuthenticatedCart()) {
+    window.location.href = cartMeta().loginUrl || "/login";
+    return Promise.resolve();
+  }
+
+  ensureAuthCache();
+  const current = cachedBasketQtyMap[id] ?? 0;
+  const step = Number(delta || 0);
+  if (current === 0 && step > 0 && basketInFlight.has(id)) {
+    return basketInFlight.get(id);
+  }
+
+  const next = Math.max(0, current + step);
+  if (next === current) {
+    return Promise.resolve();
+  }
+
+  if (next <= 0) {
+    delete cachedBasketQtyMap[id];
+  } else {
+    cachedBasketQtyMap[id] = next;
+  }
+  cachedCount = Math.max(0, (cachedCount ?? 0) + (next - current));
+  notifyOptimisticCount();
+
+  const pendingTimer = basketTimers.get(id);
+  if (pendingTimer) {
+    window.clearTimeout(pendingTimer);
+    basketTimers.delete(id);
+  }
+
+  if (current === 0 && next > 0 && !cachedBasketLineIdMap?.[id]) {
+    return syncBasketToServer(id);
+  }
+
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      basketTimers.delete(id);
+      void syncBasketToServer(id).finally(resolve);
+    }, STEPPER_DEBOUNCE_MS);
+    basketTimers.set(id, timer);
+  });
 }
 
 export function setQty(key, qty) {

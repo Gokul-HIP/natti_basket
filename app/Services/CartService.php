@@ -341,7 +341,7 @@ class CartService
                 $existing->save();
                 $this->invalidateCheckoutAttempts($user);
 
-                return $existing->fresh(['product.category', 'product.primaryImage', 'product.storeInventories', 'package']) ?? $existing;
+                return $existing->fresh(['product', 'package']) ?? $existing;
             }
 
             $created = CartItem::query()->create([
@@ -349,7 +349,7 @@ class CartService
                 'product_id' => $product->id,
                 'product_package_id' => $package->id,
                 'quantity' => $quantity,
-            ])->load(['product.category', 'product.primaryImage', 'product.storeInventories', 'package']);
+            ])->load(['product', 'package']);
 
             $this->invalidateCheckoutAttempts($user);
 
@@ -401,7 +401,7 @@ class CartService
             $item->save();
 
             return [
-                'item' => $item->fresh(['product.category', 'product.primaryImage', 'product.storeInventories', 'package']),
+                'item' => $item->fresh(['product', 'package']),
                 'clamped' => $clamped,
                 'max_units' => $maxUnits,
                 'display' => $limit['display'],
@@ -551,6 +551,60 @@ class CartService
         }
 
         return $map;
+    }
+
+    /**
+     * Map of storefront_key => cart_item.id built from already presented lines.
+     *
+     * @param  list<array<string, mixed>>  $lines
+     * @return array<string, int>
+     */
+    public function lineIdMapFromLines(array $lines): array
+    {
+        $map = [];
+
+        foreach ($lines as $line) {
+            $key = $line['storefront_key'] ?? null;
+            $id = (int) ($line['id'] ?? 0);
+            if ($key === null || $id < 1) {
+                continue;
+            }
+            $map[$key] = $id;
+        }
+
+        return $map;
+    }
+
+    /**
+     * Minimal payload for optimistic add/update/remove responses without full cart re-pricing.
+     *
+     * @return array{
+     *     count: int,
+     *     item?: array{id: int, product_id: int, product_package_id: int, quantity: int, storefront_key: ?string},
+     *     limit_message?: string
+     * }
+     */
+    public function fastItemPayload(User $user, ?CartItem $item, ?string $limitMessage = null): array
+    {
+        $payload = [
+            'count' => $this->totalQuantityForUser($user),
+        ];
+
+        if ($item !== null) {
+            $payload['item'] = [
+                'id' => (int) $item->id,
+                'product_id' => (int) $item->product_id,
+                'product_package_id' => (int) $item->product_package_id,
+                'quantity' => (int) $item->quantity,
+                'storefront_key' => $this->storefrontKey($item),
+            ];
+        }
+
+        if ($limitMessage !== null && $limitMessage !== '') {
+            $payload['limit_message'] = $limitMessage;
+        }
+
+        return $payload;
     }
 
     /**

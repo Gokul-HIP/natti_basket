@@ -712,7 +712,8 @@
 }
 .page-product .related-card__buy .muted { font-size: 0.75rem; line-height: 1rem; }
 .page-product .related-card__mrp { margin-left: 0.25rem; }
-.page-product .related-card__buy button {
+.page-product .related-card__buy > button,
+.page-product .related-card__buy .product-card__add {
   flex-shrink: 0;
   border: 0;
   border-radius: var(--radius-md);
@@ -722,6 +723,12 @@
   line-height: 1rem;
   font-weight: 600;
   color: var(--primary-foreground);
+}
+.page-product .related-card__buy .product-card__stepper button {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
 }
 
 /* Footer rhythm on this page (React footer: py-12) */

@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Storefront;
 
 use App\Http\Controllers\Controller;
+use App\Models\CartItem;
 use App\Services\CartService;
+use App\Services\WeeklyBasketService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -35,14 +37,29 @@ class CartController extends Controller
             'quantity' => ['nullable', 'integer', 'min:1', 'max:999'],
         ]);
 
+        $requestedQty = (int) ($data['quantity'] ?? 1);
+        $previousQty = (int) (CartItem::query()
+            ->whereHas('cart', fn ($q) => $q->where('user_id', $user->id))
+            ->where('product_id', (int) $data['product_id'])
+            ->where('product_package_id', (int) $data['product_package_id'])
+            ->whereNull('committed_order_id')
+            ->value('quantity') ?? 0);
+
         $item = $carts->add(
             $user,
             (int) $data['product_id'],
             (int) $data['product_package_id'],
-            (int) ($data['quantity'] ?? 1),
+            $requestedQty,
         );
 
-        return $this->itemResponse($carts, $user, $item->id, 201);
+        $limitMessage = (int) $item->quantity < ($previousQty + $requestedQty)
+            ? 'Only '.(int) $item->quantity.' available.'
+            : null;
+
+        return response()->json(
+            $carts->fastItemPayload($user, $item, $limitMessage),
+            201,
+        );
     }
 
     public function update(Request $request, int $cartItem, CartService $carts): JsonResponse
@@ -57,7 +74,7 @@ class CartController extends Controller
         $item = $carts->updateQuantity($user, $cartItem, (int) $data['quantity']);
         abort_if($item === null, 404);
 
-        return $this->itemResponse($carts, $user, $item->id);
+        return response()->json($carts->fastItemPayload($user, $item));
     }
 
     public function destroy(Request $request, int $cartItem, CartService $carts): JsonResponse
@@ -69,13 +86,72 @@ class CartController extends Controller
             abort(404);
         }
 
-        $summary = $carts->summarizeForUser($user);
+        return response()->json([
+            'removed' => true,
+            'count' => $carts->totalQuantityForUser($user),
+        ]);
+    }
+
+    public function storeBasket(Request $request, WeeklyBasketService $weeklyBaskets, CartService $carts): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user !== null, 401);
+
+        $data = $request->validate([
+            'weekly_basket_id' => ['required', 'integer', 'min:1'],
+            'quantity' => ['nullable', 'integer', 'min:1', 'max:99'],
+        ]);
+
+        $line = $weeklyBaskets->addToCart(
+            $user,
+            (int) $data['weekly_basket_id'],
+            (int) ($data['quantity'] ?? 1),
+        );
+
+        return response()->json([
+            'basket' => [
+                'id' => (int) $line->id,
+                'weekly_basket_id' => (int) $line->weekly_basket_id,
+                'quantity' => (int) $line->quantity,
+            ],
+            'count' => $carts->totalQuantityForUser($user),
+        ], 201);
+    }
+
+    public function updateBasket(Request $request, int $cartWeeklyBasketLine, WeeklyBasketService $weeklyBaskets, CartService $carts): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user !== null, 401);
+
+        $data = $request->validate([
+            'quantity' => ['required', 'integer', 'min:1', 'max:99'],
+        ]);
+
+        $line = $weeklyBaskets->updateCartBasketQuantity($user, $cartWeeklyBasketLine, (int) $data['quantity']);
+        abort_if($line === null, 404);
+
+        return response()->json([
+            'basket' => [
+                'id' => (int) $line->id,
+                'weekly_basket_id' => (int) $line->weekly_basket_id,
+                'quantity' => (int) $line->quantity,
+            ],
+            'count' => $carts->totalQuantityForUser($user),
+        ]);
+    }
+
+    public function destroyBasket(Request $request, int $cartWeeklyBasketLine, WeeklyBasketService $weeklyBaskets, CartService $carts): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user !== null, 401);
+
+        if (! $weeklyBaskets->removeCartBasket($user, $cartWeeklyBasketLine)) {
+            abort(404);
+        }
 
         return response()->json([
             'removed' => true,
-            'count' => $summary['total_quantity'],
-            'qty_map' => $carts->quantityMapForUser($user),
-            'summary' => $this->publicSummary($summary),
+            'count' => $carts->totalQuantityForUser($user),
         ]);
     }
 

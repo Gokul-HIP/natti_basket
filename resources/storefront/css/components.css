@@ -1038,3 +1038,40 @@
     text-align: center;
   }
 }
+
+.naati-toast-stack {
+  position: fixed;
+  right: 1rem;
+  bottom: 1.25rem;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: min(22rem, calc(100vw - 2rem));
+  pointer-events: none;
+}
+
+.naati-toast {
+  padding: 0.7rem 1rem;
+  border-radius: 12px;
+  background: var(--primary, #1b4332);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.naati-toast.is-warning {
+  background: #92400e;
+}
+
+.naati-toast.is-error {
+  background: #991b1b;
+}
+
+.naati-toast.is-leaving {
+  opacity: 0;
+  transform: translateY(6px);
+}
