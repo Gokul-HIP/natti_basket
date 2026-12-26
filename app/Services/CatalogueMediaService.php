@@ -133,6 +133,6 @@ class CatalogueMediaService
             return null;
         }
 
-        return route('admin.catalogue.media', ['path' => $path]);
+        return route('admin.catalogue.media', ['path' => $path], false);
     }
 }

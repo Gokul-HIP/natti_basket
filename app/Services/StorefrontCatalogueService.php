@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Category;
 use App\Models\DealCampaignProduct;
 use App\Models\Product;
+use App\Models\ProductNutritionFact;
+use App\Models\Recipe;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -174,6 +176,10 @@ class StorefrontCatalogueService
                 'images',
                 'activeHighlights',
                 'packages',
+                'publishedRecipes.products' => static function ($query): void {
+                    $query->publishable()->with('primaryImage');
+                },
+                'nutritionFacts',
             ]);
 
         if (ctype_digit($identifier)) {
@@ -340,8 +346,175 @@ class StorefrontCatalogueService
             ])
             ->values()
             ->all();
+        $card['recipes'] = $this->recipesPayload($product);
+        $card['nutrition'] = $this->nutritionPayload($product);
 
         return $card;
+    }
+
+    /**
+     * Published recipes linked to this product via product_recipe.
+     *
+     * @return list<array{id: string, name: string, description: string, image: ?string, image_source: ?string, prepMinutes: ?int, cookMinutes: ?int, servings: ?int, difficulty: string, ingredients: list<array{quantity: string, item: string}>, steps: list<string>}>
+     */
+    private function recipesPayload(Product $product): array
+    {
+        $recipes = $product->relationLoaded('publishedRecipes')
+            ? $product->publishedRecipes
+            : $product->publishedRecipes()
+                ->with(['products' => static fn ($q) => $q->publishable()->with('primaryImage')])
+                ->get();
+
+        $currentProductImage = $product->primaryImage?->path
+            ? $this->publicImageUrl((string) $product->primaryImage->path)
+            : null;
+
+        return $recipes
+            ->map(function (Recipe $recipe) use ($product, $currentProductImage): array {
+                $ingredients = $this->normalizeRecipeList($recipe->ingredients);
+                $steps = $this->normalizeRecipeSteps($recipe->preparation_steps);
+
+                $image = null;
+                $imageSource = null;
+
+                // a) Recipe's own thumbnail
+                if ($recipe->thumbnail_path) {
+                    $image = $this->publicImageUrl((string) $recipe->thumbnail_path);
+                    $imageSource = 'recipe';
+                } elseif ($currentProductImage !== null) {
+                    // b) Current product's primary image
+                    $image = $currentProductImage;
+                    $imageSource = 'product';
+                } else {
+                    // c) First other active, publishable linked product's primary image
+                    $linkedProducts = $recipe->relationLoaded('products')
+                        ? $recipe->products
+                        : $recipe->products()->publishable()->with('primaryImage')->get();
+
+                    foreach ($linkedProducts as $linked) {
+                        if ($linked->id === $product->id || ! $linked->is_active) {
+                            continue;
+                        }
+                        if ($linked->primaryImage?->path) {
+                            $image = $this->publicImageUrl((string) $linked->primaryImage->path);
+                            $imageSource = 'product';
+                            break;
+                        }
+                    }
+                }
+
+                return [
+                    'id' => (string) ($recipe->slug ?: $recipe->id),
+                    'name' => (string) $recipe->title,
+                    'description' => (string) ($recipe->short_description ?? ''),
+                    'image' => $image,
+                    'image_source' => $imageSource,
+                    'prepMinutes' => $recipe->prep_time_minutes,
+                    'cookMinutes' => $recipe->cook_time_minutes,
+                    'servings' => $recipe->servings,
+                    'difficulty' => $recipe->difficulty?->label() ?? 'Easy',
+                    'ingredients' => $ingredients,
+                    'steps' => $steps,
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<array{quantity: string, item: string}>
+     */
+    private function normalizeRecipeList(mixed $raw): array
+    {
+        $lines = is_array($raw)
+            ? $raw
+            : preg_split('/\r\n|\r|\n/', (string) ($raw ?? ''));
+
+        $items = [];
+        foreach ($lines as $entry) {
+            if (is_array($entry)) {
+                $qty = trim((string) ($entry['quantity'] ?? ''));
+                $unit = trim((string) ($entry['unit'] ?? ''));
+                $item = trim((string) ($entry['item'] ?? $entry['name'] ?? ''));
+                $fullQty = trim($qty.' '.$unit);
+                if ($fullQty !== '' || $item !== '') {
+                    $items[] = ['quantity' => $fullQty, 'item' => $item];
+                }
+            } else {
+                $text = trim((string) $entry);
+                if ($text !== '') {
+                    $items[] = ['quantity' => '', 'item' => $text];
+                }
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function normalizeRecipeSteps(mixed $raw): array
+    {
+        $lines = is_array($raw)
+            ? $raw
+            : preg_split('/\r\n|\r|\n/', (string) ($raw ?? ''));
+
+        $steps = [];
+        foreach ($lines as $entry) {
+            $text = is_array($entry)
+                ? trim((string) ($entry['step'] ?? $entry['text'] ?? $entry['instruction'] ?? ''))
+                : trim((string) $entry);
+            $text = preg_replace('/^\d+[\.\)]\s*/', '', $text) ?? $text;
+            if ($text !== '') {
+                $steps[] = $text;
+            }
+        }
+
+        return $steps;
+    }
+
+    /**
+     * Customer-facing nutrition facts (only when product-level nutrition_approved is true).
+     *
+     * @return array{basis: string, items: list<array{label: string, value: string}>}|null
+     */
+    private function nutritionPayload(Product $product): ?array
+    {
+        $facts = $product->approvedNutritionFacts();
+
+        if ($facts->isEmpty()) {
+            return null;
+        }
+
+        $items = $facts
+            ->filter(static fn (ProductNutritionFact $fact): bool => $fact->value !== null && trim((string) $fact->value) !== '')
+            ->map(function (ProductNutritionFact $fact): array {
+                $num = (string) $fact->value;
+                if (is_numeric($num)) {
+                    $formatted = rtrim(rtrim(number_format((float) $num, 2, '.', ''), '0'), '.');
+                } else {
+                    $formatted = trim($num);
+                }
+
+                $unit = trim((string) ($fact->unit ?? $fact->nutrition_type?->unit() ?? ''));
+
+                return [
+                    'label' => $fact->nutrition_type?->label() ?? 'Nutrient',
+                    'value' => trim($formatted.' '.$unit),
+                ];
+            })
+            ->values()
+            ->all();
+
+        if ($items === []) {
+            return null;
+        }
+
+        return [
+            'basis' => $product->nutrition_serving_basis?->label() ?? 'Per 100 g',
+            'items' => $items,
+        ];
     }
 
     /**
@@ -367,7 +540,7 @@ class StorefrontCatalogueService
             'qualification' => filled($agronomist->qualification) ? (string) $agronomist->qualification : null,
             'credentials' => filled($agronomist->credentials) ? (string) $agronomist->credentials : null,
             'message' => filled($agronomist->short_bio) ? (string) $agronomist->short_bio : null,
-            'photo' => filled($agronomist->photo_path) ? $this->publicImageUrl((string) $agronomist->photo_path) : null,
+            'photo' => $agronomist->photoUrlFor('storefront.catalogue.media'),
             'verifiedOn' => $verification->verified_at?->format('d M Y'),
         ];
     }
@@ -378,7 +551,7 @@ class StorefrontCatalogueService
             return null;
         }
 
-        return route('storefront.catalogue.media', ['path' => $path]);
+        return route('storefront.catalogue.media', ['path' => $path], false);
     }
 
     private function paiseToRupees(int $paise): int

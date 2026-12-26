@@ -46,11 +46,11 @@ class BlogImage extends Model
 
     public function adminUrl(): string
     {
-        return route('admin.blogs.images.show', ['image' => $this->id]);
+        return route('admin.blogs.images.show', ['image' => $this->id], false);
     }
 
     public function storefrontUrl(): string
     {
-        return route('storefront.blog.image', ['image' => $this->id]);
+        return route('storefront.blog.image', ['image' => $this->id], false);
     }
 }

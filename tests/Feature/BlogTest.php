@@ -323,7 +323,7 @@ class BlogTest extends TestCase
         $response = $this->get('/blog')->assertOk();
         $response->assertSee('With cover')
             ->assertSee('An excerpt about kale.')
-            ->assertSee(route('storefront.blog.image', ['image' => $image->id]), false)
+            ->assertSee(route('storefront.blog.image', ['image' => $image->id], false), false)
             ->assertSee('blog-card__placeholder', false);
     }
 

@@ -56,17 +56,22 @@
                             <tr class="hover:bg-[var(--nb-surface-muted)]">
                                 <td class="px-4 py-3">
                                     <div class="flex items-center gap-3">
-                                        @if ($agronomist->photo_path)
-                                            <img
-                                                src="{{ route('admin.catalogue.media', ['path' => $agronomist->photo_path]) }}"
-                                                alt="{{ $agronomist->name }}"
-                                                class="h-10 w-10 rounded-full border border-[var(--nb-border)] object-cover"
-                                            />
-                                        @else
-                                            <div class="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--nb-surface-muted)] text-[var(--nb-text-secondary)]">
-                                                <span class="material-symbols-outlined text-[20px]">person</span>
-                                            </div>
-                                        @endif
+                                        @php $photoUrl = $agronomist->photo_url; @endphp
+                                        <div class="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--nb-border)] bg-[var(--nb-surface-muted)] text-[var(--nb-text-secondary)]">
+                                            @if ($photoUrl)
+                                                <img
+                                                    src="{{ $photoUrl }}"
+                                                    alt="{{ $agronomist->name }}"
+                                                    class="h-full w-full object-cover"
+                                                    onerror="console.warn('Failed to load agronomist photo:', this.src);this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden');"
+                                                />
+                                                <span class="hidden flex h-full w-full items-center justify-center">
+                                                    <x-admin.lucide name="user-round" class="h-5 w-5" />
+                                                </span>
+                                            @else
+                                                <x-admin.lucide name="user-round" class="h-5 w-5" />
+                                            @endif
+                                        </div>
                                         <div>
                                             <a href="{{ route('admin.agronomists.show', $agronomist) }}" class="font-semibold text-[var(--nb-brand-secondary)] hover:underline">
                                                 {{ $agronomist->name }}

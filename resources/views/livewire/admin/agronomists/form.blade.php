@@ -58,7 +58,15 @@
                             @if ($hasTempPhoto)
                                 <img src="{{ $photoUpload->temporaryUrl() }}" alt="New photo preview" class="h-full w-full object-cover" />
                             @elseif ($hasSavedPhoto)
-                                <img src="{{ route('admin.catalogue.media', ['path' => $existingPhotoPath]) }}" alt="{{ $name ?: 'Agronomist photo' }}" class="h-full w-full object-cover" />
+                                <img
+                                    src="{{ route('admin.catalogue.media', ['path' => $existingPhotoPath], false) }}"
+                                    alt="{{ $name ?: 'Agronomist photo' }}"
+                                    class="h-full w-full object-cover"
+                                    onerror="console.warn('Failed to load agronomist photo:', this.src);this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden');"
+                                />
+                                <span class="hidden flex h-full w-full items-center justify-center">
+                                    <x-admin.lucide name="user-round" class="h-10 w-10 text-[var(--nb-text-secondary)]" />
+                                </span>
                             @else
                                 <x-admin.lucide name="user-round" class="h-10 w-10 text-[var(--nb-text-secondary)]" />
                             @endif

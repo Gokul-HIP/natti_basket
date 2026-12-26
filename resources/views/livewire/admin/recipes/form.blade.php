@@ -77,7 +77,7 @@
                     @if ($thumbnailUpload)
                         <img src="{{ $thumbnailUpload->temporaryUrl() }}" alt="Preview" class="h-32 w-full rounded-lg border border-[var(--nb-border)] object-cover" />
                     @elseif ($existingThumbnailPath && ! $removeExistingThumbnail)
-                        <img src="{{ route('admin.catalogue.media', ['path' => $existingThumbnailPath]) }}" alt="{{ $title }}" class="h-32 w-full rounded-lg border border-[var(--nb-border)] object-cover" />
+                        <img src="{{ route('admin.catalogue.media', ['path' => $existingThumbnailPath], false) }}" alt="{{ $title }}" class="h-32 w-full rounded-lg border border-[var(--nb-border)] object-cover" />
                     @endif
 
                     <input type="file" accept="image/jpeg,image/png,image/webp" wire:model="thumbnailUpload" class="block w-full text-xs text-[var(--nb-text-secondary)]" />

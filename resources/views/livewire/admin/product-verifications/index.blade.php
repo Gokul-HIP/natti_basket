@@ -189,7 +189,7 @@
                     @if ($reviewVerification->document_path)
                         <div class="pt-1">
                             <a
-                                href="{{ route('admin.catalogue.media', ['path' => $reviewVerification->document_path]) }}"
+                                href="{{ route('admin.catalogue.media', ['path' => $reviewVerification->document_path], false) }}"
                                 target="_blank"
                                 class="text-xs font-medium text-[var(--nb-primary)] underline"
                             >

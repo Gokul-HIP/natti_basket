@@ -89,7 +89,7 @@ class BrandSettings
         $servePath = ($trimmed !== null && Storage::disk('public')->exists($trimmed)) ? $trimmed : $path;
         $version = $this->all()['version'];
 
-        return asset('storage/'.$servePath).'?v='.$version;
+        return '/storage/'.ltrim($servePath, '/').'?v='.$version;
     }
 
     public function introEnabled(): bool

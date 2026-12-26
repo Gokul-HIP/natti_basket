@@ -88,11 +88,10 @@ function render() {
   const love = ["Fresh and naturally flavourful", "Carefully selected for quality", "Versatile for everyday cooking", "A great addition to traditional Indian recipes"];
   const use = ["Rinse under cool running water before use", "Trim ends and cut just before cooking", "Ideal for curries, sambar, palya and salads", "Cook on medium heat to keep natural flavour"];
   const store = ["Store in a cool, dry place away from sunlight", "Refrigerate after cutting and use within 2 days", "Keep away from moisture to avoid spoilage", "Best consumed within 3–5 days of delivery"];
-  const details = [
-    `Variety: ${product.meta.split(" • ")[0]}`,
-    `Sourced from: ${product.farm}`,
-    `Pack size: ${pack.label}`,
-  ];
+  const details = [];
+  if (product.variety) details.push(`Variety: ${product.variety}`);
+  if (product.origin) details.push(`Sourced from: ${product.origin}`);
+  details.push(`Pack size: ${pack.label}`);
   if (product.shelfLife) {
     details.push(`Shelf life: ${product.shelfLife}`);
   }
@@ -168,7 +167,12 @@ function render() {
   </div>
   ${recipe ? recipeDialog(recipe) : ""}`;
   fillIcons(document.getElementById("main"));
-  if (recipe) bindLayer(document.getElementById("recipe-dialog")).open();
+  if (recipe) {
+    document.body.style.overflow = "hidden";
+    bindLayer(document.getElementById("recipe-dialog")).open();
+  } else {
+    document.body.style.overflow = "";
+  }
 }
 
 /**
@@ -198,20 +202,46 @@ function agronomistHtml() {
   </section>`;
 }
 
+function recipeMediaHtml(recipe, variant = "card") {
+  if (!recipe.image) return "";
+  const imgCls = variant === "hero" ? "recipe-hero" : "";
+  const clsAttr = imgCls ? ` class="${imgCls}"` : "";
+  const altAttr = variant === "hero" ? escapeHtml(recipe.name) : "";
+  return `<img${clsAttr} src="${escapeHtml(recipe.image)}" alt="${altAttr}" data-image-source="${escapeHtml(recipe.image_source || "recipe")}" loading="lazy" onerror="this.remove();">`;
+}
+
 function recipesHtml(recipes) {
   if (!recipes || recipes.length === 0) {
     return `<div class="coming" data-testid="recipes-empty">Recipes for this product are coming soon.</div>`;
   }
   return `<div data-testid="recipes-section" class="recipe-block">
-    <h3>Recipes</h3>
-    <p class="muted">Simple farm-to-table ideas using this vegetable.</p>
-    <div class="recipe-grid">${recipes.map((recipe) => `<button type="button" class="recipe-card" data-recipe="${escapeHtml(recipe.id)}" data-testid="recipe-card-${escapeHtml(recipe.id)}"><img src="${escapeHtml(recipe.image)}" alt="" loading="lazy"><span class="recipe-card__body"><span class="recipe-card__name">${escapeHtml(recipe.name)}</span><span class="recipe-card__desc">${escapeHtml(recipe.description)}</span><span class="recipe-card__meta"><span>${icon("clock", "icon-3")} Prep ${formatRecipeTime(recipe.prepMinutes)}</span>${recipe.cookMinutes !== undefined ? `<span>${icon("flame", "icon-3")} Cook ${formatRecipeTime(recipe.cookMinutes)}</span>` : ""}<span class="recipe-card__level">${escapeHtml(recipe.difficulty)}</span></span></span></button>`).join("")}</div>
+    <h3>Recipes with ${escapeHtml(product.name)}</h3>
+    <p class="muted">Simple farm-to-table ideas using ${escapeHtml(product.name)}.</p>
+    <div class="recipe-grid">${recipes.map((recipe) => {
+      const meta = [];
+      if (recipe.prepMinutes !== undefined && recipe.prepMinutes !== null) {
+        meta.push(`<span>${icon("clock", "icon-3")} Prep ${formatRecipeTime(recipe.prepMinutes)}</span>`);
+      }
+      if (recipe.cookMinutes !== undefined && recipe.cookMinutes !== null) {
+        meta.push(`<span>${icon("flame", "icon-3")} Cook ${formatRecipeTime(recipe.cookMinutes)}</span>`);
+      }
+      if (recipe.servings) {
+        meta.push(`<span>${icon("users", "icon-3")} Serves ${escapeHtml(String(recipe.servings))}</span>`);
+      }
+      if (recipe.difficulty) {
+        meta.push(`<span class="recipe-card__level">${escapeHtml(recipe.difficulty)}</span>`);
+      }
+      return `<button type="button" class="recipe-card" data-recipe="${escapeHtml(recipe.id)}" data-testid="recipe-card-${escapeHtml(recipe.id)}">${recipeMediaHtml(recipe, "card")}<span class="recipe-card__body"><span class="recipe-card__name">${escapeHtml(recipe.name)}</span>${recipe.description ? `<span class="recipe-card__desc">${escapeHtml(recipe.description)}</span>` : ""}<span class="recipe-card__meta">${meta.join("")}</span></span></button>`;
+    }).join("")}</div>
   </div>`;
 }
 
 function nutritionHtml(nutrition) {
   if (!nutrition) return `<div class="coming" data-testid="nutrition-unavailable">Nutrition information coming soon.</div>`;
-  const rows = nutritionRows(nutrition);
+  const rows = Array.isArray(nutrition.items) && nutrition.items.length > 0
+    ? nutrition.items
+    : nutritionRows(nutrition);
+  if (!rows.length) return `<div class="coming" data-testid="nutrition-unavailable">Nutrition information coming soon.</div>`;
   return `<div data-testid="nutrition-section" class="nutrition-block">
     <h3>Nutrition Information</h3>
     <p class="muted">${escapeHtml(nutrition.basis)}</p>
@@ -223,28 +253,52 @@ function nutritionHtml(nutrition) {
 function relatedCard(item, cart) {
   const saved = isInWishlist(item.id);
   const qtyInCart = cart[item.name] ?? 0;
+  const itemPacks = packsFor(item);
+  const itemPack = itemPacks[defaultPackIndex(itemPacks)] ?? itemPacks[0];
+  const unitLabel = itemPack?.label || item.unit;
   const action = renderProductAction(item.name, qtyInCart, isProductInStock(item), "Add", "data-add");
   return `<article class="related-card">
     <div class="related-card__media"><a href="/product?id=${encodeURIComponent(item.id)}"><img src="${escapeHtml(item.img)}" alt="${escapeHtml(item.name)}"></a><span>${escapeHtml(item.tag)}</span><button type="button" aria-label="${saved ? "Remove from wishlist" : "Add to wishlist"}" aria-pressed="${saved}" data-wish="${escapeHtml(item.id)}">${icon("heart", saved ? "icon-4 icon-fill" : "icon-4")}</button></div>
     <div class="related-card__body"><p class="stock-line"><span class="product-card__dot"></span> In Stock</p><h3><a href="/product?id=${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a></h3><p class="muted">${escapeHtml(item.meta)}</p>
-    <div class="related-card__buy"><div><b>₹${item.price}</b><span class="muted">/${escapeHtml(item.unit)}</span>${item.mrp ? `<span class="muted strike related-card__mrp">₹${item.mrp}</span>` : ""}</div>${action}</div></div>
+    <div class="related-card__buy"><div><b>₹${item.price}</b><span class="muted"> · ${escapeHtml(unitLabel)}</span>${item.mrp ? `<span class="muted strike related-card__mrp">₹${item.mrp}</span>` : ""}</div>${action}</div></div>
   </article>`;
 }
 
 function recipeDialog(recipe) {
-  const time = `${formatRecipeTime(recipe.prepMinutes)} prep${recipe.cookMinutes ? ` • ${formatRecipeTime(recipe.cookMinutes)} cook` : ""}`;
-  return `<div class="dialog" id="recipe-dialog">
+  const chips = [];
+  if (recipe.prepMinutes !== undefined && recipe.prepMinutes !== null) {
+    chips.push(`<span>${icon("clock", "icon-3")} Prep ${escapeHtml(formatRecipeTime(recipe.prepMinutes))}</span>`);
+  }
+  if (recipe.cookMinutes !== undefined && recipe.cookMinutes !== null && recipe.cookMinutes > 0) {
+    chips.push(`<span>${icon("flame", "icon-3")} Cook ${escapeHtml(formatRecipeTime(recipe.cookMinutes))}</span>`);
+  }
+  if (recipe.servings) {
+    chips.push(`<span>${icon("users", "icon-3")} Serves ${escapeHtml(String(recipe.servings))}</span>`);
+  }
+  if (recipe.difficulty) {
+    chips.push(`<span class="recipe-modal__level">${escapeHtml(recipe.difficulty)}</span>`);
+  }
+  const ingredientsHtml = (recipe.ingredients || []).map((item) => {
+    if (typeof item === "string") return `<li>${icon("check", "icon-3")}<span>${escapeHtml(item)}</span></li>`;
+    const qty = item.quantity ? `<b>${escapeHtml(item.quantity)}</b> ` : "";
+    return `<li>${icon("check", "icon-3")}<span>${qty}${escapeHtml(item.item || "")}</span></li>`;
+  }).join("");
+  const media = recipeMediaHtml(recipe, "hero");
+  return `<div class="dialog dialog--recipe" id="recipe-dialog">
     <button type="button" class="dialog__overlay" data-close aria-label="Close recipe"></button>
-    <div class="dialog__panel dialog__panel--wide" role="dialog" aria-modal="true" aria-labelledby="recipe-title">
-      <button type="button" class="dialog__close" data-close aria-label="Close">${icon("x", "icon-4")}</button>
-      <img class="recipe-hero" src="${escapeHtml(recipe.image)}" alt="">
-      <h2 class="dialog__title" id="recipe-title">${escapeHtml(recipe.name)}</h2>
-      <p class="dialog__desc">${escapeHtml(recipe.description)}</p>
-      <p class="muted">${time} • ${escapeHtml(recipe.difficulty)} • Serves ${recipe.servings}</p>
-      <h3>Ingredients</h3>
-      <ul>${recipe.ingredients.map((item) => `<li><b>${escapeHtml(item.quantity)}</b> ${escapeHtml(item.item)}</li>`).join("")}</ul>
-      <h3>Method</h3>
-      <ol>${recipe.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
+    <div class="dialog__panel dialog__panel--wide recipe-modal__panel${media ? " recipe-modal__panel--has-media" : ""}" role="dialog" aria-modal="true" aria-labelledby="recipe-title">
+      <span class="recipe-modal__handle" aria-hidden="true"></span>
+      <button type="button" class="recipe-modal__close" data-close aria-label="Close">${icon("x", "icon-4")}</button>
+      <div class="recipe-modal__scroll">
+        ${media ? `<div class="recipe-modal__hero">${media}</div>` : ""}
+        <div class="recipe-modal__content">
+          <h2 class="dialog__title" id="recipe-title">${escapeHtml(recipe.name)}</h2>
+          ${recipe.description ? `<p class="dialog__desc">${escapeHtml(recipe.description)}</p>` : ""}
+          ${chips.length ? `<div class="recipe-modal__chips">${chips.join("")}</div>` : ""}
+          ${ingredientsHtml ? `<section class="recipe-modal__section"><h3>Ingredients</h3><ul class="recipe-modal__ingredients">${ingredientsHtml}</ul></section>` : ""}
+          ${(recipe.steps || []).length ? `<section class="recipe-modal__section"><h3>Method</h3><ol class="recipe-modal__steps">${recipe.steps.map((step, i) => `<li><span class="recipe-modal__step-num" aria-hidden="true">${i + 1}</span><span>${escapeHtml(step)}</span></li>`).join("")}</ol></section>` : ""}
+        </div>
+      </div>
     </div>
   </div>`;
 }
@@ -282,9 +336,29 @@ function init() {
       addToCart(key, add.dataset.add && !add.dataset.delta ? qty : delta);
     }
     if (nextTab) tab = nextTab.dataset.tab;
-    if (recipe) recipeId = recipe.dataset.recipe;
-    if (close) recipeId = null;
-    if (image || pack || step || add || nextTab || recipe || close) render();
+    if (recipe) {
+      recipeId = recipe.dataset.recipe;
+      render();
+      return;
+    }
+    if (close) {
+      const returnTo = recipeId;
+      recipeId = null;
+      render();
+      if (returnTo) {
+        document.querySelector(`[data-recipe="${CSS.escape(returnTo)}"]`)?.focus();
+      }
+      return;
+    }
+    if (image || pack || step || add || nextTab) render();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && recipeId) {
+      const returnTo = recipeId;
+      recipeId = null;
+      render();
+      document.querySelector(`[data-recipe="${CSS.escape(returnTo)}"]`)?.focus();
+    }
   });
   subscribeStore(render);
 }

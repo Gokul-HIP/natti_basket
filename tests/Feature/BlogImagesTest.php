@@ -80,7 +80,7 @@ class BlogImagesTest extends TestCase
             $this->disk()->assertExists($image->path);
             $this->assertStringStartsWith(CatalogueMediaService::DIRECTORY_BLOGS.'/', $image->path);
         }
-        $component->assertSee(route('admin.blogs.images.show', ['image' => $pending->first()->id]), false);
+        $component->assertSee(route('admin.blogs.images.show', ['image' => $pending->first()->id], false), false);
 
         $component->call('save')->assertHasNoErrors();
 
@@ -126,15 +126,15 @@ class BlogImagesTest extends TestCase
         $third = BlogImage::factory()->create(['blog_id' => $blog->id, 'sort_order' => 2]);
 
         $card = $this->get('/blog')->assertOk();
-        $card->assertSee(route('storefront.blog.image', ['image' => $primary->id]), false)
-            ->assertDontSee(route('storefront.blog.image', ['image' => $first->id]), false);
+        $card->assertSee(route('storefront.blog.image', ['image' => $primary->id], false), false)
+            ->assertDontSee(route('storefront.blog.image', ['image' => $first->id], false), false);
 
         $detail = $this->get('/blog/gallery')->assertOk();
         $detail->assertSee('data-testid="blog-hero"', false)
             ->assertSee('data-testid="blog-gallery"', false)
-            ->assertSee(route('storefront.blog.image', ['image' => $primary->id]), false)
-            ->assertSee(route('storefront.blog.image', ['image' => $first->id]), false)
-            ->assertSee(route('storefront.blog.image', ['image' => $third->id]), false);
+            ->assertSee(route('storefront.blog.image', ['image' => $primary->id], false), false)
+            ->assertSee(route('storefront.blog.image', ['image' => $first->id], false), false)
+            ->assertSee(route('storefront.blog.image', ['image' => $third->id], false), false);
     }
 
     public function test_images_removed_before_saving_are_deleted_immediately(): void
@@ -232,7 +232,7 @@ class BlogImagesTest extends TestCase
         $this->assertSame($path, $image->path);
         $this->assertSame('legacy.jpg', $image->original_name);
 
-        $this->get('/blog')->assertOk()->assertSee(route('storefront.blog.image', ['image' => $image->id]), false);
+        $this->get('/blog')->assertOk()->assertSee(route('storefront.blog.image', ['image' => $image->id], false), false);
         $this->get(route('storefront.blog.image', ['image' => $image->id]))->assertOk();
         $this->get('/blog/legacy')->assertOk()->assertSee('data-testid="blog-hero"', false);
     }
@@ -463,7 +463,7 @@ class BlogImagesTest extends TestCase
 
         auth()->logout();
         $this->get('/blog/inline-post')->assertOk()
-            ->assertSeeInOrder(['Before text', route('storefront.blog.image', ['image' => $id]), 'After text'], false)
+            ->assertSeeInOrder(['Before text', route('storefront.blog.image', ['image' => $id], false), 'After text'], false)
             ->assertDontSee('evil.test', false)
             ->assertDontSee('onerror', false)
             ->assertDontSee('data-blog-image', false);
@@ -487,7 +487,7 @@ class BlogImagesTest extends TestCase
         $reopened = Livewire::actingAs($admin)->test(BlogForm::class, ['blog' => $blog]);
         $this->assertSame($html, $reopened->get('content'));
         $this->assertSame([$one, $two, $three], array_map('intval', array_keys($blog->contentImageAdminUrls())));
-        $this->assertSame(route('admin.blogs.images.show', ['image' => $two]), $blog->contentImageAdminUrls()[$two]);
+        $this->assertSame(route('admin.blogs.images.show', ['image' => $two], false), $blog->contentImageAdminUrls()[$two]);
 
         // Move one image and resize another: the new order and class persist.
         $moved = '<p>a</p><p>b</p><img data-blog-image="'.$three.'" class="blog-img-full"><img data-blog-image="'.$two.'"><img data-blog-image="'.$one.'" class="blog-img-medium">';
@@ -564,7 +564,7 @@ class BlogImagesTest extends TestCase
 
         $html = $blog->fresh()->renderedContent();
 
-        $this->assertStringContainsString('src="'.route('storefront.blog.image', ['image' => $image->id]).'"', $html);
+        $this->assertStringContainsString('src="'.route('storefront.blog.image', ['image' => $image->id], false).'"', $html);
         $this->assertStringNotContainsString('424242', $html);
         $this->assertStringContainsString('<p>Top</p>', $html);
         $this->assertStringContainsString('<p>Bottom</p>', $html);

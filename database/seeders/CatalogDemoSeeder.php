@@ -451,6 +451,13 @@ class CatalogDemoSeeder extends Seeder
             $category = $categories[$def['category']];
             $unit = UnitOfMeasure::from($def['unit']);
 
+            $verificationState = match (true) {
+                $index === 27, $index === 28, $index === 59 => ProductVerificationStatus::Pending,
+                $index === 29 => ProductVerificationStatus::RejectedByAdmin,
+                default => ProductVerificationStatus::ApprovedByAdmin,
+            };
+            $isVerified = $verificationState === ProductVerificationStatus::ApprovedByAdmin;
+
             $product = Product::query()->updateOrCreate(
                 ['slug' => $def['slug']],
                 [
@@ -471,7 +478,7 @@ class CatalogDemoSeeder extends Seeder
                     'is_featured' => (bool) ($def['featured'] ?? false),
                     'nutrition_serving_basis' => NutritionServingBasis::Per100G,
                     'nutrition_source_note' => 'Verified indicative values per 100 g edible portion (IFCT / Naati Fresh Agronomy).',
-                    'nutrition_approved' => true,
+                    'nutrition_approved' => $isVerified,
                     'created_by' => $actor?->id,
                     'updated_by' => $actor?->id,
                 ],
@@ -681,8 +688,19 @@ class CatalogDemoSeeder extends Seeder
                     'slug' => "fresh-{$slug}-breakfast-bowl",
                     'title' => "Fresh {$name} Breakfast Bowl",
                     'short' => "A wholesome morning bowl featuring ripe {$name}, yoghurt, and roasted seeds.",
-                    'ingredients' => "2 cups diced {$name}\n1 cup thick curd\n1 tbsp honey or jaggery\n2 tbsp roasted nuts and seeds\nPinch of cardamom",
-                    'steps' => "1. Rinse and chop {$name} into bite-sized pieces.\n2. Spoon thick curd into chilled bowls.\n3. Top with {$name}, roasted nuts, and cardamom.\n4. Drizzle with honey or jaggery and serve fresh.",
+                    'ingredients' => [
+                        ['name' => "Ripe {$name}, diced", 'quantity' => '2', 'unit' => 'cups'],
+                        ['name' => 'Thick curd', 'quantity' => '1', 'unit' => 'cup'],
+                        ['name' => 'Honey or jaggery', 'quantity' => '1', 'unit' => 'tbsp'],
+                        ['name' => 'Roasted nuts and seeds', 'quantity' => '2', 'unit' => 'tbsp'],
+                        ['name' => 'Cardamom powder', 'quantity' => '1', 'unit' => 'pinch'],
+                    ],
+                    'steps' => [
+                        "Rinse and chop {$name} into bite-sized pieces.",
+                        'Spoon thick curd into chilled bowls.',
+                        "Top with {$name}, roasted nuts, and cardamom.",
+                        'Drizzle with honey or jaggery and serve fresh.',
+                    ],
                     'prep' => 10,
                     'cook' => 0,
                     'servings' => 2,
@@ -694,8 +712,18 @@ class CatalogDemoSeeder extends Seeder
                     'slug' => "chilled-{$slug}-smoothie",
                     'title' => "Chilled {$name} Smoothie",
                     'short' => "Naturally sweet blended {$name} smoothie with mint and milk.",
-                    'ingredients' => "1.5 cups chopped {$name}\n1 cup chilled milk or oat milk\n4 fresh mint leaves\n1 tsp chia seeds\nIce cubes as needed",
-                    'steps' => "1. Add {$name}, milk, and mint leaves to a blender.\n2. Blend until silky smooth.\n3. Pour into glasses, garnish with chia seeds, and serve chilled.",
+                    'ingredients' => [
+                        ['name' => "Fresh {$name}, chopped", 'quantity' => '1.5', 'unit' => 'cups'],
+                        ['name' => 'Chilled milk or oat milk', 'quantity' => '1', 'unit' => 'cup'],
+                        ['name' => 'Fresh mint leaves', 'quantity' => '4', 'unit' => 'leaves'],
+                        ['name' => 'Chia seeds', 'quantity' => '1', 'unit' => 'tsp'],
+                        ['name' => 'Ice cubes', 'quantity' => '4', 'unit' => 'cubes'],
+                    ],
+                    'steps' => [
+                        "Add {$name}, milk, and mint leaves to a blender.",
+                        'Blend until silky smooth.',
+                        'Pour into glasses, garnish with chia seeds, and serve chilled.',
+                    ],
                     'prep' => 5,
                     'cook' => 0,
                     'servings' => 2,
@@ -711,8 +739,21 @@ class CatalogDemoSeeder extends Seeder
                 'slug' => "homestyle-{$slug}-palya",
                 'title' => "Homestyle {$name} Palya",
                 'short' => "Quick Karnataka-style {$name} stir-fry tempered with mustard seeds, curry leaves, and fresh coconut.",
-                'ingredients' => "250 g fresh {$name}, cleaned and chopped\n2 tsp cold-pressed groundnut oil\n1/2 tsp mustard seeds\n1 sprig curry leaves\n2 green chillies, slit\n1/4 cup grated coconut\nSalt to taste",
-                'steps' => "1. Heat oil in a kadai and splutter mustard seeds.\n2. Add curry leaves and slit green chillies.\n3. Toss in chopped {$name} and salt; saute on medium heat until tender.\n4. Finish with freshly grated coconut and serve warm with rice or chapati.",
+                'ingredients' => [
+                    ['name' => "Fresh {$name}, cleaned and chopped", 'quantity' => '250', 'unit' => 'g'],
+                    ['name' => 'Cold-pressed groundnut oil', 'quantity' => '2', 'unit' => 'tsp'],
+                    ['name' => 'Mustard seeds', 'quantity' => '1/2', 'unit' => 'tsp'],
+                    ['name' => 'Curry leaves', 'quantity' => '1', 'unit' => 'sprig'],
+                    ['name' => 'Green chillies, slit', 'quantity' => '2', 'unit' => 'pieces'],
+                    ['name' => 'Grated fresh coconut', 'quantity' => '1/4', 'unit' => 'cup'],
+                    ['name' => 'Salt', 'quantity' => '', 'unit' => 'to taste'],
+                ],
+                'steps' => [
+                    'Heat oil in a kadai and splutter mustard seeds.',
+                    'Add curry leaves and slit green chillies.',
+                    "Toss in chopped {$name} and salt; saute on medium heat until tender.",
+                    'Finish with freshly grated coconut and serve warm with rice or chapati.',
+                ],
                 'prep' => 10,
                 'cook' => 15,
                 'servings' => 3,
@@ -724,8 +765,21 @@ class CatalogDemoSeeder extends Seeder
                 'slug' => "spiced-{$slug}-sambar-curry",
                 'title' => "Spiced {$name} Curry",
                 'short' => "Comforting everyday gravy with {$name}, roasted spices, and aromatic tempering.",
-                'ingredients' => "300 g {$name}, chopped\n1 medium onion, finely diced\n2 tomatoes, chopped\n1 tsp ginger-garlic paste\n1 tsp turmeric and coriander powder\n1/2 tsp chilli powder\n2 tbsp oil and fresh coriander",
-                'steps' => "1. Heat oil and saute onions until golden.\n2. Add ginger-garlic paste, tomatoes, and dry spices; cook until oil separates.\n3. Add {$name} with 1 cup water and simmer until tender.\n4. Garnish with chopped coriander and serve hot.",
+                'ingredients' => [
+                    ['name' => "Fresh {$name}, chopped", 'quantity' => '300', 'unit' => 'g'],
+                    ['name' => 'Medium onion, finely diced', 'quantity' => '1', 'unit' => 'piece'],
+                    ['name' => 'Tomatoes, chopped', 'quantity' => '2', 'unit' => 'pieces'],
+                    ['name' => 'Ginger-garlic paste', 'quantity' => '1', 'unit' => 'tsp'],
+                    ['name' => 'Turmeric and coriander powder', 'quantity' => '1', 'unit' => 'tsp'],
+                    ['name' => 'Red chilli powder', 'quantity' => '1/2', 'unit' => 'tsp'],
+                    ['name' => 'Oil and fresh coriander', 'quantity' => '2', 'unit' => 'tbsp'],
+                ],
+                'steps' => [
+                    'Heat oil and saute onions until golden.',
+                    'Add ginger-garlic paste, tomatoes, and dry spices; cook until oil separates.',
+                    "Add {$name} with 1 cup water and simmer until tender.",
+                    'Garnish with chopped coriander and serve hot.',
+                ],
                 'prep' => 12,
                 'cook' => 20,
                 'servings' => 4,

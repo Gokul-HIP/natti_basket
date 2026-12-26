@@ -69,7 +69,7 @@
             <x-admin.card title="Metadata">
                 <div class="space-y-3 text-sm">
                     @if ($recipe->thumbnail_path)
-                        <img src="{{ route('admin.catalogue.media', ['path' => $recipe->thumbnail_path]) }}" alt="{{ $recipe->title }}" class="h-40 w-full rounded-lg border border-[var(--nb-border)] object-cover" />
+                        <img src="{{ route('admin.catalogue.media', ['path' => $recipe->thumbnail_path], false) }}" alt="{{ $recipe->title }}" class="h-40 w-full rounded-lg border border-[var(--nb-border)] object-cover" />
                     @endif
                     <div class="flex items-center justify-between">
                         <span class="text-xs text-[var(--nb-text-secondary)]">Status</span>

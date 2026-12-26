@@ -4,12 +4,14 @@ namespace App\Models;
 
 use App\Enums\AccountStatus;
 use App\Enums\ProductVerificationStatus;
+use App\Services\CatalogueMediaService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Storage;
 
 #[Fillable([
     'user_id',
@@ -97,5 +99,28 @@ class Agronomist extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('agronomists.is_active', true);
+    }
+
+    /**
+     * Root-relative URL for this agronomist's photo served via the given media route,
+     * independent of APP_URL. Returns null when no path is stored or the file is missing.
+     */
+    public function photoUrlFor(string $routeName = 'admin.catalogue.media'): ?string
+    {
+        $path = $this->photo_path;
+        if (! is_string($path) || $path === '') {
+            return null;
+        }
+
+        if (! Storage::disk(CatalogueMediaService::DISK)->exists($path)) {
+            return null;
+        }
+
+        return route($routeName, ['path' => $path], false);
+    }
+
+    public function getPhotoUrlAttribute(): ?string
+    {
+        return $this->photoUrlFor('admin.catalogue.media');
     }
 }

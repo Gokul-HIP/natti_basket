@@ -150,7 +150,7 @@
                         <div class="flex items-start justify-between gap-3 rounded-control border border-border-subtle bg-surface-subtle p-3">
                             <div class="flex items-start gap-3">
                                 @if ($highlight->icon_path)
-                                    <img src="{{ route('admin.catalogue.media', ['path' => $highlight->icon_path]) }}" alt="{{ $highlight->title }}" class="h-9 w-9 rounded-control border border-border-subtle object-cover shrink-0" />
+                                    <img src="{{ route('admin.catalogue.media', ['path' => $highlight->icon_path], false) }}" alt="{{ $highlight->title }}" class="h-9 w-9 rounded-control border border-border-subtle object-cover shrink-0" />
                                 @endif
                                 <div>
                                     <div class="font-semibold text-primary">{{ $highlight->title }}</div>
@@ -212,9 +212,22 @@
                 <div class="space-y-3">
                     <x-admin.badge variant="success">Checked by a Qualified Agronomist</x-admin.badge>
                     <div class="flex items-center gap-3">
-                        @if ($qualifiedVerification->agronomist->photo_path)
-                            <img src="{{ route('admin.catalogue.media', ['path' => $qualifiedVerification->agronomist->photo_path]) }}" alt="{{ $qualifiedVerification->agronomist->name }}" class="h-12 w-12 rounded-full border border-border-subtle object-cover" />
-                        @endif
+                        @php $agroPhotoUrl = $qualifiedVerification->agronomist->photo_url; @endphp
+                        <div class="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border-subtle bg-[var(--nb-surface-muted)] text-[var(--nb-text-secondary)]">
+                            @if ($agroPhotoUrl)
+                                <img
+                                    src="{{ $agroPhotoUrl }}"
+                                    alt="{{ $qualifiedVerification->agronomist->name }}"
+                                    class="h-full w-full object-cover"
+                                    onerror="console.warn('Failed to load agronomist photo:', this.src);this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden');"
+                                />
+                                <span class="hidden flex h-full w-full items-center justify-center">
+                                    <x-admin.lucide name="user-round" class="h-6 w-6" />
+                                </span>
+                            @else
+                                <x-admin.lucide name="user-round" class="h-6 w-6" />
+                            @endif
+                        </div>
                         <div>
                             <div class="font-semibold text-primary">{{ $qualifiedVerification->agronomist->name }}</div>
                             <div class="text-body-sm text-on-surface-variant">{{ $qualifiedVerification->agronomist->qualification }}</div>

@@ -58,7 +58,7 @@
                                 <td class="px-4 py-3">
                                     <div class="flex items-center gap-3">
                                         @if ($recipe->thumbnail_path)
-                                            <img src="{{ route('admin.catalogue.media', ['path' => $recipe->thumbnail_path]) }}" alt="{{ $recipe->title }}" class="h-10 w-10 rounded-lg border border-[var(--nb-border)] object-cover" />
+                                            <img src="{{ route('admin.catalogue.media', ['path' => $recipe->thumbnail_path], false) }}" alt="{{ $recipe->title }}" class="h-10 w-10 rounded-lg border border-[var(--nb-border)] object-cover" />
                                         @endif
                                         <div>
                                             <a href="{{ route('admin.recipes.show', $recipe) }}" class="font-semibold text-[var(--nb-brand-secondary)] hover:underline">

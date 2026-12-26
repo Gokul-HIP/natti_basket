@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Agronomist;
 use App\Models\Category;
 use App\Models\ProductImage;
+use App\Models\Recipe;
 use App\Services\CatalogueMediaService;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -18,7 +19,8 @@ class CatalogueMediaController extends Controller
             str_contains($path, '..')
             || (! str_starts_with($path, CatalogueMediaService::DIRECTORY_PRODUCTS.'/')
                 && ! str_starts_with($path, CatalogueMediaService::DIRECTORY_CATEGORIES.'/')
-                && ! str_starts_with($path, CatalogueMediaService::DIRECTORY_AGRONOMISTS.'/'))
+                && ! str_starts_with($path, CatalogueMediaService::DIRECTORY_AGRONOMISTS.'/')
+                && ! str_starts_with($path, CatalogueMediaService::DIRECTORY_RECIPES.'/'))
         ) {
             abort(404);
         }
@@ -49,6 +51,13 @@ class CatalogueMediaController extends Controller
                 ->whereHas('currentVerifiedProducts', static function ($verification): void {
                     $verification->whereHas('product', static fn ($product) => $product->publishable());
                 })
+                ->exists();
+        }
+
+        if (str_starts_with($path, CatalogueMediaService::DIRECTORY_RECIPES.'/')) {
+            $allowed = Recipe::query()
+                ->published()
+                ->where('thumbnail_path', $path)
                 ->exists();
         }
 

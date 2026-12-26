@@ -38,7 +38,7 @@
                 <div class="flex flex-col gap-4 sm:flex-row">
                     @if ($product?->primary_image_path)
                         <img
-                            src="{{ route('agronomist.catalogue.media', ['path' => $product->primary_image_path]) }}"
+                            src="{{ route('agronomist.catalogue.media', ['path' => $product->primary_image_path], false) }}"
                             alt="{{ $product->name }}"
                             class="h-28 w-28 rounded-xl border border-[var(--nb-border)] object-cover"
                         />

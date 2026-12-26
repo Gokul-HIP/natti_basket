@@ -68,15 +68,75 @@ class Form extends Component
             $this->cook_time_minutes = $recipe->cook_time_minutes !== null ? (string) $recipe->cook_time_minutes : '';
             $this->servings = $recipe->servings !== null ? (string) $recipe->servings : '';
             $this->difficulty = (string) ($recipe->difficulty?->value ?? '');
-            $this->tagsInput = implode(', ', $recipe->tags ?? []);
+            $this->tagsInput = implode(', ', is_array($recipe->tags) ? $recipe->tags : []);
             $this->status = $recipe->status->value;
-            $this->ingredients = ($recipe->ingredients ?? []) !== [] ? $recipe->ingredients : [['name' => '', 'quantity' => '', 'unit' => '']];
-            $this->preparationSteps = ($recipe->preparation_steps ?? []) !== [] ? $recipe->preparation_steps : [''];
+            $this->ingredients = $this->normalizeIngredients($recipe->ingredients);
+            $this->preparationSteps = $this->normalizeSteps($recipe->preparation_steps);
             $this->selectedProductIds = $recipe->products->pluck('id')->map(static fn ($id): int => (int) $id)->all();
             $this->existingThumbnailPath = $recipe->thumbnail_path;
         } else {
             Gate::authorize('create', Recipe::class);
         }
+    }
+
+    /**
+     * @return list<array{name: string, quantity: string, unit: string}>
+     */
+    private function normalizeIngredients(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            $raw = is_array($decoded) ? $decoded : preg_split('/\r\n|\r|\n/', $raw);
+        }
+
+        if (! is_array($raw) || $raw === []) {
+            return [['name' => '', 'quantity' => '', 'unit' => '']];
+        }
+
+        $rows = [];
+        foreach ($raw as $entry) {
+            if (is_array($entry)) {
+                $rows[] = [
+                    'name' => trim((string) ($entry['name'] ?? $entry['item'] ?? '')),
+                    'quantity' => trim((string) ($entry['quantity'] ?? '')),
+                    'unit' => trim((string) ($entry['unit'] ?? '')),
+                ];
+            } else {
+                $line = trim((string) $entry);
+                if ($line !== '') {
+                    $rows[] = ['name' => $line, 'quantity' => '', 'unit' => ''];
+                }
+            }
+        }
+
+        return $rows !== [] ? $rows : [['name' => '', 'quantity' => '', 'unit' => '']];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function normalizeSteps(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            $raw = is_array($decoded) ? $decoded : preg_split('/\r\n|\r|\n/', $raw);
+        }
+
+        if (! is_array($raw) || $raw === []) {
+            return [''];
+        }
+
+        $steps = [];
+        foreach ($raw as $entry) {
+            $text = is_array($entry)
+                ? trim((string) ($entry['step'] ?? $entry['text'] ?? $entry['instruction'] ?? ''))
+                : trim((string) $entry);
+            if ($text !== '') {
+                $steps[] = $text;
+            }
+        }
+
+        return $steps !== [] ? $steps : [''];
     }
 
     public function addIngredient(): void

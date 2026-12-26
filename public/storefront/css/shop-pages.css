@@ -501,11 +501,15 @@
   justify-content: flex-start;
   gap: 1.5rem;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   border-bottom: 1px solid var(--border);
 }
+.page-product .line-tabs::-webkit-scrollbar { display: none; }
 .page-product .line-tabs button {
   flex-shrink: 0;
-  margin-bottom: -1px;
+  margin-bottom: 0;
   border-bottom: 2px solid transparent;
   padding: 0 0 0.75rem;
   font-size: 0.875rem;
@@ -556,8 +560,10 @@
 }
 @media (min-width: 640px) { .page-product .recipe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .page-product .recipe-card {
-  display: block;
+  display: flex;
+  flex-direction: column;
   width: 100%;
+  height: 100%;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
@@ -565,11 +571,225 @@
   padding: 0;
   text-align: left;
   box-shadow: var(--shadow-xs);
-  transition: border-color 150ms;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 150ms, transform 150ms, box-shadow 150ms;
 }
-.page-product .recipe-card:hover { border-color: color-mix(in oklch, var(--primary) 40%, transparent); }
-.page-product .recipe-card > img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 0; }
-.page-product .recipe-card__body { display: block; padding: 1rem; }
+.page-product .recipe-card:hover {
+  border-color: color-mix(in oklch, var(--primary) 45%, transparent);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm, var(--shadow-xs));
+}
+.page-product .recipe-card:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.page-product .recipe-card > img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 180px;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 0;
+}
+
+/* Recipe modal & mobile bottom sheet */
+.dialog--recipe {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+.dialog--recipe .dialog__overlay {
+  animation: recipe-backdrop-in 180ms ease-out both;
+}
+.dialog--recipe .recipe-modal__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: min(40rem, 100%);
+  max-height: 88vh;
+  max-height: 88dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-2xl, var(--radius-xl));
+}
+.recipe-modal__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.recipe-modal__scroll::-webkit-scrollbar { display: none; }
+.recipe-modal__handle { display: none; }
+.recipe-modal__close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: 9999px;
+  background: #fff;
+  color: var(--foreground);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+}
+.recipe-modal__hero img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 280px;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 0;
+}
+.recipe-modal__content { padding: 1.5rem; }
+.recipe-modal__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.875rem;
+}
+.recipe-modal__chips > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--secondary) 28%, var(--card));
+  padding: 0.25rem 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.recipe-modal__chips .recipe-modal__level {
+  border-color: transparent;
+  background: var(--secondary);
+  color: var(--primary);
+  font-weight: 600;
+}
+.recipe-modal__section { margin-top: 1.25rem; }
+.recipe-modal__section h3 {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin-bottom: 0.6rem;
+}
+.recipe-modal__ingredients {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.875rem;
+}
+@media (max-width: 399px) {
+  .recipe-modal__ingredients { grid-template-columns: minmax(0, 1fr); }
+}
+.recipe-modal__ingredients li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+.recipe-modal__ingredients svg {
+  flex-shrink: 0;
+  margin-top: 0.2rem;
+  color: var(--primary);
+}
+.recipe-modal__steps {
+  display: grid;
+  gap: 0.65rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.recipe-modal__steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+.recipe-modal__step-num {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+@media (max-width: 639px) {
+  .dialog--recipe {
+    align-items: flex-end;
+    justify-content: stretch;
+    padding: 0;
+  }
+  .dialog--recipe .recipe-modal__panel {
+    width: 100%;
+    max-width: none;
+    max-height: 92vh;
+    max-height: 92dvh;
+    margin: 0;
+    border-radius: 24px 24px 0 0;
+    animation: recipe-sheet-up 220ms ease-out both;
+  }
+  .recipe-modal__handle {
+    position: absolute;
+    top: 0.625rem;
+    left: 50%;
+    z-index: 3;
+    display: block;
+    width: 40px;
+    height: 4px;
+    transform: translateX(-50%);
+    border-radius: 9999px;
+    background: rgba(15, 23, 18, 0.24);
+    pointer-events: none;
+  }
+  .recipe-modal__panel--has-media .recipe-modal__handle {
+    background: rgba(255, 255, 255, 0.86);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  }
+  .recipe-modal__content { padding: 1.15rem 1rem calc(24px + env(safe-area-inset-bottom)); }
+  .recipe-modal__panel:not(.recipe-modal__panel--has-media) .recipe-modal__content {
+    padding-top: 2rem;
+  }
+}
+@keyframes recipe-sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes recipe-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog--recipe .dialog__overlay,
+  .dialog--recipe .recipe-modal__panel {
+    animation: none;
+  }
+}
+.page-product .recipe-card__body { display: flex; flex-direction: column; flex: 1; padding: 1rem; }
 .page-product .recipe-card__name { display: block; font-weight: 600; }
 .page-product .recipe-card__desc {
   display: -webkit-box;
@@ -586,7 +806,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem 0.75rem;
-  margin-top: 0.75rem;
+  margin-top: auto;
+  padding-top: 0.75rem;
   font-size: 11px;
   line-height: 1rem;
   color: var(--muted-foreground);
@@ -662,7 +883,36 @@
   margin-top: 2rem;
 }
 @media (min-width: 1024px) { .page-product .related-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 479px) { .page-product .related-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 639px) {
+  .page-product .section-head h2 { font-size: 1.25rem; line-height: 1.6rem; }
+  .page-product .related-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+  }
+  .page-product .related-card__body { padding: 0.65rem; }
+  .page-product .related-card__body h3 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 0.875rem;
+    line-height: 1.2;
+  }
+  .page-product .related-card__buy {
+    gap: 0.35rem;
+    flex-wrap: nowrap;
+  }
+  .page-product .related-card__buy > div {
+    font-size: 0.75rem;
+    min-width: 0;
+  }
+  .page-product .related-card__buy button {
+    padding: 0.3rem 0.65rem;
+    font-size: 0.75rem;
+    flex-shrink: 0;
+  }
+}
 .page-product .related-card {
   overflow: hidden;
   border: 1px solid var(--border);

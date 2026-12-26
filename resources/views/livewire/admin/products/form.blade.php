@@ -395,7 +395,7 @@
                                                         />
                                                     @elseif ($hasSavedIcon)
                                                         <img
-                                                            src="{{ route('admin.catalogue.media', ['path' => $highlight['icon_path']]) }}"
+                                                            src="{{ route('admin.catalogue.media', ['path' => $highlight['icon_path']], false) }}"
                                                             alt="{{ $highlight['title'] ?: 'Highlight icon' }}"
                                                             class="h-full w-full object-cover"
                                                         />
