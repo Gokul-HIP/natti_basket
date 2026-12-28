@@ -1021,29 +1021,11 @@ body:not(.page-home) .site-footer {
   }
 }
 
-/* ---------- M1k: Scroll-linked reveal & subtle image parallax ---------- */
+/* ---------- SF4: Subtle image-only parallax (card reveals removed) ---------- */
 :root {
-  --m-fx-reveal-ms: 450ms;
-  --m-fx-parallax: 4;
-  --m-fx-stagger-ms: 60ms;
-}
-
-/* Progressive enhancement: hidden start state applies only when JS adds html.m-fx */
-.m-fx .m-reveal {
-  transition:
-    opacity var(--m-fx-reveal-ms) ease-out,
-    transform var(--m-fx-reveal-ms) ease-out;
-  transition-delay: calc(var(--m-stagger-i, 0) * var(--m-fx-stagger-ms));
-}
-
-.m-fx .m-reveal:not(.is-in) {
-  opacity: 0;
-  transform: translate3d(0, 16px, 0);
-}
-
-.m-fx .m-reveal.is-in {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
+  --fx-image-scale: 1.12;
+  --fx-image-shift: 6;
+  --m-fx-parallax: var(--fx-image-shift);
 }
 
 .m-parallax-frame {
@@ -1052,21 +1034,7 @@ body:not(.page-home) .site-footer {
 }
 
 .m-fx [data-m-parallax] img {
-  transform: translate3d(0, calc(var(--m-py, 0) * 1%), 0) scale(1.08);
-  transition:
-    opacity 600ms ease-out,
-    filter 600ms ease-out;
-}
-
-.m-fx .m-reveal:not(.is-in) [data-m-parallax] img {
-  opacity: 0.25;
-  filter: blur(4px);
-  transform: translate3d(0, 0, 0) scale(1.08);
-}
-
-.m-fx .m-reveal.is-in [data-m-parallax] img {
-  opacity: 1;
-  filter: blur(0);
+  transform: translate3d(0, calc(var(--m-py, 0) * 1%), 0) scale(var(--fx-image-scale, 1.12));
 }
 
 .m-fx [data-m-parallax].is-visible img {
@@ -1074,20 +1042,8 @@ body:not(.page-home) .site-footer {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .m-fx .m-reveal,
-  .m-fx .m-reveal:not(.is-in),
-  .m-fx .m-reveal.is-in {
-    opacity: 1 !important;
+  .m-fx [data-m-parallax] img {
     transform: none !important;
-    transition: none !important;
-  }
-  .m-fx [data-m-parallax] img,
-  .m-fx .m-reveal:not(.is-in) [data-m-parallax] img,
-  .m-fx .m-reveal.is-in [data-m-parallax] img {
-    opacity: 1 !important;
-    filter: none !important;
-    transform: none !important;
-    transition: none !important;
     will-change: auto !important;
   }
 }

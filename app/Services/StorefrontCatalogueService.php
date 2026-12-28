@@ -7,8 +7,10 @@ use App\Models\DealCampaignProduct;
 use App\Models\Product;
 use App\Models\ProductNutritionFact;
 use App\Models\Recipe;
+use App\Support\QuantityScale;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class StorefrontCatalogueService
@@ -21,6 +23,7 @@ class StorefrontCatalogueService
         'name_desc',
         'price_asc',
         'price_desc',
+        'discount_desc',
     ];
 
     public function __construct(
@@ -129,7 +132,7 @@ class StorefrontCatalogueService
 
         $query = Product::query()
             ->publishable()
-            ->with(['category:id,name,slug,is_active', 'primaryImage', 'images', 'packages']);
+            ->with(['category:id,name,slug,is_active', 'primaryImage', 'images', 'packages', 'storeInventories']);
 
         $this->applyCategoryFilter($query, $categorySlug, $filter);
         $this->applyNamedFilter($query, $filter);
@@ -142,6 +145,93 @@ class StorefrontCatalogueService
         return $products
             ->map(fn (Product $product): array => $this->toCardPayload($product, $liveDeals))
             ->values();
+    }
+
+    /**
+     * Server-side filtered, sorted, paginated card payloads with constant query count.
+     *
+     * @return array{data: list<array<string, mixed>>, meta: array{page: int, per_page: int, total: int, last_page: int, from: int, to: int}}
+     */
+    public function paginateProducts(
+        ?string $filter = 'all',
+        ?string $categorySlug = null,
+        ?string $search = null,
+        string $sort = 'featured',
+        bool $inStockOnly = false,
+        int $page = 1,
+        int $perPage = 12,
+    ): array {
+        $sort = in_array($sort, self::ALLOWED_SORTS, true) ? $sort : 'featured';
+        $filter = $filter !== null && $filter !== '' ? $filter : 'all';
+        $search = $this->normalizeSearch($search);
+        $page = max(1, $page);
+        $perPage = max(1, min(48, $perPage));
+
+        $query = Product::query()
+            ->publishable()
+            ->with(['category:id,name,slug,is_active', 'primaryImage', 'images', 'packages', 'storeInventories']);
+
+        $this->applyCategoryFilter($query, $categorySlug, $filter);
+        $this->applyNamedFilter($query, $filter);
+        $this->applySearch($query, $search);
+        if ($inStockOnly) {
+            $query->whereRaw($this->inStockSqlExpression());
+        }
+        $this->applySort($query, $sort);
+
+        $paginator = $query->paginate($perPage, ['*'], 'page', $page);
+        $items = collect($paginator->items())->values();
+        $suggestion = null;
+        $fuzzyOnly = false;
+
+        if ($search !== null && $search !== '' && $paginator->total() < 3) {
+            $excludeIds = $items->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+            $fuzzy = app(StorefrontSearchService::class)->fuzzyMatchIds($search, $excludeIds, max(1, $perPage - $items->count()));
+            if ($fuzzy['ids'] !== []) {
+                $fuzzyQuery = Product::query()
+                    ->publishable()
+                    ->with(['category:id,name,slug,is_active', 'primaryImage', 'images', 'packages', 'storeInventories'])
+                    ->whereIn('id', $fuzzy['ids']);
+                $this->applyCategoryFilter($fuzzyQuery, $categorySlug, $filter);
+                $this->applyNamedFilter($fuzzyQuery, $filter);
+                if ($inStockOnly) {
+                    $fuzzyQuery->whereRaw($this->inStockSqlExpression());
+                }
+                $fuzzyMap = $fuzzyQuery->get()->keyBy('id');
+                $orderedFuzzy = collect($fuzzy['ids'])
+                    ->map(static fn (int $id) => $fuzzyMap->get($id))
+                    ->filter()
+                    ->values();
+                if ($orderedFuzzy->isNotEmpty()) {
+                    $fuzzyOnly = $items->isEmpty();
+                    $suggestion = $fuzzy['suggestion'];
+                    $items = $items->concat($orderedFuzzy)->values();
+                }
+            }
+        }
+
+        $liveDeals = $this->deals->liveDealsForProducts($items);
+
+        $total = $fuzzyOnly ? $items->count() : max($paginator->total(), $items->count());
+        $currentPage = $paginator->currentPage();
+        $from = $total > 0 ? (($currentPage - 1) * $paginator->perPage()) + 1 : 0;
+        $to = $total > 0 ? $from + $items->count() - 1 : 0;
+
+        return [
+            'data' => $items
+                ->map(fn (Product $product): array => $this->toCardPayload($product, $liveDeals))
+                ->all(),
+            'meta' => [
+                'page' => $currentPage,
+                'per_page' => $paginator->perPage(),
+                'total' => $total,
+                'last_page' => max(1, $paginator->lastPage()),
+                'from' => $from,
+                'to' => $to,
+                'suggestion' => $fuzzyOnly ? $suggestion : null,
+                'fuzzy' => $fuzzyOnly,
+            ],
+        ];
     }
 
     /**
@@ -176,6 +266,7 @@ class StorefrontCatalogueService
                 'images',
                 'activeHighlights',
                 'packages',
+                'storeInventories',
                 'publishedRecipes.products' => static function ($query): void {
                     $query->publishable()->with('primaryImage');
                 },
@@ -197,12 +288,17 @@ class StorefrontCatalogueService
     {
         $liveDeals ??= $this->deals->liveDealsForProducts([$product]);
         $dealRow = $liveDeals[(int) $product->id] ?? null;
-        $packs = $this->packagePayloads($product, $dealRow);
+        $availableMilli = $this->availableStockMilliForProduct($product);
+        $packs = $this->packagePayloads($product, $dealRow, $availableMilli);
         $hasConfiguredPackages = $product->relationLoaded('packages')
             ? $product->packages->isNotEmpty()
             : $product->packages()->exists();
 
-        $defaultPack = collect($packs)->firstWhere('isDefault', true) ?? ($packs[0] ?? null);
+        $defaultPack = collect($packs)->first(static fn (array $p): bool => ($p['isDefault'] ?? false) && ($p['inStock'] ?? false))
+            ?? collect($packs)->firstWhere('inStock', true)
+            ?? collect($packs)->firstWhere('isDefault', true)
+            ?? ($packs[0] ?? null);
+        $anyInStock = collect($packs)->contains(static fn (array $p): bool => (bool) ($p['inStock'] ?? false));
         $sellingRupees = $hasConfiguredPackages && $defaultPack !== null
             ? (int) $defaultPack['price']
             : $this->paiseToRupees($product->selling_price_paise);
@@ -246,6 +342,11 @@ class StorefrontCatalogueService
                 ? null
                 : 'Available: '.implode(', ', $availableSizes),
             'isDeal' => $isDeal,
+            'isOffer' => $isDeal || $actualRupees > $sellingRupees,
+            'discountPercent' => $actualRupees > $sellingRupees && $actualRupees > 0
+                ? (int) round((1 - ($sellingRupees / $actualRupees)) * 100)
+                : 0,
+            'inStock' => $anyInStock,
             'tag' => $isDeal
                 ? 'Deal of the Day'
                 : ($product->is_featured ? 'Featured' : ($product->discountPercentage() > 0 ? $product->discountPercentage().'% Off' : 'Farm Fresh')),
@@ -276,17 +377,20 @@ class StorefrontCatalogueService
      *
      * @return list<array{id: int|string, label: string, price: int, mrp: ?int, selling_price_paise: int, actual_price_paise: int, isDefault: bool, isDeal: bool, regular_selling_price_paise: int}>
      */
-    private function packagePayloads(Product $product, ?DealCampaignProduct $dealRow = null): array
+    private function packagePayloads(Product $product, ?DealCampaignProduct $dealRow = null, ?int $availableMilli = null): array
     {
+        $availableMilli ??= $this->availableStockMilliForProduct($product);
         $packages = $product->relationLoaded('packages')
             ? $product->packages
             : $product->packages()->orderBy('display_order')->orderBy('id')->get();
 
         if ($packages->isNotEmpty()) {
             return $packages
-                ->map(function ($package) use ($product, $dealRow): array {
+                ->map(function ($package) use ($product, $dealRow, $availableMilli): array {
                     $deal = $this->deals->packageDealPrice($product, $package, $dealRow);
                     $regularRupees = (int) round($package->selling_price_paise / 100);
+                    $unitMilli = max(1, QuantityScale::fromDb((string) $package->quantity));
+                    $maxUnits = intdiv(max(0, $availableMilli), $unitMilli);
 
                     if ($deal !== null) {
                         $selling = (int) round($deal['deal_unit_paise'] / 100);
@@ -309,6 +413,8 @@ class StorefrontCatalogueService
                         'actual_price_paise' => $package->actual_price_paise,
                         'isDefault' => (bool) $package->is_default,
                         'isDeal' => $deal !== null,
+                        'maxUnits' => $maxUnits,
+                        'inStock' => $maxUnits >= 1,
                     ];
                 })
                 ->values()
@@ -318,6 +424,8 @@ class StorefrontCatalogueService
         $sellingRupees = $this->paiseToRupees($product->selling_price_paise);
         $actualRupees = $this->paiseToRupees($product->actual_price_paise);
         $unitLabel = $this->unitLabel($product);
+        $legacyUnitMilli = max(1, QuantityScale::fromDb((string) $product->unit_quantity));
+        $legacyMaxUnits = intdiv(max(0, $availableMilli), $legacyUnitMilli);
 
         return [[
             'id' => 'legacy',
@@ -330,7 +438,31 @@ class StorefrontCatalogueService
             'actual_price_paise' => $product->actual_price_paise,
             'isDefault' => true,
             'isDeal' => false,
+            'maxUnits' => $legacyMaxUnits,
+            'inStock' => $legacyMaxUnits >= 1,
         ]];
+    }
+
+    private function availableStockMilliForProduct(Product $product): int
+    {
+        $inventories = $product->relationLoaded('storeInventories')
+            ? $product->storeInventories
+            : $product->storeInventories()->get();
+
+        $total = 0;
+        foreach ($inventories as $inventory) {
+            if (! $inventory->is_active) {
+                continue;
+            }
+            $total += $inventory->availableMilli();
+        }
+
+        return $total;
+    }
+
+    private function inStockSqlExpression(): string
+    {
+        return 'EXISTS (SELECT 1 FROM store_inventories si WHERE si.product_id = products.id AND si.is_active = 1 AND (si.quantity_on_hand - si.reserved_quantity) > 0)';
     }
 
     /**
@@ -638,6 +770,18 @@ class StorefrontCatalogueService
         match ($filter) {
             'naati' => $query->where('products.is_featured', true),
             'under50' => $query->where('products.selling_price_paise', '<', 5000),
+            'offers' => $query->where(function (Builder $inner): void {
+                $inner->whereColumn('products.actual_price_paise', '>', 'products.selling_price_paise')
+                    ->orWhereExists(function ($sub): void {
+                        $sub->select(DB::raw(1))
+                            ->from('deal_campaign_products as dcp')
+                            ->join('deal_campaigns as dc', 'dc.id', '=', 'dcp.deal_campaign_id')
+                            ->whereColumn('dcp.product_id', 'products.id')
+                            ->where('dc.is_active', true)
+                            ->where('dc.starts_at', '<=', now())
+                            ->where('dc.ends_at', '>=', now());
+                    });
+            }),
             'leafy' => $query->whereHas('category', static function (Builder $category): void {
                 $category->where(function (Builder $inner): void {
                     $inner->where('categories.slug', 'like', '%leaf%')
@@ -655,7 +799,8 @@ class StorefrontCatalogueService
             return;
         }
 
-        $like = '%'.$search.'%';
+        $escaped = addcslashes($search, '\\%_');
+        $like = '%'.$escaped.'%';
 
         $query->where(function (Builder $inner) use ($like): void {
             $inner->where('products.name', 'like', $like)
@@ -672,7 +817,11 @@ class StorefrontCatalogueService
             'name_desc' => $query->orderByDesc('products.name')->orderBy('products.id'),
             'price_asc' => $query->orderBy('products.selling_price_paise')->orderBy('products.id'),
             'price_desc' => $query->orderByDesc('products.selling_price_paise')->orderBy('products.id'),
-            default => $query->orderByDesc('products.is_featured')
+            'discount_desc' => $query->orderByRaw('CASE WHEN products.actual_price_paise > products.selling_price_paise AND products.actual_price_paise > 0 THEN ((products.actual_price_paise - products.selling_price_paise) * 1.0 / products.actual_price_paise) ELSE 0 END DESC')
+                ->orderBy('products.name')
+                ->orderBy('products.id'),
+            default => $query->orderByRaw('CASE WHEN '.$this->inStockSqlExpression().' THEN 0 ELSE 1 END ASC')
+                ->orderByDesc('products.is_featured')
                 ->orderBy('products.name')
                 ->orderBy('products.id'),
         };

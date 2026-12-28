@@ -1,232 +1,139 @@
-const EASE = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const CLAMP = (v, min, max) => Math.max(min, Math.min(max, v));
+/*
+ * SF4: Live image-only parallax inside overflow:hidden frames.
+ * Tunable via :root CSS variables --fx-image-scale (default 1.12) and --fx-image-shift (default 6).
+ * Independent of any removed reveal classes. Unobserves detached nodes on refresh.
+ */
+(function () {
+  "use strict";
 
-function gridColumnCount(container) {
-  if (!container) return 1;
-  const cols = window.getComputedStyle(container).gridTemplateColumns;
-  if (!cols || cols === "none") return 1;
-  return Math.max(1, cols.trim().split(/\s+/).filter(Boolean).length);
-}
+  var prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var observed = new Set();
+  var visible = new Set();
+  var observer = null;
+  var rafId = 0;
+  var imgScale = 1.12;
+  var imgShift = 6;
 
-function collectTargets() {
-  const targets = [];
+  var SELECTORS = [
+    ".product-card .product-card__media",
+    ".related-card .related-card__media",
+    "[data-cat-row] .cat-card__media",
+    "#baskets .basket-card__media",
+  ].join(", ");
 
-  const addGridCards = (grid, isCard) => {
-    if (!grid) return;
-    const cols = gridColumnCount(grid);
-    const items = Array.from(grid.children).filter(
-      (el) => el.nodeType === 1 && !el.hidden && !el.classList.contains("sr-only")
-    );
-    items.forEach((el, idx) => {
-      targets.push({
-        el,
-        col: idx % cols,
-        cols,
-        maxY: isCard ? 70 : 40,
-        tilt: isCard,
-      });
-    });
-  };
-
-  // Tilted product & weekly basket cards
-  addGridCards(document.getElementById("product-grid"), true);
-  document.querySelectorAll("#baskets .basket-grid").forEach((grid) => {
-    addGridCards(grid, true);
-  });
-
-  // Non-tilted blocks & section headings (excluding hero, header, filter bar, intro, footer)
-  document.querySelectorAll("main#main .section-head > div:first-child").forEach((el) => {
-    targets.push({ el, col: 0, cols: 1, maxY: 40, tilt: false });
-  });
-
-  const catRow = document.querySelector("[data-cat-row]");
-  if (catRow) {
-    targets.push({ el: catRow, col: 0, cols: 1, maxY: 40, tilt: false });
+  function readTunables() {
+    var cs = window.getComputedStyle(document.documentElement);
+    var s = parseFloat(cs.getPropertyValue("--fx-image-scale"));
+    var d = parseFloat(cs.getPropertyValue("--fx-image-shift"));
+    imgScale = Number.isFinite(s) && s >= 1 ? s : 1.12;
+    imgShift = Number.isFinite(d) && d >= 0 ? d : 6;
   }
 
-  const seasonal = document.getElementById("seasonal");
-  if (seasonal) {
-    targets.push({ el: seasonal, col: 0, cols: 1, maxY: 40, tilt: false });
+  function isEnabled() {
+    if (prefersReduced) return false;
+    if (document.hidden) return false;
+    return (window.innerHeight || document.documentElement.clientHeight || 0) >= 420;
   }
 
-  const reasonsHead = document.querySelector("#reasons .wrap > div:first-child, #reasons-heading");
-  if (reasonsHead) {
-    targets.push({ el: reasonsHead, col: 0, cols: 1, maxY: 40, tilt: false });
-  }
-  addGridCards(document.querySelector("#reasons .reason-grid"), false);
-
-  const reviewsHead = document.getElementById("reviews-heading");
-  if (reviewsHead) {
-    targets.push({ el: reviewsHead, col: 0, cols: 1, maxY: 40, tilt: false });
-  }
-  addGridCards(document.querySelector("#reviews .review-grid"), false);
-
-  return targets;
-}
-
-function collectParallaxCards() {
-  const cards = [];
-  const selectors = [
-    "#product-grid .product-card",
-    "[data-cat-row] .category-card",
-    "#baskets .basket-card",
-  ];
-  document.querySelectorAll(selectors.join(", ")).forEach((card) => {
-    const img = card.querySelector(".product-card__media img, .cat-card__media img, .basket-card__media img");
-    if (!img) return;
-    if (img.style.scale !== "1.15") {
-      img.style.scale = "1.15";
-    }
-    cards.push({ card, img });
-  });
-  return cards;
-}
-
-function cardTiltDeg(col, cols) {
-  if (cols <= 1) return 0;
-  const mid = (cols - 1) / 2;
-  return ((col - mid) / Math.max(mid, 1)) * 4;
-}
-
-function clearStyles(el, tilt) {
-  if (el._srState === "settled") return;
-  el.style.translate = "";
-  if (tilt) el.style.rotate = "";
-  el.style.opacity = "";
-  el.style.willChange = "";
-  el._srState = "settled";
-}
-
-function initScrollRise() {
-  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    return;
-  }
-
-  let targets = collectTargets();
-  let parallaxCards = collectParallaxCards();
-  let rafId = 0;
-  let settleTimer = 0;
-
-  const update = () => {
+  function update() {
     rafId = 0;
-    const vh = window.innerHeight || 800;
-    const startY = vh * 0.98;
-    const spanY = Math.max(1, vh * 0.30);
-    const atBottom = window.scrollY + vh >= document.documentElement.scrollHeight - 4;
-
-    // 1. Read phase: batch all getBoundingClientRect() calls before any style writes
-    const reads = targets.map((item) => {
-      const rect = item.el.getBoundingClientRect();
-      return { item, top: rect.top, bottom: rect.bottom };
-    });
-
-    const parallaxReads = parallaxCards.map(({ card, img }) => {
-      const rect = card.getBoundingClientRect();
-      return { img, top: rect.top, bottom: rect.bottom, height: rect.height };
-    });
-
-    // 2. Compute & Write phase (card rise)
-    for (let i = 0; i < reads.length; i += 1) {
-      const { item, top, bottom } = reads[i];
-      const { el, col, cols, maxY, tilt } = item;
-
-      // Skip elements far above viewport (already settled)
-      if (bottom < -vh * 0.35) {
-        clearStyles(el, tilt);
-        continue;
-      }
-
-      // Bottom guard & fully-in-viewport guard: settle immediately when page is at bottom or card bottom is inside viewport
-      if (atBottom || (top < vh && bottom <= vh)) {
-        clearStyles(el, tilt);
-        continue;
-      }
-
-      // Elements far below viewport stay at initial q = 0 without repeated writes
-      if (top > vh * 1.35) {
-        if (el._srState !== "waiting") {
-          el.style.translate = `0px ${maxY}px`;
-          if (tilt) el.style.rotate = `${cardTiltDeg(col, cols).toFixed(2)}deg`;
-          el.style.opacity = "0.15";
-          el.style.willChange = "";
-          el._srState = "waiting";
-        }
-        continue;
-      }
-
-      const raw = (startY - top - col * 24) / spanY;
-      const t = CLAMP(raw, 0, 1);
-
-      if (t >= 0.999) {
-        clearStyles(el, tilt);
-        continue;
-      }
-
-      const q = EASE(t);
-      const ty = (1 - q) * maxY;
-      const rot = tilt ? (1 - q) * cardTiltDeg(col, cols) : 0;
-      const op = 0.15 + 0.85 * q;
-
-      el.style.willChange = tilt ? "translate, rotate, opacity" : "translate, opacity";
-      el.style.translate = `0px ${ty.toFixed(2)}px`;
-      if (tilt) {
-        el.style.rotate = `${rot.toFixed(2)}deg`;
-      }
-      el.style.opacity = op.toFixed(3);
-      el._srState = "animating";
+    if (!isEnabled()) {
+      visible.forEach(function (frame) {
+        var img = frame.querySelector("img");
+        if (img) img.style.transform = "";
+      });
+      return;
     }
 
-    // 3. Compute & Write phase (live image parallax within viewport + 100px)
-    for (let i = 0; i < parallaxReads.length; i += 1) {
-      const { img, top, bottom, height } = parallaxReads[i];
-      if (bottom < -100 || top > vh + 100) {
-        continue;
-      }
-      const p = CLAMP((top + height / 2) / vh, 0, 1);
-      img.style.translate = `0 ${((p - 0.5) * -28).toFixed(2)}px`;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 1;
+    var frames = Array.from(visible).filter(function (f) { return f.isConnected; });
+    if (!frames.length) return;
+
+    // Read phase
+    var rects = new Array(frames.length);
+    for (var i = 0; i < frames.length; i += 1) {
+      rects[i] = frames[i].getBoundingClientRect();
     }
-  };
 
-  const scheduleUpdate = () => {
-    if (rafId) return;
-    rafId = window.requestAnimationFrame(update);
-  };
-
-  const refreshTargets = () => {
-    targets = collectTargets();
-    parallaxCards = collectParallaxCards();
-    scheduleUpdate();
-  };
-
-  const scheduleSettlePass = () => {
-    refreshTargets();
-    if (settleTimer) window.clearTimeout(settleTimer);
-    settleTimer = window.setTimeout(() => {
-      settleTimer = 0;
-      refreshTargets();
-    }, 150);
-  };
-
-  window.addEventListener("scroll", scheduleUpdate, { passive: true });
-  window.addEventListener("resize", refreshTargets, { passive: true });
-
-  // Watch for dynamic product-grid / Livewire re-renders
-  const mainEl = document.getElementById("main");
-  if (mainEl && typeof MutationObserver !== "undefined") {
-    const observer = new MutationObserver(() => {
-      scheduleSettlePass();
-    });
-    observer.observe(mainEl, { childList: true, subtree: true });
+    // Write phase: update only the --fx-py CSS variable so static CSS base scale never flashes
+    for (var j = 0; j < frames.length; j += 1) {
+      var img = frames[j].querySelector("img");
+      if (!img) continue;
+      var rect = rects[j];
+      var center = rect.top + rect.height / 2;
+      var progress = (center - vh / 2) / (vh / 2 + rect.height / 2);
+      if (progress < -1) progress = -1;
+      if (progress > 1) progress = 1;
+      var py = (progress * imgShift).toFixed(3);
+      img.style.setProperty("--fx-py", py);
+    }
   }
 
-  document.addEventListener("livewire:navigated", scheduleSettlePass);
+  function schedule() {
+    if (rafId || !isEnabled()) return;
+    rafId = window.requestAnimationFrame(update);
+  }
 
-  // Initial pass
-  update();
-}
+  function ensureObserver() {
+    if (observer || typeof window.IntersectionObserver !== "function") return;
+    observer = new window.IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var frame = entry.target;
+        var img = frame.querySelector("img");
+        if (entry.isIntersecting) {
+          visible.add(frame);
+          if (img && !prefersReduced) img.style.willChange = "transform";
+        } else {
+          visible.delete(frame);
+          if (img) img.style.willChange = "";
+        }
+      });
+      schedule();
+    }, { threshold: 0, rootMargin: "120px 0px 120px 0px" });
+  }
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initScrollRise, { once: true });
-} else {
-  initScrollRise();
-}
+  function scan() {
+    if (prefersReduced) return;
+    readTunables();
+    ensureObserver();
+    if (!observer) return;
+
+    // Clean up detached nodes
+    observed.forEach(function (frame) {
+      if (!frame.isConnected) {
+        observer.unobserve(frame);
+        observed.delete(frame);
+        visible.delete(frame);
+      }
+    });
+
+    document.querySelectorAll(SELECTORS).forEach(function (frame) {
+      if (observed.has(frame)) return;
+      observed.add(frame);
+      frame.style.overflow = "hidden";
+      observer.observe(frame);
+    });
+    schedule();
+  }
+
+  function init() {
+    if (prefersReduced) return;
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", function () {
+      readTunables();
+      schedule();
+    }, { passive: true });
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) schedule();
+    });
+    scan();
+  }
+
+  window.storefrontParallaxRefresh = scan;
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

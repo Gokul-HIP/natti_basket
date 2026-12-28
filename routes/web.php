@@ -8,7 +8,9 @@ use App\Http\Controllers\RazorpayWebhookController;
 use App\Http\Controllers\Storefront\BlogImageController as StorefrontBlogImageController;
 use App\Http\Controllers\Storefront\CartController as StorefrontCartController;
 use App\Http\Controllers\Storefront\CatalogueMediaController as StorefrontCatalogueMediaController;
+use App\Http\Controllers\Storefront\ProductsApiController as StorefrontProductsApiController;
 use App\Http\Controllers\Storefront\ReferralLinkController;
+use App\Http\Controllers\Storefront\SearchSuggestController as StorefrontSearchSuggestController;
 use App\Http\Controllers\Storefront\WishlistController as StorefrontWishlistController;
 use App\Http\Controllers\SupportTicketAttachmentController;
 use App\Http\Controllers\WhatsJetWebhookController;
@@ -131,6 +133,12 @@ use Illuminate\Support\Facades\Route;
 | welcome.blade.php is unused but retained.
 */
 Route::livewire('/', StorefrontHome::class)->name('storefront.home');
+Route::get('/api/storefront/products', StorefrontProductsApiController::class)
+    ->middleware('throttle:60,1')
+    ->name('api.storefront.products');
+Route::get('/api/storefront/search/suggest', StorefrontSearchSuggestController::class)
+    ->middleware('throttle:60,1')
+    ->name('api.storefront.search.suggest');
 Route::livewire('/product', StorefrontProduct::class)->name('storefront.product');
 Route::get('/storefront/catalogue-media/{path}', StorefrontCatalogueMediaController::class)
     ->where('path', '.*')

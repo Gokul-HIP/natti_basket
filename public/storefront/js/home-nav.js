@@ -4,9 +4,9 @@ export const HOME_NAV = [
   { name: "Home", hash: "", sectionId: "home" },
   { name: "Latest Blog", hash: "", sectionId: "", href: "/blog", feature: "blog" },
   { name: "Vegetables", hash: "products", sectionId: "products" },
-  { name: "Leafy Greens", hash: "leafy", sectionId: "products" },
-  { name: "Seasonal", hash: "seasonal", sectionId: "seasonal" },
-  { name: "Offers", hash: "baskets", sectionId: "baskets" },
+  { name: "Leafy Greens", hash: "", sectionId: "", href: "/?filter=leafy#products", navFilter: "leafy" },
+  { name: "Seasonal", hash: "", sectionId: "", href: "/?filter=naati#products", navFilter: "naati" },
+  { name: "Offers", hash: "", sectionId: "", href: "/?filter=offers#products", navFilter: "offers" },
 ];
 
 export function categoryFromHash(hash) {

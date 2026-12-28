@@ -49,7 +49,10 @@ export function isInWishlist(productId) {
   return cachedSlugs.includes(String(productId));
 }
 
-export function isProductInStock() {
+export function isProductInStock(product) {
+  if (product && typeof product === "object" && "inStock" in product) {
+    return product.inStock !== false;
+  }
   return true;
 }
 

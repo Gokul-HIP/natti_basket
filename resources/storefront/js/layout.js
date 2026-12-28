@@ -1,5 +1,6 @@
 import { getDefaultAddress } from "./addresses.js";
 import { cartCount, maybeMergeGuestCart, refreshAuthCartStatus } from "./cart.js";
+import { headerSearchMarkup, headerSearchMobileTriggerMarkup, mountHeaderSearch } from "./header-search.js";
 import { HOME_NAV, categoryFromHash, categoryFromSectionId } from "./home-nav.js";
 import { icon } from "./icons.js";
 import { subscribeStore } from "./store.js";
@@ -74,9 +75,9 @@ function featureEnabledFor(item) {
 }
 
 function headerHtml(home, address, { nav: showNav = false, activeNav = null } = {}) {
-  const search = home
-    ? `<label class="search">${icon("search", "icon-4")}<input type="text" placeholder="Search for fresh vegetables..." aria-label="Search for fresh vegetables"></label>`
-    : "";
+  const initialQ = typeof window !== "undefined" ? (new URLSearchParams(window.location.search).get("q") || "") : "";
+  const search = headerSearchMarkup(initialQ);
+  const mobileSearchBtn = headerSearchMobileTriggerMarkup();
   const nav = home || showNav
     ? `<nav class="wrap category-nav" aria-label="Product categories" data-testid="header-category-nav">${HOME_NAV.filter(featureEnabledFor).map(
         (item) => {
@@ -101,6 +102,7 @@ function headerHtml(home, address, { nav: showNav = false, activeNav = null } = 
       ${deliverLink("deliver-to--desktop", address)}
       ${search}
       <div class="header-actions">
+        ${mobileSearchBtn}
         <span data-wishlist-indicator-host></span>
         <a class="icon-link" href="/wishlist" aria-label="My wishlist" data-testid="wishlist-count" data-count-link="wishlist" data-wishlist-fallback="1">${icon("heart", "icon-5")}</a>
         <a class="icon-link" href="/cart" aria-label="Open basket" data-testid="cart-count" data-count-link="cart">${icon("shopping-basket", "icon-5")}</a>
@@ -288,6 +290,7 @@ export function mountChrome({ home = false, nav = false, activeNav = null } = {}
       bindScrollSpy();
     }
     window.dispatchEvent(new CustomEvent("naati:header-mounted"));
+    mountHeaderSearch({ home });
   }
   if (footer) {
     footer.classList.add("site-footer");

@@ -79,19 +79,16 @@
               style="--subs: {{ count($children) }}"
             >
               @if ($expandable)
-                <button
-                  type="button"
+                <a
+                  href="/?category={{ urlencode($mainSlug) }}#products"
                   class="category-card{{ $isMainActive ? ' is-active' : '' }}{{ $hasChildSelection ? ' has-selection' : '' }}"
-                  data-cat-toggle
-                  wire:click="selectMainCategory('{{ $mainSlug }}')"
+                  data-cat-link="{{ $mainSlug }}"
+                  data-cat-name="{{ $mainCategory['name'] }}"
                   data-testid="category-card-{{ $mainSlug }}"
-                  aria-expanded="{{ $isGroupOpen ? 'true' : 'false' }}"
-                  aria-controls="cat-subs-{{ $mainId }}"
                   @if ($isMainActive) aria-current="true" @endif
                 >
-                  <span class="cat-chevron" aria-hidden="true"><span data-icon="chevron-right" data-icon-class="icon-3"></span></span>
                   <span class="cat-card__media">
-                    <img src="{{ $mainCategory['img'] }}" alt="" loading="lazy" width="512" height="512">
+                    <img src="{{ $mainCategory['img'] }}" alt="" loading="lazy" decoding="async" width="512" height="512">
                   </span>
                   <span class="cat-card__text">
                     <h3>{{ $mainCategory['name'] }}</h3>
@@ -99,7 +96,7 @@
                       <p>{{ $mainCategory['countLabel'] }}</p>
                     @endif
                   </span>
-                </button>
+                </a>
                 <div class="subs-wrap" data-cat-subs-wrap>
                   <div
                     id="cat-subs-{{ $mainId }}"
@@ -112,41 +109,43 @@
                     <div class="subs__inner">
                       @foreach ($children as $index => $child)
                         @php $isChildActive = $category === ($child['slug'] ?? ''); @endphp
-                        <button
-                          type="button"
+                        <a
+                          href="/?category={{ urlencode($child['slug']) }}#products"
                           class="category-card{{ $isChildActive ? ' is-active' : '' }}"
                           style="--i: {{ $index }}"
-                          wire:click="selectSubCategory('{{ $mainSlug }}', '{{ $child['slug'] }}')"
+                          data-cat-link="{{ $child['slug'] }}"
+                          data-cat-name="{{ $child['name'] }}"
                           data-testid="category-card-{{ $child['slug'] }}"
                           @if ($isChildActive) aria-current="true" @endif
                         >
                           <span class="cat-card__media">
-                            <img src="{{ $child['img'] }}" alt="" loading="lazy" width="512" height="512">
+                            <img src="{{ $child['img'] }}" alt="" loading="lazy" decoding="async" width="512" height="512">
                           </span>
                           <span class="cat-card__text">
                             <h3>{{ $child['name'] }}</h3>
                             <p>{{ $child['countLabel'] }}</p>
                           </span>
-                        </button>
+                        </a>
                       @endforeach
                     </div>
                   </div>
                 </div>
               @else
-                <button
-                  type="button"
+                <a
+                  href="/?category={{ urlencode($mainSlug) }}#products"
                   class="category-card{{ $isMainActive ? ' is-active' : '' }}"
-                  wire:click="selectMainCategory('{{ $mainSlug }}')"
+                  data-cat-link="{{ $mainSlug }}"
+                  data-cat-name="{{ $mainCategory['name'] }}"
                   data-testid="category-card-{{ $mainSlug }}"
                   @if ($isMainActive) aria-current="true" @endif
                 >
                   <span class="cat-card__media">
-                    <img src="{{ $mainCategory['img'] }}" alt="" loading="lazy" width="512" height="512">
+                    <img src="{{ $mainCategory['img'] }}" alt="" loading="lazy" decoding="async" width="512" height="512">
                   </span>
                   <span class="cat-card__text">
                     <h3>{{ $mainCategory['name'] }}</h3>
                   </span>
-                </button>
+                </a>
               @endif
             </div>
           @empty
@@ -166,31 +165,73 @@
       </section>
 
       <section id="products" class="section-block scroll-target" aria-labelledby="product-heading">
-        <div class="section-head">
+        @php
+          $hasMobileFilters = ($filter !== 'all') || ($category !== '');
+          $chipLabels = ['naati' => 'Naati Specials', 'under50' => 'Under ₹50', 'offers' => 'Offers', 'leafy' => 'Leafy Greens'];
+          $sortLabels = [
+            'featured' => 'Featured',
+            'name_asc' => 'Name A–Z',
+            'name_desc' => 'Name Z–A',
+            'price_asc' => 'Price low–high',
+            'price_desc' => 'Price high–low',
+            'discount_desc' => 'Biggest discount',
+          ];
+          $activeCatLabel = '';
+          if ($category !== '') {
+              foreach ($catalogueCategories as $mc) {
+                  if (($mc['slug'] ?? '') === $category) {
+                      $activeCatLabel = (string) ($mc['name'] ?? $category);
+                      break;
+                  }
+                  foreach ($mc['children'] ?? [] as $cc) {
+                      if (($cc['slug'] ?? '') === $category) {
+                          $activeCatLabel = (string) ($cc['name'] ?? $category);
+                          break 2;
+                      }
+                  }
+              }
+              if ($activeCatLabel === '') {
+                  $activeCatLabel = $category;
+              }
+          }
+          $productHeadingLabel = match (true) {
+              $category !== '' && $activeCatLabel !== '' => $activeCatLabel,
+              $filter === 'leafy' => 'Leafy Greens',
+              $filter === 'offers' => 'Offers',
+              default => 'Popular Products',
+          };
+        @endphp
+        <div class="section-head sf-products-head">
           <div>
             <p class="eyebrow">02 / Daily kitchen staples</p>
-            <h2 id="product-heading" class="section-title">Popular Products</h2>
+            <h2 id="product-heading" class="section-title">{{ $productHeadingLabel }}</h2>
           </div>
-          <div class="product-tools" role="group" aria-label="Product filters">
-            <div class="product-tools__chips">
-              <button type="button" wire:click="clearCatalogueFilters" data-filter="all" data-testid="catalogue-filter-all" aria-pressed="{{ ! empty($allFiltersCleared) ? 'true' : 'false' }}">All</button>
-              <button type="button" wire:click="setFilter('naati')" data-filter="naati" aria-pressed="{{ $filter === 'naati' ? 'true' : 'false' }}">Naati Specials</button>
-              <button type="button" wire:click="setFilter('under50')" data-filter="under50" aria-pressed="{{ $filter === 'under50' ? 'true' : 'false' }}">Under ₹50</button>
-              <button type="button" wire:click="setFilter('leafy')" data-filter="leafy" aria-pressed="{{ $filter === 'leafy' ? 'true' : 'false' }}">Leafy</button>
+          <div class="sf-toolbar" role="group" aria-label="Product filters" data-testid="desktop-filter-toolbar">
+            <div class="sf-toolbar__search">
+              <span class="sf-toolbar__search-icon" aria-hidden="true"><span data-icon="search" data-icon-class="icon-4"></span></span>
+              <input
+                type="text"
+                inputmode="search"
+                enterkeyhint="search"
+                id="desktop-catalogue-search"
+                placeholder="Search produce…"
+                aria-label="Search produce"
+                value="{{ $search }}"
+                autocomplete="off"
+                data-testid="catalogue-search"
+                data-sf-desktop-search
+              >
+              <button type="button" class="sf-toolbar__clear" data-sf-desktop-clear aria-label="Clear search" @if ($search === '') hidden @endif>×</button>
             </div>
-            <label class="product-tools__search">
-              <span class="sr-only">Search products</span>
-              <input type="search" wire:model.live.debounce.300ms="search" placeholder="Search produce…" value="{{ $search }}" data-testid="catalogue-search">
-            </label>
             <div
-              class="product-tools__sort"
+              class="product-tools__sort sf-toolbar__sort"
               data-sort-dropdown
               data-current-sort="{{ $sort }}"
             >
-              <span class="product-tools__sort-label" id="catalogue-sort-label">Sort:</span>
+              <span class="sr-only" id="catalogue-sort-label">Sort:</span>
               <button
                 type="button"
-                class="product-tools__sort-trigger"
+                class="product-tools__sort-trigger sf-toolbar__sort-trigger"
                 data-sort-trigger
                 data-testid="catalogue-sort"
                 aria-haspopup="listbox"
@@ -198,7 +239,7 @@
                 aria-controls="catalogue-sort-listbox"
                 aria-labelledby="catalogue-sort-label catalogue-sort-value"
               >
-                <span data-sort-value id="catalogue-sort-value">Featured</span>
+                <span data-sort-value id="catalogue-sort-value">{{ $sortLabels[$sort] ?? 'Featured' }}</span>
                 <span class="product-tools__sort-chevron" aria-hidden="true"><span data-icon="chevron-right" data-icon-class="icon-3"></span></span>
               </button>
               <ul
@@ -209,34 +250,269 @@
                 data-sort-menu
                 hidden
               >
-                @foreach ([
-                  'featured' => 'Featured',
-                  'name_asc' => 'Name A–Z',
-                  'name_desc' => 'Name Z–A',
-                  'price_asc' => 'Price low–high',
-                  'price_desc' => 'Price high–low',
-                ] as $value => $label)
+                @foreach ($sortLabels as $value => $label)
                   <li role="option" data-sort-option="{{ $value }}" aria-selected="{{ $sort === $value ? 'true' : 'false' }}" tabindex="-1">
                     <span>{{ $label }}</span>
                     <span class="product-tools__sort-check" aria-hidden="true"><span data-icon="check" data-icon-class="icon-3"></span></span>
                   </li>
                 @endforeach
               </ul>
-              {{-- Keep Livewire wiring on a visually hidden native select for the same property. --}}
-              <select wire:model.live="sort" class="sr-only" tabindex="-1" aria-hidden="true" data-sort-native data-native>
-                <option value="featured">Featured</option>
-                <option value="name_asc">Name A–Z</option>
-                <option value="name_desc">Name Z–A</option>
-                <option value="price_asc">Price low–high</option>
-                <option value="price_desc">Price high–low</option>
+              {{-- Keep native select hidden for accessibility/compatibility. --}}
+              <select class="sr-only" tabindex="-1" aria-hidden="true" data-sort-native data-native>
+                @foreach ($sortLabels as $value => $label)
+                  <option value="{{ $value }}" @selected($sort === $value)>{{ $label }}</option>
+                @endforeach
               </select>
+            </div>
+            <button
+              type="button"
+              class="sf-toolbar__filter-btn"
+              data-sf-open-filter
+              aria-haspopup="dialog"
+              aria-expanded="false"
+              aria-controls="sf-filter-sheet"
+              data-testid="desktop-filter-btn"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="20" y1="6" y2="6"/><line x1="7" x2="17" y1="12" y2="12"/><line x1="10" x2="14" y1="18" y2="18"/></svg>
+              <span>Filter</span>
+              <span class="mobile-filter-dot sf-filter-dot" data-sf-filter-dot data-testid="desktop-filter-dot" @if (! $hasMobileFilters) hidden @endif><span class="sr-only">filters applied</span></span>
+            </button>
+          </div>
+        </div>
+        <div class="mobile-filter-bar" data-testid="mobile-filter-bar">
+          <div class="mobile-filter-row">
+            <div class="mobile-filter-search">
+              <span data-icon="search" data-icon-class="icon-4"></span>
+              <input
+                type="text"
+                inputmode="search"
+                enterkeyhint="search"
+                id="mobile-catalogue-search"
+                data-m-cat-search
+                placeholder="Search produce..."
+                aria-label="Search produce"
+                value="{{ $search }}"
+                autocomplete="off"
+              >
+              <button type="button" class="mobile-filter-search__clear" data-m-cat-search-clear aria-label="Clear search" @if ($search === '') hidden @endif>×</button>
+            </div>
+            <button type="button" class="mobile-icon-btn" data-sf-open-sort aria-haspopup="dialog" aria-expanded="false" aria-controls="sf-sort-sheet" aria-label="Sort" data-testid="mobile-sort-btn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></svg>
+              <span class="mobile-icon-btn__label">Sort</span>
+            </button>
+            <button type="button" class="mobile-icon-btn mobile-icon-btn--filter" data-sf-open-filter aria-haspopup="dialog" aria-expanded="false" aria-controls="sf-filter-sheet" aria-label="Filter" data-testid="mobile-filter-btn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="20" y1="6" y2="6"/><line x1="7" x2="17" y1="12" y2="12"/><line x1="10" x2="14" y1="18" y2="18"/></svg>
+              <span class="mobile-icon-btn__label">Filter</span>
+              <span class="mobile-filter-dot sf-filter-dot" data-m-filter-dot data-sf-filter-dot data-testid="mobile-filter-dot" @if (! $hasMobileFilters) hidden @endif><span class="sr-only">filters applied</span></span>
+            </button>
+          </div>
+        </div>
+        <div id="mobile-applied-filters" class="mobile-applied-filters sf-applied-filters" data-testid="mobile-applied-filters" @if (! $hasMobileFilters) hidden @endif>
+          @if ($filter !== 'all' && isset($chipLabels[$filter]))
+            <span class="mobile-applied-pill" data-m-pill-chip="{{ $filter }}">
+              <span>{{ $chipLabels[$filter] }}</span>
+              <button type="button" data-m-clear-chip aria-label="Remove {{ $chipLabels[$filter] }} filter">×</button>
+            </span>
+          @endif
+          @if ($category !== '')
+            <span class="mobile-applied-pill" data-m-pill-cat="{{ $category }}">
+              <span>{{ $activeCatLabel }}</span>
+              <button type="button" data-m-clear-cat aria-label="Remove {{ $activeCatLabel }} filter">×</button>
+            </span>
+          @endif
+        </div>
+
+        <div id="sf-filter-sheet" class="sf-sheet" role="dialog" aria-modal="true" aria-labelledby="sf-filter-sheet-title" data-testid="sf-filter-sheet" wire:ignore hidden>
+          <div class="sf-sheet__backdrop" data-sf-close-sheet="filter"></div>
+          <div class="sf-sheet__panel" tabindex="-1">
+            <span class="sf-sheet__arrow" aria-hidden="true"></span>
+            <div class="sf-sheet__head">
+              <span class="sf-sheet__grab" aria-hidden="true"></span>
+              <h2 id="sf-filter-sheet-title">Filters</h2>
+              <button type="button" class="sf-sheet__close" data-sf-close-sheet="filter" aria-label="Close filters">×</button>
+            </div>
+            <div class="sf-sheet__body">
+              <div class="sf-sheet__group">
+                <h3>Quick filters</h3>
+                <div class="sf-sheet__pills">
+                  <button type="button" class="sf-pill" data-draft-filter="all" data-testid="catalogue-filter-all" aria-pressed="{{ $filter === 'all' ? 'true' : 'false' }}">All</button>
+                  <button type="button" class="sf-pill" data-draft-filter="naati" aria-pressed="{{ $filter === 'naati' ? 'true' : 'false' }}">Naati Specials</button>
+                  <button type="button" class="sf-pill" data-draft-filter="under50" aria-pressed="{{ $filter === 'under50' ? 'true' : 'false' }}">Under ₹50</button>
+                  <button type="button" class="sf-pill" data-draft-filter="offers" aria-pressed="{{ $filter === 'offers' ? 'true' : 'false' }}">Offers</button>
+                </div>
+              </div>
+              @if ($catalogueCategories->isNotEmpty())
+                <div class="sf-sheet__group">
+                  <h3>Category</h3>
+                  <div class="sf-sheet__pills">
+                    <button type="button" class="sf-pill" data-draft-category="" aria-pressed="{{ $category === '' ? 'true' : 'false' }}">All categories</button>
+                    @foreach ($catalogueCategories as $mc)
+                      <button type="button" class="sf-pill" data-draft-category="{{ $mc['slug'] }}" aria-pressed="{{ $category === $mc['slug'] ? 'true' : 'false' }}">{{ $mc['name'] }}</button>
+                    @endforeach
+                  </div>
+                </div>
+              @endif
+            </div>
+            <div class="sf-sheet__foot">
+              <button type="button" class="sf-sheet__clear" data-sf-draft-clear>Clear all</button>
+              <button type="button" class="sf-sheet__apply" data-sf-draft-apply>Apply</button>
             </div>
           </div>
         </div>
-        <div id="product-grid" class="product-grid" wire:ignore data-testid="catalogue-product-grid"></div>
-        <p class="muted catalogue-empty" data-testid="catalogue-empty" @if ($catalogueMeta['count'] > 0) hidden @endif>
-          No published products match this filter yet.
+
+        <div id="sf-sort-sheet" class="sf-sheet" role="dialog" aria-modal="true" aria-labelledby="sf-sort-sheet-title" data-testid="sf-sort-sheet" wire:ignore hidden>
+          <div class="sf-sheet__backdrop" data-sf-close-sheet="sort"></div>
+          <div class="sf-sheet__panel" tabindex="-1">
+            <div class="sf-sheet__head">
+              <span class="sf-sheet__grab" aria-hidden="true"></span>
+              <h2 id="sf-sort-sheet-title">Sort by</h2>
+              <button type="button" class="sf-sheet__close" data-sf-close-sheet="sort" aria-label="Close sort">×</button>
+            </div>
+            <div class="sf-sheet__body">
+              <div class="sf-sort-list" role="radiogroup" aria-label="Sort by">
+                @foreach ([
+                  'featured' => 'Featured',
+                  'name_asc' => 'Name A–Z',
+                  'name_desc' => 'Name Z–A',
+                  'price_asc' => 'Price low to high',
+                  'price_desc' => 'Price high to low',
+                  'discount_desc' => 'Biggest discount',
+                ] as $value => $label)
+                  <button type="button" role="radio" class="sf-sort-option" data-sf-sort-pick="{{ $value }}" aria-checked="{{ $sort === $value ? 'true' : 'false' }}">
+                    <span>{{ $label }}</span>
+                    <span class="sf-sort-check" aria-hidden="true">✓</span>
+                  </button>
+                @endforeach
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p id="catalogue-fuzzy-note" class="catalogue-fuzzy-note" role="status" wire:ignore hidden></p>
+        <p id="catalogue-error-note" class="catalogue-error-note" role="alert" wire:ignore hidden>
+          Couldn't load products right now. <button type="button" data-cat-retry>Try again</button>
         </p>
+        @php
+          $hasActiveCatalogueFilter = ($filter !== 'all') || ($category !== '') || ($search !== '') || ($sort !== 'featured');
+          $catalogueCount = (int) ($catalogueMeta['count'] ?? 0);
+        @endphp
+        <div id="product-grid" class="product-grid" wire:ignore data-testid="catalogue-product-grid" aria-busy="false" @if ($catalogueCount === 0) hidden @endif></div>
+        <div
+          id="catalogue-empty"
+          class="catalogue-empty"
+          role="status"
+          aria-live="polite"
+          data-testid="catalogue-empty"
+          @if ($catalogueCount > 0) hidden @endif
+        >
+          <span class="catalogue-empty__icon" aria-hidden="true">
+            <span data-icon="search" data-icon-class="icon-5"></span>
+          </span>
+          <h3 class="catalogue-empty__title" data-empty-title>
+            {{ $hasActiveCatalogueFilter ? 'No products match your filters' : 'No products available right now. Please check back soon.' }}
+          </h3>
+          <p class="catalogue-empty__desc" data-empty-desc @if (! $hasActiveCatalogueFilter) hidden @endif>
+            Try a different category or search term.
+          </p>
+          <button
+            type="button"
+            class="catalogue-empty__btn"
+            data-cat-clear-filters
+            data-empty-clear
+            @if (! $hasActiveCatalogueFilter || $catalogueCount > 0) hidden @endif
+          >
+            Clear filters
+          </button>
+        </div>
+        @php
+          $pg = $pagination ?? ['page' => 1, 'per_page' => 12, 'total' => count($catalogueProducts), 'last_page' => 1, 'from' => 0, 'to' => 0];
+          $pgPage = (int) ($pg['page'] ?? 1);
+          $pgLast = (int) ($pg['last_page'] ?? 1);
+          $pgTotal = (int) ($pg['total'] ?? 0);
+          $pgFrom = (int) ($pg['from'] ?? 0);
+          $pgTo = (int) ($pg['to'] ?? 0);
+          $pgHref = static function (int $target) use ($filter, $category, $search, $sort): string {
+              $q = array_filter([
+                  'page' => $target > 1 ? $target : null,
+                  'filter' => $filter !== 'all' ? $filter : null,
+                  'category' => $category !== '' ? $category : null,
+                  'q' => $search !== '' ? $search : null,
+                  'sort' => $sort !== 'featured' ? $sort : null,
+              ], static fn ($v) => $v !== null);
+              return $q === [] ? '/' : '/?'.http_build_query($q);
+          };
+          $pgPages = [];
+          if ($pgLast > 1) {
+              $candidates = array_unique(array_merge([1, $pgLast], range(max(1, $pgPage - 1), min($pgLast, $pgPage + 1))));
+              sort($candidates);
+              $pgPages = $candidates;
+          }
+        @endphp
+        <div
+          id="catalogue-pagination-wrap"
+          class="catalogue-pagination-wrap"
+          data-testid="catalogue-pagination-wrap"
+          wire:ignore
+          @if ($pgLast <= 1) hidden @endif
+        >
+          <p
+            id="catalogue-results-summary"
+            class="muted catalogue-results-summary"
+            aria-live="polite"
+            data-testid="catalogue-results-summary"
+          >
+            @if ($pgTotal > 0)
+              Showing {{ $pgFrom }}–{{ $pgTo }} of {{ $pgTotal }} products
+            @else
+              Showing 0 products
+            @endif
+          </p>
+          <nav
+            id="catalogue-pagination"
+            class="catalogue-pagination"
+            aria-label="Product pagination"
+            data-testid="catalogue-pagination"
+          >
+            @if ($pgLast > 1)
+              <a
+                class="pg-btn pg-btn--nav{{ $pgPage <= 1 ? ' is-disabled' : '' }}"
+                href="{{ $pgHref(max(1, $pgPage - 1)) }}"
+                data-pg-page="{{ max(1, $pgPage - 1) }}"
+                @if ($pgPage <= 1) aria-disabled="true" tabindex="-1" @endif
+                aria-label="Previous page"
+              >
+                <span data-icon="chevron-left" data-icon-class="icon-4"></span>
+                <span>Prev</span>
+              </a>
+              <span class="pg-numbers">
+                @php $prevNum = 0; @endphp
+                @foreach ($pgPages as $num)
+                  @if ($prevNum > 0 && $num - $prevNum > 1)
+                    <span class="pg-ellipsis" aria-hidden="true">…</span>
+                  @endif
+                  <a
+                    class="pg-btn{{ $num === $pgPage ? ' is-active' : '' }}"
+                    href="{{ $pgHref($num) }}"
+                    data-pg-page="{{ $num }}"
+                    @if ($num === $pgPage) aria-current="page" @endif
+                  >{{ $num }}</a>
+                  @php $prevNum = $num; @endphp
+                @endforeach
+              </span>
+              <span class="pg-mobile-status">Page {{ $pgPage }} of {{ $pgLast }}</span>
+              <a
+                class="pg-btn pg-btn--nav{{ $pgPage >= $pgLast ? ' is-disabled' : '' }}"
+                href="{{ $pgHref(min($pgLast, $pgPage + 1)) }}"
+                data-pg-page="{{ min($pgLast, $pgPage + 1) }}"
+                @if ($pgPage >= $pgLast) aria-disabled="true" tabindex="-1" @endif
+                aria-label="Next page"
+              >
+                <span>Next</span>
+                <span data-icon="chevron-right" data-icon-class="icon-4"></span>
+              </a>
+            @endif
+          </nav>
+        </div>
         {{-- Server-rendered mirror for tests and no-JS readers; visually hidden when JS paints the grid. --}}
         <ul class="sr-only" data-testid="catalogue-product-list">
           @foreach ($catalogueProducts as $product)

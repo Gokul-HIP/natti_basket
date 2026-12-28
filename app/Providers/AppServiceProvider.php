@@ -36,6 +36,7 @@ use App\Policies\SupportTicketPolicy;
 use App\Services\RazorpayPaymentGateway;
 use App\Services\SandboxPaymentGateway;
 use App\Services\SettingValueStore;
+use App\Services\StorefrontSearchService;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
@@ -102,6 +103,12 @@ class AppServiceProvider extends ServiceProvider
 
         Paginator::defaultView('vendor.pagination.default');
         Paginator::defaultSimpleView('vendor.pagination.default-simple');
+
+        $clearFuzzy = static fn () => StorefrontSearchService::clearCache();
+        Product::saved($clearFuzzy);
+        Product::deleted($clearFuzzy);
+        Category::saved($clearFuzzy);
+        Category::deleted($clearFuzzy);
 
         if ($this->app->environment('production')) {
             $this->app->make(PaymentGatewayInterface::class);

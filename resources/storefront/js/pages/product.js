@@ -82,6 +82,10 @@ function syncDescriptionOverflow() {
 
 /** Same default-pack rule the cart uses to turn a storefront key into a package id. */
 function defaultPackIndex(packs) {
+  const inStockDefault = packs.findIndex((item) => (item.isDefault || item.id === product.defaultPackId) && item.inStock !== false);
+  if (inStockDefault >= 0) return inStockDefault;
+  const firstInStock = packs.findIndex((item) => item.inStock !== false);
+  if (firstInStock >= 0) return firstInStock;
   const index = packs.findIndex((item) => item.isDefault || item.id === product.defaultPackId);
   return Math.max(0, index);
 }
@@ -162,7 +166,7 @@ function render() {
         </div>
       </div>
       <div class="buy-card">
-        <p class="stock-line"><span class="product-card__dot"></span> In Stock • Ready for morning dispatch</p>
+        <p class="stock-line"><span class="product-card__dot${isProductInStock(product) ? "" : " is-out"}"></span> ${isProductInStock(product) ? "In Stock • Ready for morning dispatch" : "Out of stock"}</p>
         <h1>${escapeHtml(name)}</h1>
        
         <div class="price-band">
@@ -173,8 +177,12 @@ function render() {
         </div>
         <div class="pack-head"><p>Select Pack Size</p><p class="muted">Standard Farm Packaging</p></div>
         <div class="pack-grid">
-          ${packs.map((item, index) => `<button type="button" data-pack="${index}" aria-pressed="${packIdx === index}" class="pack-btn${packIdx === index ? " is-active" : ""}"><span>${escapeHtml(item.label)}</span><span>₹${item.price}</span></button>`).join("")}
+          ${packs.map((item, index) => {
+            const packOos = item.inStock === false;
+            return `<button type="button" data-pack="${index}" aria-pressed="${packIdx === index}"${packOos ? ' disabled aria-disabled="true"' : ""} class="pack-btn${packIdx === index ? " is-active" : ""}${packOos ? " is-oos" : ""}"><span>${escapeHtml(item.label)}</span><span>${packOos ? "Out of stock" : `₹${item.price}`}</span></button>`;
+          }).join("")}
         </div>
+        ${isProductInStock(product) && pack.inStock !== false ? `
         <div class="qty-row">
           <div>
             <p>Quantity</p>
@@ -189,7 +197,11 @@ function render() {
         <div class="buy-actions">
           <button type="button" data-add="${escapeHtml(cartKey)}">${icon("shopping-bag", "icon-4")} ${cart[cartKey] ? `Added (${cart[cartKey]})` : "Add to Cart"}</button>
           <button type="button" data-buy="${escapeHtml(cartKey)}">${icon("zap", "icon-4")} Buy Now</button>
-        </div>
+        </div>` : `
+        <p class="product-oos-note" data-testid="product-oos-note">Currently unavailable. Check back soon.</p>
+        <div class="buy-actions buy-actions--oos">
+          <button type="button" disabled aria-disabled="true" class="btn-oos" data-testid="product-oos-btn">Out of stock</button>
+        </div>`}
         <div class="dispatch-note"><span class="dispatch-note__icon">${icon("truck", "icon-4")}</span><p>Fresh vegetables delivered to your doorstep.</p><span>Morning Slot 7 AM</span></div>
          ${descriptionHtml ? `<div class="product-desc">
           <div id="product-description-text" class="product-desc__body${descExpanded ? " is-expanded" : " is-clamped"}" data-testid="product-description">${descriptionHtml}</div>

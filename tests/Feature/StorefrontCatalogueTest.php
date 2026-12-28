@@ -193,8 +193,7 @@ class StorefrontCatalogueTest extends TestCase
             ->assertSee('Alpha Beans')
             ->assertDontSee('Hidden Beans')
             ->assertSee('data-testid="catalogue-sort"', false)
-            ->assertSee('data-sort-option="price_asc"', false)
-            ->assertSee('wire:model.live="sort"', false);
+            ->assertSee('data-sort-option="price_asc"', false);
 
         $html = Livewire::test(Home::class)
             ->set('search', 'Beans')
@@ -432,13 +431,13 @@ class StorefrontCatalogueTest extends TestCase
 
         Livewire::test(Home::class)
             ->call('setFilter', 'category:'.$emptyCategory->slug)
-            ->assertSee('No published products match this filter yet.')
+            ->assertSee('No products match your filters')
             ->assertSeeHtml('data-testid="catalogue-empty"')
             ->assertDontSeeHtml('data-testid="catalogue-product-coriander"');
 
         $this->get(route('storefront.home', ['category' => $emptyCategory->slug]))
             ->assertOk()
-            ->assertSee('No published products match this filter yet.')
+            ->assertSee('No products match your filters')
             ->assertDontSee('data-testid="catalogue-product-coriander"', false);
     }
 

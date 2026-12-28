@@ -2,36 +2,16 @@
   'use strict';
 
   var prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var revealObserved = new WeakSet();
   var parallaxObserved = new WeakSet();
   var visibleFrames = new Set();
-  var revealObserver = null;
   var parallaxObserver = null;
   var rafId = 0;
-  var safetyTimer = 0;
   var parallaxRange = 4;
 
   function readParallaxRange() {
     var raw = window.getComputedStyle(document.documentElement).getPropertyValue('--m-fx-parallax');
     var parsed = parseFloat(raw);
     parallaxRange = Number.isFinite(parsed) && parsed >= 0 ? parsed : 4;
-  }
-
-  function revealElement(el, staggerIndex) {
-    if (!el || el.classList.contains('is-in')) return;
-    if (typeof staggerIndex === 'number' && staggerIndex > 0) {
-      el.style.setProperty('--m-stagger-i', String(Math.min(3, staggerIndex)));
-    }
-    el.classList.add('is-in');
-    if (revealObserver) {
-      revealObserver.unobserve(el);
-    }
-  }
-
-  function revealAllImmediate() {
-    document.querySelectorAll('.m-reveal:not(.is-in)').forEach(function (el) {
-      revealElement(el, 0);
-    });
   }
 
   function isParallaxEnabled() {
@@ -76,109 +56,50 @@
     rafId = window.requestAnimationFrame(updateParallax);
   }
 
-  function ensureObservers() {
-    if (typeof window.IntersectionObserver !== 'function') {
-      revealAllImmediate();
-      return;
-    }
-
-    if (!revealObserver) {
-      revealObserver = new window.IntersectionObserver(function (entries) {
-        var rowStagger = 0;
-        entries.forEach(function (entry) {
-          if (!entry.isIntersecting) return;
-          revealElement(entry.target, rowStagger);
-          rowStagger = (rowStagger + 1) % 4;
-        });
-      }, {
-        threshold: 0.12,
-        rootMargin: '0px 0px -8% 0px'
+  function ensureObserver() {
+    if (parallaxObserver || typeof window.IntersectionObserver !== 'function') return;
+    parallaxObserver = new window.IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var frame = entry.target;
+        if (entry.isIntersecting) {
+          visibleFrames.add(frame);
+          frame.classList.add('is-visible');
+        } else {
+          visibleFrames.delete(frame);
+          frame.classList.remove('is-visible');
+        }
       });
-    }
-
-    if (!parallaxObserver) {
-      parallaxObserver = new window.IntersectionObserver(function (entries) {
-        entries.forEach(function (entry) {
-          var frame = entry.target;
-          if (entry.isIntersecting) {
-            visibleFrames.add(frame);
-            frame.classList.add('is-visible');
-          } else {
-            visibleFrames.delete(frame);
-            frame.classList.remove('is-visible');
-          }
-        });
-        scheduleParallax();
-      }, {
-        threshold: 0,
-        rootMargin: '120px 0px 120px 0px'
-      });
-    }
+      scheduleParallax();
+    }, {
+      threshold: 0,
+      rootMargin: '120px 0px 120px 0px'
+    });
   }
 
   function scanAndObserve() {
-    if (prefersReduced) {
-      revealAllImmediate();
-      return;
-    }
-
-    ensureObservers();
+    if (prefersReduced) return;
+    ensureObserver();
     readParallaxRange();
-
-    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
-    var revealNodes = document.querySelectorAll('.m-reveal');
-    var firstPaintIndex = 0;
-
-    revealNodes.forEach(function (el) {
-      if (el.classList.contains('is-in')) return;
-      if (el.hidden) return;
-      var rect = el.getBoundingClientRect();
-      // Reveal cards already inside the initial viewport without waiting for scroll
-      if (rect.top < vh * 0.96 && rect.bottom > 0) {
-        revealElement(el, firstPaintIndex % 4);
-        firstPaintIndex += 1;
-        return;
-      }
-      if (!revealObserved.has(el) && revealObserver) {
-        revealObserved.add(el);
-        revealObserver.observe(el);
-      }
-    });
-
     document.querySelectorAll('[data-m-parallax]').forEach(function (frame) {
       if (!parallaxObserved.has(frame) && parallaxObserver) {
         parallaxObserved.add(frame);
         parallaxObserver.observe(frame);
       }
     });
-
     scheduleParallax();
-
-    if (safetyTimer) window.clearTimeout(safetyTimer);
-    safetyTimer = window.setTimeout(revealAllImmediate, 1500);
   }
 
   function init() {
-    if (prefersReduced) {
-      revealAllImmediate();
-      return;
-    }
-
-    // Progressive enhancement: only hide start state after JS confirms it can run
+    if (prefersReduced) return;
     document.documentElement.classList.add('m-fx');
-
     window.addEventListener('scroll', scheduleParallax, { passive: true });
     window.addEventListener('resize', function () {
       readParallaxRange();
       scheduleParallax();
     }, { passive: true });
-
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) {
-        scheduleParallax();
-      }
+      if (!document.hidden) scheduleParallax();
     });
-
     scanAndObserve();
   }
 

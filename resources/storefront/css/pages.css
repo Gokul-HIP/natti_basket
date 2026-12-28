@@ -162,7 +162,13 @@
 }
 
 .section-loose {
-  padding-block: 3.25rem 2.5rem;
+  padding-block: 3.25rem 1.25rem;
+}
+
+@media (max-width: 640px) {
+  .section-loose {
+    padding-block: 2.25rem 0.75rem;
+  }
 }
 
 .section-head {
@@ -199,10 +205,10 @@
 .cat-carousel {
   --cat-card-w: 150px;
   --cat-img-h: 162px;
-  --cat-text-h: 4.75rem;
+  --cat-text-h: 3.5rem;
   --cat-card-h: calc(var(--cat-img-h) + var(--cat-text-h));
   position: relative;
-  margin-top: 1.5rem;
+  margin-top: 1.25rem;
   width: 100%;
   max-width: 100%;
 }
@@ -491,95 +497,6 @@
   }
 }
 
-.product-tools {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-  border-radius: 9999px;
-  background: var(--secondary);
-  padding: 0.3rem;
-  font-size: 0.75rem;
-  line-height: 1rem;
-  overflow: visible;
-}
-
-.product-tools__chips {
-  display: contents;
-}
-
-.product-tools__chips > button {
-  border-radius: 9999px;
-  padding: 0.45rem 0.85rem;
-  min-height: 2.25rem;
-}
-
-.product-tools__chips > button[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-@media (max-width: 767px) {
-  .product-tools {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    padding: 12px;
-    width: 100%;
-    border-radius: 20px;
-  }
-
-  .product-tools__chips {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-    scroll-snap-type: x proximity;
-  }
-
-  .product-tools__chips::-webkit-scrollbar {
-    display: none;
-  }
-
-  .product-tools__chips > button {
-    flex-shrink: 0;
-    white-space: nowrap;
-    scroll-snap-align: start;
-  }
-
-  .product-tools__search {
-    width: 100%;
-  }
-
-  .product-tools__search input {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .product-tools__sort {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-  }
-
-  .product-tools__sort-label {
-    margin-right: 0;
-    flex-shrink: 0;
-  }
-
-  .product-tools__sort-trigger {
-    flex: 1 1 0%;
-    min-width: 0;
-    width: 100%;
-  }
-}
-
 .product-tools__search,
 .product-tools__sort {
   display: inline-flex;
@@ -749,11 +666,17 @@
 
 .seasonal {
   position: relative;
-  margin-block: 4rem;
+  margin-block: 2rem;
   overflow: hidden;
   border-radius: var(--radius-2xl);
   background: var(--primary);
   color: var(--primary-foreground);
+}
+
+@media (max-width: 640px) {
+  .seasonal {
+    margin-block: 1.25rem;
+  }
 }
 
 .seasonal__photo {
@@ -1302,7 +1225,11 @@
 .buy-actions button:last-child:hover { background: var(--primary); color: var(--primary-foreground); }
 .related-card__buy button { background: var(--primary); color: var(--primary-foreground); border: 0; padding: 0.35rem 1rem; font-size: 0.75rem; }
 .dispatch-note span, .pill-dashed { border: 1px solid var(--border); border-radius: 999px; background: var(--card); padding: 0.2rem 0.5rem; font-size: 10px; font-weight: 600; }
-.section-block { padding-block: 4rem; }
+.section-block { padding-block: 2rem; }
+
+@media (max-width: 640px) {
+  .section-block { padding-block: 1.25rem; }
+}
 .quad-grid, .related-grid { margin-top: 2rem; }
 .agronomist { display: flex; flex-direction: column; gap: 1.5rem; margin-top: 2rem; border: 1px solid color-mix(in oklch, var(--primary) 15%, transparent); border-radius: var(--radius-2xl); background: color-mix(in oklch, var(--secondary) 60%, transparent); padding: 1.5rem; }
 .agronomist__photo { position: relative; width: 8rem; margin-inline: auto; }

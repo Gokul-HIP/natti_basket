@@ -720,19 +720,19 @@ class WhatsAppStatelessCoverageTest extends TestCase
         $this->seedCheckoutScenario(stockQty: 5, sellingPricePaise: 150000);
         $token = app(WhatsAppLinkToken::class)->issue('+919876543210');
 
-        // 1) /m layout loads m-scroll-fx.js with defer; shop has .m-reveal and data-m-parallax hooks
+        // 1) /m layout loads m-scroll-fx.js with defer; shop has data-m-parallax hook
         $shop = $this->get('/m/'.$token)->assertOk()->getContent();
         $this->assertStringContainsString('/webview/js/m-scroll-fx.js', $shop);
         $this->assertMatchesRegularExpression('/m-scroll-fx\.js[^>]*defer/', $shop);
-        $this->assertStringContainsString('m-reveal', $shop);
         $this->assertStringContainsString('data-m-parallax', $shop);
 
-        // 2) webview.css has tunables, progressive enhancement selector, and reduced-motion override
+        // 2) SF4: webview.css keeps image-only parallax tunable and reduced-motion override, removes .m-reveal hidden state
         $css = (string) file_get_contents(public_path('webview/css/webview.css'));
-        foreach (['--m-fx-reveal-ms', '--m-fx-parallax', '--m-fx-stagger-ms', '.m-fx .m-reveal:not(.is-in)', 'translate3d(0, calc(var(--m-py, 0) * 1%), 0) scale(1.08)'] as $tokenStr) {
+        foreach (['--fx-image-scale: 1.12;', '--fx-image-shift: 6;', 'translate3d(0, calc(var(--m-py, 0) * 1%), 0) scale(var(--fx-image-scale, 1.12))'] as $tokenStr) {
             $this->assertStringContainsString($tokenStr, $css, "Missing CSS token/rule: {$tokenStr}");
         }
-        $this->assertMatchesRegularExpression('/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.m-fx\s+\.m-reveal/s', $css);
+        $this->assertStringNotContainsString('.m-fx .m-reveal:not(.is-in)', $css);
+        $this->assertMatchesRegularExpression('/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\[data-m-parallax\]/s', $css);
 
         // 3) m-scroll-fx.js uses IntersectionObserver, requestAnimationFrame, passive listeners, and no setInterval
         $js = (string) file_get_contents(public_path('webview/js/m-scroll-fx.js'));

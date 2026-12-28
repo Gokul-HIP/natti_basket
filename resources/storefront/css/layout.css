@@ -306,3 +306,211 @@
     opacity: 0.5;
   }
 }
+
+/* ---------- SF2: Header live search combobox & mobile overlay ---------- */
+.header-search {
+  position: relative;
+  display: none;
+  flex: 1 1 auto;
+  max-width: 28rem;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.header-search__box {
+  display: flex;
+  width: 100%;
+  max-width: none;
+  margin-left: 0;
+}
+
+.header-search__box input::-webkit-search-cancel-button,
+.header-search__box input::-webkit-search-decoration,
+.header-search__box input::-ms-clear {
+  display: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.header-search__clear {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.header-search__close {
+  display: none;
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 0 0.25rem;
+  cursor: pointer;
+}
+
+.header-search__mobile-btn {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.header-search__dropdown {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl, 16px);
+  background: var(--card);
+  box-shadow: 0 16px 36px -12px rgb(5 20 13 / 22%);
+  overflow: hidden;
+  max-height: 26rem;
+  overflow-y: auto;
+}
+
+.header-search__status,
+.header-search__empty {
+  padding: 1rem;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.header-search__reset {
+  margin-top: 0.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.header-search__item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  color: var(--foreground);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+}
+
+.header-search__item:hover,
+.header-search__item.is-active {
+  background: var(--secondary);
+}
+
+.header-search__item img {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--muted);
+}
+
+.header-search__item.is-oos img {
+  filter: saturate(0.6);
+  opacity: 0.8;
+}
+
+.header-search__meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.header-search__name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-search__sub {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-search__price-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  font-size: 0.875rem;
+}
+
+.header-search__oos {
+  font-size: 0.6875rem;
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+
+.header-search__footer {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: color-mix(in oklch, var(--secondary) 45%, var(--card));
+  padding: 0.75rem 1rem;
+  text-align: center;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.header-search__footer:hover {
+  background: var(--secondary);
+}
+
+@media (min-width: 640px) {
+  .header-search {
+    display: block;
+  }
+  .header-search__mobile-btn {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .site-header.is-search-open .site-header__bar {
+    position: relative;
+  }
+  .site-header.is-search-open .header-search {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0.75rem 1rem;
+    background: var(--background);
+    z-index: 70;
+    box-shadow: 0 8px 24px -10px rgb(5 20 13 / 24%);
+  }
+  .site-header.is-search-open .header-search__close {
+    display: inline-flex;
+  }
+  .site-header.is-search-open .header-search__dropdown {
+    left: 1rem;
+    right: 1rem;
+  }
+}

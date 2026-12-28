@@ -26,6 +26,9 @@ class Home extends Component
     #[Url(as: 'sort', except: 'featured')]
     public string $sort = 'featured';
 
+    #[Url(as: 'page', except: 1)]
+    public int $page = 1;
+
     public ?int $basketDetailId = null;
 
     public string $basketFlash = '';
@@ -170,12 +173,18 @@ class Home extends Component
 
     public function render(StorefrontCatalogueService $catalogue, WeeklyBasketService $weeklyBaskets): View
     {
-        $products = $catalogue->listProducts(
+        $pageNumber = max(1, $this->page);
+        $result = $catalogue->paginateProducts(
             filter: $this->filter,
             categorySlug: $this->category !== '' ? $this->category : null,
             search: $this->search,
             sort: $this->sort,
+            inStockOnly: false,
+            page: $pageNumber,
+            perPage: 12,
         );
+        $products = collect($result['data']);
+        $pagination = $result['meta'];
 
         $categories = $catalogue->categoryCards();
         $initialOpenCategoryId = null;
@@ -226,9 +235,11 @@ class Home extends Component
                 'category' => $this->category,
                 'search' => $this->search,
                 'sort' => $this->sort,
-                'count' => $products->count(),
+                'count' => $pagination['total'],
+                'pagination' => $pagination,
                 'variantsSupported' => false,
             ],
+            'pagination' => $pagination,
         ])->layout('storefrontend.layouts.app', [
             'title' => brand()->name().' — Farm-fresh vegetables in Bengaluru',
             'description' => 'Fresh, naati vegetables sourced from local farmers and delivered to your doorstep in Bengaluru.',

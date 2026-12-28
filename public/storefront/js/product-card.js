@@ -8,7 +8,7 @@ import { isProductInStock } from "./wishlist.js";
  */
 export function renderProductAction(key, qty, inStock = true, addLabel = "Add", attrName = "data-add", extraAttrs = "") {
   if (!inStock) {
-    return `<button type="button" disabled class="product-card__stock">Out of Stock</button>`;
+    return `<button type="button" disabled class="product-card__stock" aria-disabled="true">Out of stock</button>`;
   }
   const safeKey = escapeHtml(String(key));
   if (qty > 0) {
@@ -41,22 +41,22 @@ export function renderProductCard(product, cart, saved) {
     ? `<p class="product-card__sizes">${escapeHtml(sizesLabel)}</p>`
     : "";
 
-  return `<article class="product-card" data-testid="product-card-${escapeHtml(product.id)}">
+  return `<article class="product-card${inStock ? "" : " product-card--oos"}" data-testid="product-card-${escapeHtml(product.id)}" data-product-key="${escapeHtml(product.name)}" data-product-instock="${inStock ? "1" : "0"}">
     <div class="product-card__media">
-      <a href="${href}"><img src="${escapeHtml(product.img)}" alt="${name}" loading="lazy" width="640" height="480"></a>
-      <span class="product-card__tag">${escapeHtml(product.tag)}</span>
+      <a href="${href}"><img src="${escapeHtml(product.img)}" alt="${name}" loading="lazy" decoding="async" width="640" height="480"></a>
+      <span class="product-card__tag${inStock ? "" : " product-card__tag--oos"}">${escapeHtml(inStock ? product.tag : "Out of stock")}</span>
       <button type="button" class="product-card__wish${saved ? " is-saved" : ""}" aria-label="${wishLabel}" aria-pressed="${saved ? "true" : "false"}" data-wish="${escapeHtml(product.id)}">${heart}</button>
     </div>
-    <p class="product-card__stock-line"><span class="product-card__dot${inStock ? "" : " is-out"}"></span> ${inStock ? "In Stock" : "Out of Stock"}</p>
+    <p class="product-card__stock-line"><span class="product-card__dot${inStock ? "" : " is-out"}"></span> ${inStock ? "In Stock" : "Out of stock"}</p>
     <h3><a href="${href}">${name}</a></h3>
     <p class="product-card__meta">${escapeHtml(product.meta)}</p>
     ${sizes}
     <div class="product-card__row">
-      <div>
+      <div class="product-card__price">
         <b>₹${product.price}</b><span class="product-card__unit">/${escapeHtml(product.unit)}</span>
         ${mrp}
       </div>
-      ${action}
+      <div class="product-card__action-slot" data-card-action>${action}</div>
     </div>
   </article>`;
 }
