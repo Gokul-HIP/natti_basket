@@ -212,15 +212,15 @@ class WalletUiRedesignTest extends TestCase
             ->assertDontSee('Cashback earned')
             ->assertDontSee('ashback');
 
-        // Webview /w/wallet: owner-only, includes webview wallet.css, respects off switches
-        $this->actingAs($user, 'webview')
-            ->get(route('whatsapp.webview.wallet'))
+        // Stateless /m/{token}/wallet: owner-only, includes webview wallet.css, respects off switches
+        $mToken = app(\App\Services\WhatsAppLinkToken::class)->issue((string) $user->mobile_number);
+        $this->get('/m/'.$mToken.'/wallet')
             ->assertOk()
             ->assertSee('webview/css/wallet.css', false)
             ->assertSee('₹170.50')
             ->assertDontSee('₹999')
-            ->assertDontSee('data-testid="wallet-refer-link"', false)
-            ->assertDontSee('ashback');
+            ->assertDontSee('Refer &amp; Earn', false)
+            ->assertDontSee('Cashback earned');
     }
 
     /**

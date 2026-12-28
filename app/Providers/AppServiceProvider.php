@@ -4,7 +4,6 @@ namespace App\Providers;
 
 use App\Contracts\PaymentGatewayInterface;
 use App\Enums\AdminRole;
-use App\Http\Middleware\EnsureWebviewSession;
 use App\Models\Area;
 use App\Models\Category;
 use App\Models\City;
@@ -97,10 +96,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        Livewire::addPersistentMiddleware([
-            EnsureWebviewSession::class,
-        ]);
-
         if (! $this->app->runningInConsole() && ! $this->app->environment('testing')) {
             $this->forceHttpsSchemeWhenRequired();
         }

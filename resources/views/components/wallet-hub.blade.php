@@ -12,6 +12,8 @@
     'referUrl' => null,
     'orderRouteName' => null,
     'isWebview' => false,
+    'statelessUrl' => null,
+    'page' => 1,
 ])
 @php
     $fmt = [\App\Services\WalletService::class, 'formatPaise'];
@@ -131,108 +133,43 @@
                         @php
                             $isActive = $filter === $key;
                         @endphp
-                        <button
-                            type="button"
-                            role="tab"
-                            class="wallet-filter-chip {{ $isActive ? 'is-active' : '' }}"
-                            aria-selected="{{ $isActive ? 'true' : 'false' }}"
-                            aria-pressed="{{ $isActive ? 'true' : 'false' }}"
-                            wire:click="setFilter('{{ $key }}')"
-                            wire:loading.attr="disabled"
-                            wire:target="setFilter,filter,loadMore"
-                            data-testid="wallet-filter-{{ $key }}"
-                        >{{ $label }}</button>
+                        @if ($statelessUrl)
+                            <a
+                                role="tab"
+                                class="wallet-filter-chip {{ $isActive ? 'is-active' : '' }}"
+                                aria-selected="{{ $isActive ? 'true' : 'false' }}"
+                                href="{{ $statelessUrl.'?filter='.$key }}"
+                                data-testid="wallet-filter-{{ $key }}"
+                            >{{ $label }}</a>
+                        @else
+                            <button
+                                type="button"
+                                role="tab"
+                                class="wallet-filter-chip {{ $isActive ? 'is-active' : '' }}"
+                                aria-selected="{{ $isActive ? 'true' : 'false' }}"
+                                aria-pressed="{{ $isActive ? 'true' : 'false' }}"
+                                wire:click="setFilter('{{ $key }}')"
+                                wire:loading.attr="disabled"
+                                wire:target="setFilter,filter,loadMore"
+                                data-testid="wallet-filter-{{ $key }}"
+                            >{{ $label }}</button>
+                        @endif
                     @endforeach
                 </div>
             </div>
 
-            @if (! $hasAnyTransactions)
-                <div class="wallet-empty" data-testid="wallet-empty">
-                    <svg class="wallet-empty__art" viewBox="0 0 88 88" fill="none" aria-hidden="true">
-                        <circle cx="44" cy="44" r="40" fill="currentColor" opacity="0.08"/>
-                        <rect x="22" y="28" width="44" height="32" rx="6" stroke="currentColor" stroke-width="2.2"/>
-                        <path d="M22 36h44" stroke="currentColor" stroke-width="2.2"/>
-                        <rect x="48" y="42" width="18" height="10" rx="3" fill="currentColor" opacity="0.18" stroke="currentColor" stroke-width="2"/>
-                    </svg>
-                    <p>Your wallet is empty — {{ $emptyListText }} will show up here.</p>
-                    <a class="wallet-btn wallet-btn--primary" href="{{ $shopUrl }}">Start shopping</a>
-                </div>
-            @elseif ($transactions->isEmpty())
-                <div class="wallet-empty wallet-empty--filtered" data-testid="wallet-filter-empty">
-                    <p>No transactions here for this filter.</p>
-                    <button
-                        type="button"
-                        class="wallet-btn wallet-btn--outline"
-                        wire:click="setFilter('all')"
-                        wire:loading.attr="disabled"
-                        wire:target="setFilter,filter,loadMore"
-                    >Show all activity</button>
-                </div>
-            @else
-                <div class="wallet-months">
-                    @foreach ($groupedByMonth as $monthLabel => $entries)
-                        <div class="wallet-month-group" data-testid="wallet-month-group">
-                            <h3 class="wallet-month-heading">{{ $monthLabel }}</h3>
-                            <ul class="wallet-ledger">
-                                @foreach ($entries as $entry)
-                                    @php
-                                        $tx = $entry['model'];
-                                        $row = $entry['view'];
-                                        $iconPath = $svgIcons[$row['icon']] ?? $svgIcons['bag'];
-                                    @endphp
-                                    <li class="wallet-ledger__row" wire:key="wallet-tx-{{ $tx->id }}" data-testid="wallet-row">
-                                        <span class="wallet-ledger__icon is-{{ $row['tone'] }}" aria-hidden="true">
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18">
-                                                {!! $iconPath !!}
-                                            </svg>
-                                        </span>
-
-                                        <div class="wallet-ledger__body">
-                                            <b class="wallet-ledger__title">{{ $row['title'] }}</b>
-                                            <div class="wallet-ledger__meta">
-                                                @if ($tx->order !== null)
-                                                    @if ($orderRouteName)
-                                                        <a href="{{ route($orderRouteName, ['orderCode' => $tx->order->order_code]) }}">{{ $tx->order->order_code }}</a>
-                                                    @else
-                                                        <span>{{ $tx->order->order_code }}</span>
-                                                    @endif
-                                                @endif
-                                                @if ($tx->showsCustomerReason($cashbackEnabled))
-                                                    <em data-testid="wallet-row-reason">{{ $tx->displayNote() }}</em>
-                                                @endif
-                                                <span>{{ $row['date_label'] }}</span>
-                                            </div>
-                                        </div>
-
-                                        <div class="wallet-ledger__amounts">
-                                            <strong class="wallet-amount wallet-amount--{{ $row['tone'] }}" data-testid="wallet-row-amount">
-                                                {{ $row['signed_amount'] }}
-                                            </strong>
-                                            <span class="wallet-ledger__balance">Balance {{ $row['balance_after'] }}</span>
-                                        </div>
-                                    </li>
-                                @endforeach
-                            </ul>
-                        </div>
-                    @endforeach
-                </div>
-
-                @if ($hasMoreTransactions)
-                    <div class="wallet-pagination" data-testid="wallet-pagination">
-                        <button
-                            type="button"
-                            class="wallet-btn wallet-btn--outline wallet-load-more"
-                            wire:click="loadMore"
-                            wire:loading.attr="disabled"
-                            wire:target="setFilter,filter,loadMore"
-                            data-testid="wallet-load-more"
-                        >
-                            <span wire:loading.remove wire:target="loadMore">Load more</span>
-                            <span wire:loading wire:target="loadMore">Loading…</span>
-                        </button>
-                    </div>
-                @endif
-            @endif
+            <x-wallet-history-list
+                :transactions="$transactions"
+                :has-more-transactions="$hasMoreTransactions"
+                :has-any-transactions="$hasAnyTransactions"
+                :filter="$filter"
+                :page="$page"
+                :cashback-enabled="$cashbackEnabled"
+                :empty-list-text="$emptyListText"
+                :shop-url="$shopUrl"
+                :order-route-name="$orderRouteName"
+                :stateless-url="$statelessUrl"
+            />
         </section>
 
         <details class="wallet-faq" data-testid="wallet-faq" wire:key="wallet-faq-details" wire:ignore.self>

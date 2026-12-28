@@ -11,12 +11,10 @@ use App\Http\Controllers\Storefront\CatalogueMediaController as StorefrontCatalo
 use App\Http\Controllers\Storefront\ReferralLinkController;
 use App\Http\Controllers\Storefront\WishlistController as StorefrontWishlistController;
 use App\Http\Controllers\SupportTicketAttachmentController;
-use App\Http\Controllers\WhatsappOrderLinkController;
 use App\Http\Controllers\WhatsJetWebhookController;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureActiveAgronomist;
 use App\Http\Middleware\EnsureNotAgronomist;
-use App\Http\Middleware\EnsureWebviewSession;
 use App\Livewire\Admin\Agronomists\Form as AgronomistForm;
 use App\Livewire\Admin\Agronomists\Index as AgronomistsIndex;
 use App\Livewire\Admin\Agronomists\Show as AgronomistShow;
@@ -142,25 +140,8 @@ Route::livewire('/checkout', StorefrontCheckout::class)->name('storefront.checko
 Route::livewire('/order-confirmation', StorefrontOrderConfirmation::class)->name('storefront.order-confirmation');
 Route::post('/webhooks/razorpay', RazorpayWebhookController::class)->name('webhooks.razorpay');
 
-// WhatsApp webhook & isolated /w webview ordering pages
+// WhatsApp webhook (stateless /m/{token} ordering pages live in routes/whatsapp.php)
 Route::post('/webhooks/whatsjet/{secret}', WhatsJetWebhookController::class)->name('webhooks.whatsjet');
-
-Route::middleware([EnsureWebviewSession::class])->group(function (): void {
-    Route::livewire('/w', WebviewShop::class)->name('whatsapp.webview.home');
-    Route::livewire('/w/cart', WebviewCart::class)->name('whatsapp.webview.cart');
-    Route::livewire('/w/address', WebviewAddress::class)->name('whatsapp.webview.address');
-    Route::livewire('/w/checkout', WebviewCheckout::class)->name('whatsapp.webview.checkout');
-    Route::livewire('/w/wallet', WebviewWallet::class)->name('whatsapp.webview.wallet');
-    Route::livewire('/w/refer', WebviewRefer::class)->name('whatsapp.webview.refer');
-    Route::livewire('/w/order-confirmation/{publicReference}', WebviewOrderConfirmation::class)
-        ->where('publicReference', '[A-Za-z0-9_-]*[A-Za-z_-][A-Za-z0-9_-]*')
-        ->name('whatsapp.webview.order-confirmation');
-});
-
-Route::get('/w/{token}', [WhatsappOrderLinkController::class, 'redeem'])
-    ->middleware('throttle:whatsapp-order-link')
-    ->where('token', '[A-Za-z0-9_-]+')
-    ->name('whatsapp.order-link');
 // Whatsapp wishlist
 Route::livewire('/wishlist', StorefrontWishlist::class)->name('storefront.wishlist');
 Route::livewire('/blog', StorefrontBlogIndex::class)->name('storefront.blog.index');

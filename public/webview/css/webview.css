@@ -8,6 +8,12 @@ html {
   overflow-x: hidden;
 }
 
+/* Utility rules like .cart-bar__cta, .btn, and .product-card__stepper set display:flex/inline-flex,
+ * which overrides the browser default [hidden] rule unless forced. */
+[hidden] {
+  display: none !important;
+}
+
 body {
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
@@ -151,6 +157,21 @@ img {
 .search input {
   min-width: 0;
   font-size: 1rem; /* 16px stops iOS zooming into the field */
+}
+
+/* M1j: Hide any native browser clear button so only our single custom × appears */
+.search input::-webkit-search-cancel-button,
+.search input::-webkit-search-decoration,
+.search input::-webkit-search-results-button,
+.search input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+.search input::-ms-clear {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .header-actions {
@@ -540,3 +561,533 @@ body:not(.page-home) .site-footer {
   justify-content: center;
 }
 
+
+/* Search clear button inside .search */
+.search__clear {
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* Wallet toggle switch & coupon input */
+.wallet-toggle-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0.875rem 1rem;
+  background: var(--card);
+}
+.wallet-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  cursor: pointer;
+}
+.wallet-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.wallet-switch__track {
+  position: relative;
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: 1.45rem;
+  border-radius: 9999px;
+  background: var(--border);
+  transition: background 160ms ease;
+}
+.wallet-switch__track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(1.45rem - 4px);
+  height: calc(1.45rem - 4px);
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 160ms ease;
+}
+.wallet-switch input:checked + .wallet-switch__track {
+  background: var(--primary);
+}
+.wallet-switch input:checked + .wallet-switch__track::after {
+  transform: translateX(1.05rem);
+}
+.wallet-switch__copy {
+  display: grid;
+  gap: 0.15rem;
+}
+.coupon-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  max-width: 100%;
+}
+.coupon-input-row .control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.coupon-input-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+.coupon-input-row button {
+  flex: none;
+}
+.coupon-applied {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  max-width: 100%;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklch, var(--secondary) 28%, var(--card));
+}
+.coupon-applied > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.coupon-applied button {
+  flex: none;
+}
+
+/* M1i: Delivery instructions textarea sizing */
+#m-instructions {
+  min-height: 96px;
+  resize: vertical;
+  overflow: auto;
+  max-width: 100%;
+  width: 100%;
+}
+
+/* M1i: 360px overflow safety inside cards & wallet rows */
+.plain-card img,
+.plain-card input,
+.plain-card select,
+.plain-card textarea {
+  max-width: 100%;
+}
+.page-wallet .wallet-ledger__title,
+.page-wallet .wallet-ledger__meta {
+  overflow-wrap: anywhere;
+}
+.page-wallet .wallet-ledger__amounts {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* M1g: Full-width primary checkout/cart CTAs on 360-430px */
+.page-checkout .place-btn,
+.page-cart .btn-block {
+  width: 100%;
+}
+
+/* M1g: Address form spacing and .check-row tap target */
+.page-address .address-form h2 {
+  margin-bottom: 12px;
+}
+.page-address .address-form .field-grid {
+  gap: 14px;
+}
+@media (min-width: 640px) {
+  .page-address .address-form .field-grid {
+    gap: 16px;
+  }
+}
+.page-address .address-form .field {
+  margin-bottom: 14px;
+}
+.page-address .address-form .field label {
+  display: block;
+  margin-bottom: 6px;
+}
+.page-address .check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+.page-address .check-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--primary);
+}
+.page-address .address-form .form-actions {
+  margin-top: 20px;
+}
+
+/* ---------- M1j: Styled dropdowns (.m-select) ---------- */
+.m-select {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.m-select-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+.m-select__trigger {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  .m-select__trigger {
+    font-size: 1rem;
+  }
+}
+.m-select__trigger.is-placeholder {
+  color: var(--muted-foreground);
+}
+.m-select__trigger.is-loading {
+  color: var(--muted-foreground);
+  cursor: wait;
+}
+.m-select__trigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.m-select__trigger:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.m-select__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-select__chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted-foreground);
+  transition: transform 160ms ease;
+}
+.m-select.is-open .m-select__chevron {
+  transform: rotate(180deg);
+}
+.m-select-portal {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 90;
+}
+.m-select__panel {
+  position: fixed;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 12px 32px -8px rgb(5 20 13 / 18%), 0 2px 8px -2px rgb(5 20 13 / 8%);
+}
+.m-select__panel:focus {
+  outline: none;
+}
+.m-select__search {
+  flex: none;
+  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+.m-select__search input {
+  width: 100%;
+  min-height: 2.375rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  padding: 0.375rem 0.75rem;
+  font-size: 0.875rem;
+  color: var(--foreground);
+  outline: none;
+}
+.m-select__search input:focus {
+  border-color: var(--primary);
+}
+.m-select__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.375rem;
+}
+.m-select__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.m-select__option.is-active,
+.m-select__option:hover {
+  background: var(--secondary);
+}
+.m-select__option.is-selected {
+  color: var(--primary);
+  font-weight: 600;
+}
+.m-select__option.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.m-select__option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.m-select__option-check {
+  display: inline-flex;
+  flex: none;
+  color: var(--primary);
+  opacity: 0;
+}
+.m-select__option.is-selected .m-select__option-check {
+  opacity: 1;
+}
+.m-select__empty {
+  padding: 1rem 0.75rem;
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+/* Fallback bottom-sheet rules so .m-select-sheet works even on pages without checkout-pages.css */
+.m-select-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.m-select-sheet .bsheet__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(5 20 13 / 55%);
+  animation: bsheet-fade 240ms ease both;
+}
+.m-select-sheet .bsheet__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: 75dvh;
+  border-radius: 20px 20px 0 0;
+  background: var(--card);
+  box-shadow: 0 -8px 32px -8px rgb(5 20 13 / 24%);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: bsheet-up 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.m-select-sheet .bsheet__panel:focus { outline: none; }
+.m-select-sheet .bsheet__head {
+  position: relative;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 1.5rem 3.5rem 1rem 1.25rem;
+}
+.m-select-sheet .bsheet__grab {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  width: 2.5rem;
+  height: 0.25rem;
+  translate: -50% 0;
+  border-radius: 999px;
+  background: #cfd8d3;
+}
+.m-select-sheet .bsheet__head h2 {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  color: var(--primary);
+}
+.m-select-sheet .bsheet__close {
+  position: absolute;
+  top: 1rem;
+  right: 0.75rem;
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.m-select-sheet.is-closing { pointer-events: none; }
+.m-select-sheet.is-closing .bsheet__panel { animation: bsheet-down 240ms ease-in both; }
+.m-select-sheet.is-closing .bsheet__backdrop { animation: bsheet-fade 240ms ease reverse both; }
+@media (prefers-reduced-motion: reduce) {
+  .m-select-sheet .bsheet__panel,
+  .m-select-sheet .bsheet__backdrop {
+    animation-duration: 1ms !important;
+  }
+}
+
+/* ---------- M1j: Fly-to-basket animation & badge bump ---------- */
+.m-fly-clone {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 8px 20px -4px rgb(5 20 13 / 28%);
+  will-change: transform, opacity;
+}
+.m-fly-dot {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 22px;
+  z-index: 9999;
+  pointer-events: none;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 6px 16px -2px rgb(5 20 13 / 30%);
+  will-change: transform, opacity;
+}
+@keyframes m-badge-bump {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.28); }
+  70% { transform: scale(0.95); }
+  100% { transform: scale(1); }
+}
+@keyframes m-bar-pulse {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.015); }
+  100% { transform: scale(1); }
+}
+.m-badge-bump {
+  animation: m-badge-bump 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.m-bar-pulse {
+  animation: m-bar-pulse 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .m-badge-bump,
+  .m-bar-pulse {
+    animation: none;
+  }
+  .m-badge-bump {
+    filter: brightness(1.18);
+    transition: filter 220ms ease;
+  }
+}
+
+/* ---------- M1k: Scroll-linked reveal & subtle image parallax ---------- */
+:root {
+  --m-fx-reveal-ms: 450ms;
+  --m-fx-parallax: 4;
+  --m-fx-stagger-ms: 60ms;
+}
+
+/* Progressive enhancement: hidden start state applies only when JS adds html.m-fx */
+.m-fx .m-reveal {
+  transition:
+    opacity var(--m-fx-reveal-ms) ease-out,
+    transform var(--m-fx-reveal-ms) ease-out;
+  transition-delay: calc(var(--m-stagger-i, 0) * var(--m-fx-stagger-ms));
+}
+
+.m-fx .m-reveal:not(.is-in) {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+}
+
+.m-fx .m-reveal.is-in {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.m-parallax-frame {
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.m-fx [data-m-parallax] img {
+  transform: translate3d(0, calc(var(--m-py, 0) * 1%), 0) scale(1.08);
+  transition:
+    opacity 600ms ease-out,
+    filter 600ms ease-out;
+}
+
+.m-fx .m-reveal:not(.is-in) [data-m-parallax] img {
+  opacity: 0.25;
+  filter: blur(4px);
+  transform: translate3d(0, 0, 0) scale(1.08);
+}
+
+.m-fx .m-reveal.is-in [data-m-parallax] img {
+  opacity: 1;
+  filter: blur(0);
+}
+
+.m-fx [data-m-parallax].is-visible img {
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-fx .m-reveal,
+  .m-fx .m-reveal:not(.is-in),
+  .m-fx .m-reveal.is-in {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .m-fx [data-m-parallax] img,
+  .m-fx .m-reveal:not(.is-in) [data-m-parallax] img,
+  .m-fx .m-reveal.is-in [data-m-parallax] img {
+    opacity: 1 !important;
+    filter: none !important;
+    transform: none !important;
+    transition: none !important;
+    will-change: auto !important;
+  }
+}

@@ -8,7 +8,6 @@ use App\Livewire\Admin\Customers\Show as AdminCustomerShow;
 use App\Livewire\Admin\Orders\Show as AdminOrderShow;
 use App\Livewire\Admin\Referrals\Index as AdminReferralsIndex;
 use App\Livewire\Storefront\Checkout as StorefrontCheckout;
-use App\Livewire\Webview\Checkout as WebviewCheckout;
 use App\Models\AdminAuditLog;
 use App\Models\CustomerAddress;
 use App\Models\CustomerProfile;
@@ -156,46 +155,53 @@ class ReferralPagesTest extends TestCase
 
     // ------------------------------------------------------------------ webview
 
+    private function tokenFor(User $user): string
+    {
+        return app(\App\Services\WhatsAppLinkToken::class)->issue((string) $user->mobile_number);
+    }
+
     public function test_webview_refer_page_is_read_only_owner_only_and_hidden_when_off(): void
     {
         [$owner] = $this->makeCustomer('RP-6');
         [$other] = $this->makeCustomer('RP-7');
         $service = app(ReferralService::class);
+        $ownerToken = $this->tokenFor($owner);
+        $otherToken = $this->tokenFor($other);
 
-        $this->actingAs($owner, 'webview')->get('/w/refer')->assertNotFound();
+        $this->get('/m/'.$ownerToken.'/refer')->assertNotFound();
 
         $this->configure();
         $ownerCode = $service->codeFor($owner)->code;
         $otherCode = $service->codeFor($other)->code;
 
-        $this->actingAs($owner, 'webview')->get('/w/refer')
+        $this->get('/m/'.$ownerToken.'/refer')
             ->assertOk()
             ->assertSee($ownerCode)
             ->assertSee('Share on WhatsApp')
             ->assertSee('webview/css/referral.css', false)
             ->assertSee('webview/js/referral.js', false)
-            ->assertSee('data-testid="webview-refer-shop-link"', false)
-            ->assertSee('data-testid="webview-refer-wallet-link"', false)
+            ->assertSee('data-testid="m-refer-shop-link"', false)
+            ->assertSee('data-testid="m-refer-wallet-link"', false)
             ->assertSee('Friends joined')
             ->assertDontSee($otherCode);
 
-        $this->actingAs($other, 'webview')->get('/w/refer')->assertOk()->assertSee($otherCode)->assertDontSee($ownerCode);
+        $this->get('/m/'.$otherToken.'/refer')->assertOk()->assertSee($otherCode)->assertDontSee($ownerCode);
 
-        $this->actingAs($owner, 'webview')->get('/w/wallet')->assertOk()->assertSee('wallet-refer-link', false);
+        $this->get('/m/'.$ownerToken.'/wallet')->assertOk()->assertSee('Refer &amp; Earn', false);
     }
 
     public function test_webview_refer_page_needs_a_webview_session(): void
     {
         $this->configure();
 
-        $this->assertFalse($this->get('/w/refer')->isSuccessful());
+        $this->assertFalse($this->get('/m/invalid-token/refer')->isSuccessful());
     }
 
     public function test_webview_wallet_has_no_refer_link_while_the_program_is_off(): void
     {
         [$owner] = $this->makeCustomer('RP-8');
 
-        $this->actingAs($owner, 'webview')->get('/w/wallet')->assertOk()->assertDontSee('wallet-refer-link', false);
+        $this->get('/m/'.$this->tokenFor($owner).'/wallet')->assertOk()->assertDontSee('Refer &amp; Earn', false);
     }
 
     // ------------------------------------------------------------------ checkout box
@@ -260,24 +266,6 @@ class ReferralPagesTest extends TestCase
 
         $this->configure(referrer: 5000, friend: 3000);
         $this->assertStringContainsString('₹30 in your wallet after your first delivery', (string) app(ReferralService::class)->confirmationNoticeFor($friend));
-    }
-
-    public function test_webview_checkout_lets_a_whatsapp_customer_apply_a_code(): void
-    {
-        $this->configure(referrer: 5000, friend: 1000);
-        [$referrer] = $this->makeCustomer('RP-15');
-        [$friend, $friendProfile] = $this->makeCustomer('RP-16');
-        $this->fillCart($friend, $friendProfile);
-        $code = app(ReferralService::class)->codeFor($referrer)->code;
-
-        Livewire::actingAs($friend, 'webview')->test(WebviewCheckout::class)
-            ->assertSee('Have a referral code?')
-            ->set('referralCodeInput', $code)
-            ->call('applyReferralCode')
-            ->assertSee('Referral applied')
-            ->assertSee('₹10 in your wallet after your first delivery');
-
-        $this->assertSame($referrer->id, Referral::query()->sole()->referrer_id);
     }
 
     // ------------------------------------------------------------------ admin
@@ -499,7 +487,7 @@ class ReferralPagesTest extends TestCase
             ->assertSee("Referral reward — {$firstName} joined and got their first delivery")
             ->assertDontSee($order->order_code)
             ->assertDontSee(substr((string) $friend->mobile_number, -10));
-        $this->actingAs($referrer, 'webview')->get('/w/wallet')->assertOk()->assertSee('Referral reward');
+        $this->get('/m/'.$this->tokenFor($referrer).'/wallet')->assertOk()->assertSee('Referral reward');
         // actingAs() on the webview guard also makes it the default guard; staff permission checks need "web" back.
         $this->app['auth']->shouldUse('web');
 
@@ -560,8 +548,7 @@ class ReferralPagesTest extends TestCase
             ->assertSee('Give friends fresh produce, earn ₹50')
             ->assertDontSee('data-testid="referral-hero-friend-reward"', false);
 
-        $this->actingAs($user, 'webview')
-            ->get(route('whatsapp.webview.refer'))
+        $this->get('/m/'.$this->tokenFor($user).'/refer')
             ->assertOk()
             ->assertSee('Give friends fresh produce, earn ₹50')
             ->assertDontSee('data-testid="referral-hero-friend-reward"', false);

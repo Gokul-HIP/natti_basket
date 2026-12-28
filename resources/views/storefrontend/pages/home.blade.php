@@ -1,4 +1,7 @@
 {{-- Catalogue data is Livewire/Eloquent; home.js paints cards and owns cart/wishlist demo hooks. --}}
+@php
+  $hasWeeklyBaskets = ($weeklyBaskets ?? []) !== [];
+@endphp
 <div>
   @include('storefrontend.partials.header')
   @include('storefrontend.partials.catalogue-bootstrap')
@@ -11,7 +14,9 @@
         <p class="hero__lead">Fresh vegetables sourced from local farmers and delivered to your doorstep.</p>
         <div class="hero__actions">
           <a class="btn-hero" href="#products">Shop Now <span data-icon="arrow-right" data-icon-class="icon-4"></span></a>
-          <a class="btn-hero-ghost" href="#baskets"><span data-icon="shopping-basket" data-icon-class="icon-4"></span> Explore Weekly Baskets</a>
+          @if ($hasWeeklyBaskets)
+            <a class="btn-hero-ghost" href="#baskets"><span data-icon="shopping-basket" data-icon-class="icon-4"></span> Explore Weekly Baskets</a>
+          @endif
         </div>
       </div>
       <div class="hero__frame">
@@ -256,6 +261,7 @@
         </div>
       </section>
 
+      @if ($hasWeeklyBaskets)
       <section id="baskets" class="section-block scroll-target" aria-labelledby="basket-heading" data-testid="weekly-baskets">
         <div class="section-head">
           <div>
@@ -271,71 +277,68 @@
           </div>
         @endif
 
-        @if (($weeklyBaskets ?? []) === [])
-          <p class="muted" data-testid="weekly-baskets-empty">No weekly baskets are available right now. Check back soon for the next harvest pack.</p>
-        @else
-          <div class="basket-grid">
-            @foreach ($weeklyBaskets as $basket)
-              <article class="basket-card" wire:key="weekly-basket-card-{{ $basket['id'] }}" data-testid="weekly-basket-card-{{ $basket['id'] }}">
-                <button
-                  type="button"
-                  class="basket-card__media"
-                  wire:click="openBasketDetail({{ $basket['id'] }})"
-                  aria-label="View details for {{ $basket['name'] }}"
-                >
-                  <img src="{{ $basket['img'] }}" alt="{{ $basket['name'] }}" loading="lazy" width="800" height="450">
+        <div class="basket-grid">
+          @foreach ($weeklyBaskets as $basket)
+            <article class="basket-card" wire:key="weekly-basket-card-{{ $basket['id'] }}" data-testid="weekly-basket-card-{{ $basket['id'] }}">
+              <button
+                type="button"
+                class="basket-card__media"
+                wire:click="openBasketDetail({{ $basket['id'] }})"
+                aria-label="View details for {{ $basket['name'] }}"
+              >
+                <img src="{{ $basket['img'] }}" alt="{{ $basket['name'] }}" loading="lazy" width="800" height="450">
+              </button>
+              <span class="basket-card__badge">{{ $basket['component_count'] }} products</span>
+              <h3>
+                <button type="button" class="basket-card__title-btn" wire:click="openBasketDetail({{ $basket['id'] }})">
+                  {{ $basket['name'] }}
                 </button>
-                <span class="basket-card__badge">{{ $basket['component_count'] }} products</span>
-                <h3>
-                  <button type="button" class="basket-card__title-btn" wire:click="openBasketDetail({{ $basket['id'] }})">
-                    {{ $basket['name'] }}
-                  </button>
-                </h3>
-                <p>{{ $basket['description'] }}</p>
-                @if (! empty($basket['preview_images']))
-                  <ul class="basket-card__previews" aria-hidden="true">
-                    @foreach ($basket['preview_images'] as $preview)
-                      <li><img src="{{ $preview }}" alt="" loading="lazy" width="48" height="48"></li>
-                    @endforeach
-                  </ul>
-                @endif
-                <div class="basket-card__buy">
-                  <p>
-                    <b>₹{{ $basket['price'] }}</b>
-                    @if (! empty($basket['mrp']) && $basket['mrp'] > $basket['price'])
-                      <s>₹{{ $basket['mrp'] }}</s>
-                    @endif
-                  </p>
-                  @auth
-                    @php
-                      $bQty = (int) (($basketQtyMap ?? [])[(int) $basket['id']] ?? 0);
-                    @endphp
-                    <div class="basket-card__action" data-basket-action="{{ $basket['id'] }}">
-                      @if ($bQty > 0)
-                        <div class="product-card__stepper" data-testid="weekly-basket-stepper-{{ $basket['id'] }}">
-                          <button type="button" aria-label="Remove one" data-basket-add="{{ $basket['id'] }}" data-delta="-1">
-                            <x-storefront.icon name="minus" class="icon-3" />
-                          </button>
-                          <span aria-live="polite">{{ $bQty }}</span>
-                          <button type="button" aria-label="Add one" data-basket-add="{{ $basket['id'] }}" data-delta="1">
-                            <x-storefront.icon name="plus" class="icon-3" />
-                          </button>
-                        </div>
-                      @else
-                        <button type="button" class="product-card__add" data-basket-add="{{ $basket['id'] }}" data-delta="1" data-testid="weekly-basket-add-{{ $basket['id'] }}">
-                          Add Basket
+              </h3>
+              <p>{{ $basket['description'] }}</p>
+              @if (! empty($basket['preview_images']))
+                <ul class="basket-card__previews" aria-hidden="true">
+                  @foreach ($basket['preview_images'] as $preview)
+                    <li><img src="{{ $preview }}" alt="" loading="lazy" width="48" height="48"></li>
+                  @endforeach
+                </ul>
+              @endif
+              <div class="basket-card__buy">
+                <p>
+                  <b>₹{{ $basket['price'] }}</b>
+                  @if (! empty($basket['mrp']) && $basket['mrp'] > $basket['price'])
+                    <s>₹{{ $basket['mrp'] }}</s>
+                  @endif
+                </p>
+                @auth
+                  @php
+                    $bQty = (int) (($basketQtyMap ?? [])[(int) $basket['id']] ?? 0);
+                  @endphp
+                  <div class="basket-card__action" data-basket-action="{{ $basket['id'] }}">
+                    @if ($bQty > 0)
+                      <div class="product-card__stepper" data-testid="weekly-basket-stepper-{{ $basket['id'] }}">
+                        <button type="button" aria-label="Remove one" data-basket-add="{{ $basket['id'] }}" data-delta="-1">
+                          <x-storefront.icon name="minus" class="icon-3" />
                         </button>
-                      @endif
-                    </div>
-                  @else
-                    <a class="btn btn-primary" href="{{ route('login') }}" data-testid="weekly-basket-login-{{ $basket['id'] }}">Sign in to add</a>
-                  @endauth
-                </div>
-              </article>
-            @endforeach
-          </div>
-        @endif
+                        <span aria-live="polite">{{ $bQty }}</span>
+                        <button type="button" aria-label="Add one" data-basket-add="{{ $basket['id'] }}" data-delta="1">
+                          <x-storefront.icon name="plus" class="icon-3" />
+                        </button>
+                      </div>
+                    @else
+                      <button type="button" class="product-card__add" data-basket-add="{{ $basket['id'] }}" data-delta="1" data-testid="weekly-basket-add-{{ $basket['id'] }}">
+                        Add Basket
+                      </button>
+                    @endif
+                  </div>
+                @else
+                  <a class="btn btn-primary" href="{{ route('login') }}" data-testid="weekly-basket-login-{{ $basket['id'] }}">Sign in to add</a>
+                @endauth
+              </div>
+            </article>
+          @endforeach
+        </div>
       </section>
+      @endif
     </div>
   </main>
 
@@ -408,7 +411,7 @@
 
   <section id="reasons" class="reasons" aria-labelledby="reasons-heading">
     <div class="wrap">
-      <p class="eyebrow">05 / Our promise</p>
+      <p class="eyebrow">{{ $hasWeeklyBaskets ? '05' : '04' }} / Our promise</p>
       <h2 id="reasons-heading" class="section-title">Why Choose {{ brand()->name() }}?</h2>
       <div class="reason-grid">
         <div class="reason">

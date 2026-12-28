@@ -222,32 +222,34 @@ class WalletLivewireFiltersTest extends TestCase
         $wallets->debit($user, 4100, WalletTransactionSource::OrderPayment, 'ui3-wv-2', 'Owner spent');
         $wallets->credit($other, 77700, WalletTransactionSource::AdminAdjustment, 'ui3-wv-other', 'Other secret');
 
-        // Unauthenticated webview request is rejected
-        $this->get(route('whatsapp.webview.wallet'))->assertStatus(401);
+        $ownerToken = app(\App\Services\WhatsAppLinkToken::class)->issue((string) $user->mobile_number);
+        $otherToken = app(\App\Services\WhatsAppLinkToken::class)->issue((string) $other->mobile_number);
 
-        // Authenticated webview user sees only their own data and Livewire filters work
-        $this->actingAs($user, 'webview');
+        // Missing/invalid token is rejected
+        $this->get('/m/invalid-token/wallet')->assertNotFound();
 
-        $component = Livewire::test(WebviewWallet::class)
-            ->assertSet('filter', 'all')
+        // Owner sees only their own data and URL filters work statelessly
+        $ownerAll = $this->get('/m/'.$ownerToken.'/wallet')
+            ->assertOk()
             ->assertSee('Paid from wallet')
             ->assertDontSee('₹777')
-            ->assertSeeHtml('wire:key="wallet-cancelled-details"')
-            ->assertSeeHtml('wire:ignore.self');
-        $this->assertSame(2, substr_count($component->html(), 'data-testid="wallet-row"'));
+            ->getContent();
+        $this->assertSame(2, substr_count($ownerAll, 'data-testid="wallet-row"'));
 
-        $component->call('setFilter', 'spent')
-            ->assertSee('Paid from wallet');
-        $this->assertSame(1, substr_count($component->html(), 'data-testid="wallet-row"'));
+        $ownerSpent = $this->get('/m/'.$ownerToken.'/wallet?filter=spent')
+            ->assertOk()
+            ->assertSee('Paid from wallet')
+            ->getContent();
+        $this->assertSame(1, substr_count($ownerSpent, 'data-testid="wallet-row"'));
 
-        $component->set('filter', 'invalid')
-            ->assertSet('filter', 'all');
-        $this->assertSame(2, substr_count($component->html(), 'data-testid="wallet-row"'));
+        $ownerInvalid = $this->get('/m/'.$ownerToken.'/wallet?filter=invalid')
+            ->assertOk()
+            ->getContent();
+        $this->assertSame(2, substr_count($ownerInvalid, 'data-testid="wallet-row"'));
 
         // Other customer cannot see owner's transactions
-        $this->actingAs($other, 'webview');
-
-        Livewire::test(WebviewWallet::class)
+        $this->get('/m/'.$otherToken.'/wallet')
+            ->assertOk()
             ->assertSee('₹777')
             ->assertDontSee('Paid from wallet');
     }

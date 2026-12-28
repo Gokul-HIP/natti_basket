@@ -16,7 +16,10 @@ abstract class TestCase extends BaseTestCase
         // Automated tests run under APP_ENV=testing and default to SandboxPaymentGateway
         // so suites never hit real Razorpay endpoints. Tests covering Razorpay override
         // payment.gateway to 'razorpay' with Http::fake().
-        config(['payment.gateway' => 'sandbox']);
+        config([
+            'payment.gateway' => 'sandbox',
+            'whatsapp.link_key' => config('whatsapp.link_key') ?: base64_encode(str_repeat('t', SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES)),
+        ]);
         $this->app->forgetInstance(PaymentGatewayInterface::class);
     }
 

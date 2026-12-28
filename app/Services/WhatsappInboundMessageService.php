@@ -22,7 +22,7 @@ class WhatsappInboundMessageService
     public function __construct(
         private readonly MobileNumberNormalizer $mobileNormalizer,
         private readonly CustomerPortalService $customerPortalService,
-        private readonly WhatsappOrderLinkService $orderLinkService,
+        private readonly WhatsAppLinkToken $linkTokens,
         private readonly WhatsJetClient $whatsJet,
     ) {}
 
@@ -116,28 +116,30 @@ class WhatsappInboundMessageService
             return;
         }
 
-        $issued = $this->orderLinkService->issue($customer, $phone);
+        $windowMinutes = max(1, (int) config('whatsjet.order_link_rate_limit_minutes', 2));
+        $rateLimitKey = 'whatsapp.link-rate-limit.'.$phone;
 
-        if ($issued === null) {
+        if (! Cache::add($rateLimitKey, true, now()->addMinutes($windowMinutes))) {
             $this->sendRepeatGreetingReply($phone);
 
             return;
         }
 
+        $token = $this->linkTokens->issue($phone);
         $cta = (array) config('whatsjet.order_cta', []);
 
         $sent = $this->whatsJet->sendCtaUrlMessage(
             $phone,
             (string) ($cta['body_text'] ?? ''),
             (string) ($cta['button_text'] ?? ''),
-            public_route('whatsapp.order-link', ['token' => $issued['token']]),
+            public_route('whatsapp.m.home', ['token' => $token]),
             $cta['header_text'] ?? null,
             $cta['footer_text'] ?? null,
         );
 
         if (! $sent) {
             // Let the customer's next greeting issue a fresh link instead of being rate limited.
-            $issued['link']->delete();
+            Cache::forget($rateLimitKey);
         }
     }
 

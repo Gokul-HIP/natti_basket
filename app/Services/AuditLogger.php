@@ -81,10 +81,10 @@ class AuditLogger
             'action' => $action,
             'subject_type' => $subject ? $subject::class : null,
             'subject_id' => $subject?->getKey(),
-            'target_label' => $targetLabel,
+            'target_label' => $targetLabel !== null ? WhatsAppLinkToken::maskUrls($targetLabel) : null,
             'previous_state' => $previousState !== null ? $this->sanitize($previousState) : null,
             'new_state' => $newState !== null ? $this->sanitize($newState) : null,
-            'reason' => $reason,
+            'reason' => $reason !== null ? WhatsAppLinkToken::maskUrls($reason) : null,
             'ip_address' => request()?->ip(),
             'created_at' => now(),
         ]);
@@ -107,7 +107,9 @@ class AuditLogger
                 continue;
             }
 
-            $clean[$key] = is_array($value) ? $this->sanitize($value) : $value;
+            $clean[$key] = is_array($value)
+                ? $this->sanitize($value)
+                : (is_string($value) ? WhatsAppLinkToken::maskUrls($value) : $value);
         }
 
         return $clean;

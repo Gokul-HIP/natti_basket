@@ -2,9 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Models\User;
 use App\Providers\AppServiceProvider;
 use App\Services\CustomerPortalService;
+use App\Services\WhatsAppLinkToken;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Middleware\TrustProxies;
@@ -29,9 +29,11 @@ class TrustedProxyHttpsTest extends TestCase
         parent::tearDown();
     }
 
-    private function webviewUser(): User
+    private function mPath(): string
     {
-        return app(CustomerPortalService::class)->registerFromWhatsapp('Proxy Customer', '+919876543210')->user;
+        app(CustomerPortalService::class)->registerFromWhatsapp('Proxy Customer', '+919876543210');
+
+        return '/m/'.app(WhatsAppLinkToken::class)->issue('+919876543210');
     }
 
     /**
@@ -46,17 +48,13 @@ class TrustedProxyHttpsTest extends TestCase
     {
         TrustProxies::at('*');
 
-        $html = $this->actingAs($this->webviewUser(), 'webview')
-            ->get('http://localhost/w', $this->forwardedHttps())
+        $html = $this->get('http://localhost'.$this->mPath(), $this->forwardedHttps())
             ->assertOk()
             ->getContent();
 
         $this->assertMatchesRegularExpression('#href="https://shop\.example\.com/webview/css/tokens\.css\?v=\d+"#', $html);
-        $this->assertMatchesRegularExpression('#src="https://shop\.example\.com/webview/js/layout\.js\?v=\d+"#', $html);
-        $this->assertMatchesRegularExpression('#data-update-uri="https://shop\.example\.com/livewire[^"]*/update"#', $html);
-        $this->assertMatchesRegularExpression('#<script src="https://shop\.example\.com/livewire[^"]*"#', $html);
-
-        $this->assertDoesNotMatchRegularExpression('#(?:href|src|data-update-uri)="http://#', $html, 'No http:// resource may remain on an https page.');
+        $this->assertMatchesRegularExpression('#src="https://shop\.example\.com/webview/js/m-app\.js\?v=\d+"#', $html);
+        $this->assertDoesNotMatchRegularExpression('#(?:href|src)="http://#', $html, 'No http:// resource may remain on an https page.');
     }
 
     public function test_razorpay_checkout_script_is_always_loaded_over_https(): void
@@ -71,9 +69,7 @@ class TrustedProxyHttpsTest extends TestCase
     {
         TrustProxies::flushState();
 
-        // Absolute URL on purpose: relative test URLs are prefixed with APP_URL from the developer's .env.
-        $html = $this->actingAs($this->webviewUser(), 'webview')
-            ->get('http://localhost/w', $this->forwardedHttps())
+        $html = $this->get('http://localhost'.$this->mPath(), $this->forwardedHttps())
             ->assertOk()
             ->getContent();
 
@@ -87,15 +83,13 @@ class TrustedProxyHttpsTest extends TestCase
         config(['app.url' => 'https://tunnel.example.com']);
         TrustProxies::at('*');
 
-        $html = $this->actingAs($this->webviewUser(), 'webview')
-            ->get('http://127.0.0.1:8000/w')
+        $html = $this->get('http://127.0.0.1:8000'.$this->mPath())
             ->assertOk()
             ->getContent();
 
         $this->assertMatchesRegularExpression('#href="http://127\.0\.0\.1:8000/webview/css/tokens\.css\?v=\d+"#', $html);
-        $this->assertMatchesRegularExpression('#data-update-uri="http://127\.0\.0\.1:8000/livewire[^"]*/update"#', $html);
         $this->assertStringNotContainsString('tunnel.example.com', $html);
-        $this->assertDoesNotMatchRegularExpression('#(?:href|src|data-update-uri)="https://#', preg_replace('#https://(fonts\.googleapis\.com)[^"]*#', '', $html));
+        $this->assertDoesNotMatchRegularExpression('#(?:href|src)="https://#', preg_replace('#https://(fonts\.googleapis\.com)[^"]*#', '', $html));
     }
 
     public function test_force_https_flag_is_off_by_default_and_forces_https_only_when_enabled(): void
@@ -107,7 +101,7 @@ class TrustedProxyHttpsTest extends TestCase
         $this->bootProviderAsIfServingARealRequest(forceHttps: true);
         $this->assertStringStartsWith('https://127.0.0.1:8000', url('/x'));
         $this->assertStringStartsWith('https://', asset('a.css'));
-        $this->assertStringStartsWith('https://', route('whatsapp.webview.home'));
+        $this->assertStringStartsWith('https://', route('whatsapp.m.home', ['token' => 'testtoken']));
     }
 
     public function test_force_https_is_ignored_in_console_and_testing(): void
@@ -120,9 +114,6 @@ class TrustedProxyHttpsTest extends TestCase
         $this->assertStringStartsWith('http://127.0.0.1:8000', url('/x'));
     }
 
-    /**
-     * The provider never forces https in console/testing, so present the app as a non-console, non-testing one.
-     */
     private function bootProviderAsIfServingARealRequest(
         bool $forceHttps,
         string $requestUrl = 'http://127.0.0.1:8000/x',
@@ -143,10 +134,7 @@ class TrustedProxyHttpsTest extends TestCase
 
         (new AppServiceProvider($this->app))->boot();
 
-        // Back to the testing environment so later requests behave like any other test request.
         $this->app->instance('env', 'testing');
-
-        // Outside a request the generator falls back to APP_URL; pin it to the request being simulated.
         $this->app['url']->setRequest($request);
     }
 
@@ -155,7 +143,7 @@ class TrustedProxyHttpsTest extends TestCase
      */
     public static function publicPages(): array
     {
-        return ['webview home' => ['/w'], 'storefront home' => ['/']];
+        return ['mobile home' => ['mobile'], 'storefront home' => ['/']];
     }
 
     #[DataProvider('publicPages')]
@@ -165,19 +153,15 @@ class TrustedProxyHttpsTest extends TestCase
 
         $this->assertStringStartsWith('https://tunnel.example.com', url('/x'));
         $this->assertStringStartsWith('https://tunnel.example.com', asset('a.css'));
-        $this->assertStringStartsWith('https://tunnel.example.com', route('whatsapp.webview.home'));
+        $this->assertStringStartsWith('https://tunnel.example.com', route('whatsapp.m.home', ['token' => 'testtoken']));
 
-        $html = $this->actingAs($this->webviewUser(), 'webview')
-            ->get('http://tunnel.example.com'.$path)
+        $target = $path === 'mobile' ? $this->mPath() : $path;
+        $html = $this->get('http://tunnel.example.com'.$target)
             ->assertOk()
             ->getContent();
 
         $this->assertMatchesRegularExpression('#href="https://tunnel\.example\.com/[^"]+\.css#', $html);
-        $this->assertDoesNotMatchRegularExpression('#(?:href|src|data-update-uri)="http://#', $html);
-
-        if ($path === '/w') {
-            $this->assertMatchesRegularExpression('#data-update-uri="https://tunnel\.example\.com/livewire[^"]*/update"#', $html);
-        }
+        $this->assertDoesNotMatchRegularExpression('#(?:href|src)="http://#', $html);
     }
 
     public function test_host_match_ignores_case_port_and_trailing_slash(): void
@@ -194,11 +178,11 @@ class TrustedProxyHttpsTest extends TestCase
 
             $this->assertStringStartsWith($expectedRoot, url('/x'));
             $this->assertStringStartsWith($expectedRoot, asset('a.css'));
-            $this->assertStringStartsWith($expectedRoot, route('whatsapp.webview.home'));
+            $this->assertStringStartsWith($expectedRoot, route('whatsapp.m.home', ['token' => 'testtoken']));
         }
 
-        $html = $this->actingAs($this->webviewUser(), 'webview')->get('http://127.0.0.1:8000/w')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#data-update-uri="http://127\.0\.0\.1:8000/livewire[^"]*/update"#', $html);
+        $html = $this->get('http://127.0.0.1:8000'.$this->mPath())->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#href="http://127\.0\.0\.1:8000/webview/css/tokens\.css\?v=\d+"#', $html);
 
         $storefront = $this->get('http://127.0.0.1:8000/')->assertOk()->getContent();
         $this->assertStringNotContainsString('tunnel.example.com', $storefront);
@@ -218,29 +202,26 @@ class TrustedProxyHttpsTest extends TestCase
 
         $this->assertStringStartsWith('https://127.0.0.1:8000', url('/x'));
 
-        $html = $this->actingAs($this->webviewUser(), 'webview')->get('http://127.0.0.1:8000/w')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#data-update-uri="https://127\.0\.0\.1:8000/livewire[^"]*/update"#', $html);
+        $html = $this->get('http://127.0.0.1:8000'.$this->mPath())->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#href="https://127\.0\.0\.1:8000/webview/css/tokens\.css\?v=\d+"#', $html);
     }
 
     public function test_cloudflare_visitor_https_from_a_trusted_proxy_gives_https_urls(): void
     {
         TrustProxies::at('*');
 
-        $html = $this->actingAs($this->webviewUser(), 'webview')
-            ->get('http://localhost/w', ['CF-Visitor' => '{"scheme":"https"}'])
+        $html = $this->get('http://localhost'.$this->mPath(), ['CF-Visitor' => '{"scheme":"https"}'])
             ->assertOk()
             ->getContent();
 
         $this->assertMatchesRegularExpression('#href="https://localhost/webview/css/tokens\.css\?v=\d+"#', $html);
-        $this->assertMatchesRegularExpression('#data-update-uri="https://localhost/livewire[^"]*/update"#', $html);
     }
 
     public function test_cloudflare_visitor_header_is_ignored_when_the_proxy_is_not_trusted(): void
     {
         TrustProxies::flushState();
 
-        $html = $this->actingAs($this->webviewUser(), 'webview')
-            ->get('http://localhost/w', ['CF-Visitor' => '{"scheme":"https"}'])
+        $html = $this->get('http://localhost'.$this->mPath(), ['CF-Visitor' => '{"scheme":"https"}'])
             ->assertOk()
             ->getContent();
 

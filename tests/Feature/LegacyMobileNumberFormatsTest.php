@@ -189,9 +189,11 @@ class LegacyMobileNumberFormatsTest extends TestCase
         $service->process($this->inbound('919845011111', 'wamid.STAFF1'));
 
         $this->assertSame($usersBefore, User::query()->count(), 'No duplicate account may be created for an existing number.');
-        $link = WhatsappOrderLink::query()->sole();
-        $this->assertSame($customer->customerProfile->id, $link->customer_profile_id);
-        $this->assertNotSame($staff->id, $link->customerProfile->user_id);
+        $this->assertSame(0, WhatsappOrderLink::query()->count(), 'Stateless /m links never write whatsapp_order_links.');
+
+        Http::assertSent(fn ($request): bool => ($request['phone_number'] ?? null) === '916381987483'
+            && str_contains((string) ($request['cta_url']['url'] ?? ''), '/m/'));
+        Http::assertNotSent(fn ($request): bool => ($request['phone_number'] ?? null) === '919845011111');
     }
 
     public function test_dry_run_reports_everything_and_changes_nothing(): void

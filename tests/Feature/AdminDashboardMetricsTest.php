@@ -475,6 +475,8 @@ class AdminDashboardMetricsTest extends TestCase
         ]);
     }
 
+    private static int $nextPincode = 560100;
+
     private function makeServiceArea(): ServiceArea
     {
         $city = City::query()->firstOrCreate(
@@ -486,9 +488,13 @@ class AdminDashboardMetricsTest extends TestCase
             ['is_active' => true],
         );
 
+        do {
+            $pincode = (string) (self::$nextPincode++);
+        } while (ServiceArea::query()->where('area_id', $area->id)->where('pincode', $pincode)->exists());
+
         return ServiceArea::query()->create([
             'area_id' => $area->id,
-            'pincode' => '5604'.str_pad((string) random_int(10, 99), 2, '0', STR_PAD_LEFT),
+            'pincode' => $pincode,
             'delivery_charge_paise' => 0,
             'is_active' => true,
         ])->fresh(['area.city']);
