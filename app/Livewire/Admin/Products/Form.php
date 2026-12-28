@@ -85,6 +85,8 @@ class Form extends Component
 
     public bool $nutrition_approved = false;
 
+    public bool $nutritionApprovedTouched = false;
+
     /** @var list<array{nutrition_type: string, value: string}> */
     public array $nutritionFacts = [];
 
@@ -448,6 +450,11 @@ class Form extends Component
         [$this->highlightIconUploads[$index], $this->highlightIconUploads[$index + 1]] = [$this->highlightIconUploads[$index + 1] ?? null, $this->highlightIconUploads[$index] ?? null];
     }
 
+    public function updatedNutritionApproved(): void
+    {
+        $this->nutritionApprovedTouched = true;
+    }
+
     public function addNutritionFact(): void
     {
         $this->nutritionFacts[] = [
@@ -606,6 +613,7 @@ class Form extends Component
                 $payload['nutrition_source_note'] = $this->nutrition_source_note;
                 $payload['nutrition_facts'] = $this->nutritionFacts;
                 $payload['nutrition_approved'] = $this->nutrition_approved;
+                $payload['nutrition_approved_confirmed'] = $this->nutritionApprovedTouched && $this->nutrition_approved;
             }
 
             if ($this->productId !== null) {
@@ -657,11 +665,20 @@ class Form extends Component
             return;
         }
 
-        session()->flash('naati_toast', [
-            'type' => 'success',
-            'title' => $this->productId ? 'Product Updated' : 'Product Created',
-            'message' => "{$saved->name} ({$saved->sku}) saved successfully.",
-        ]);
+        if ($service->lastNutritionAutoRevoked) {
+            session()->flash('naati_toast', [
+                'type' => 'warning',
+                'title' => 'Nutrition Approval Reset',
+                'message' => 'Nutrition values changed, so approval was reset. Tick Approved to publish.',
+            ]);
+            session()->flash('warning', 'Nutrition values changed, so approval was reset. Tick Approved to publish.');
+        } else {
+            session()->flash('naati_toast', [
+                'type' => 'success',
+                'title' => $this->productId ? 'Product Updated' : 'Product Created',
+                'message' => "{$saved->name} ({$saved->sku}) saved successfully.",
+            ]);
+        }
 
         $this->redirectRoute('admin.products.show', ['product' => $saved], navigate: true);
     }
@@ -734,6 +751,7 @@ class Form extends Component
         $this->nutrition_serving_basis = '';
         $this->nutrition_source_note = '';
         $this->nutrition_approved = false;
+        $this->nutritionApprovedTouched = false;
         $this->nutritionFacts = [];
         $this->packages = [];
         $this->addPackage();

@@ -496,6 +496,9 @@
                             class="h-4 w-4 rounded border-border-strong text-secondary"
                         />
                     </label>
+                    @error('nutrition_approved')
+                        <p class="text-body-sm text-danger font-medium" role="alert">{{ $message }}</p>
+                    @enderror
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <x-admin.select

@@ -413,15 +413,15 @@ class Phase9ProductExperienceTest extends TestCase
         $this->assertFalse($beetroot->hasApprovedNutrition());
         $this->assertCount(0, $beetroot->approvedNutritionFacts());
 
-        // Even if nutrition_approved = true with 0 facts, approvedNutritionFacts() stays empty
+        // PH2: Approving with 0 nutrition facts is rejected with a validation error on the checkbox
         Livewire::actingAs($this->admin)
             ->test(ProductForm::class, ['product' => $beetroot])
             ->set('nutrition_approved', true)
             ->call('save')
-            ->assertHasNoErrors();
+            ->assertHasErrors(['nutrition_approved']);
 
         $beetroot->refresh();
-        $this->assertTrue($beetroot->nutrition_approved);
+        $this->assertFalse($beetroot->nutrition_approved);
         $this->assertFalse($beetroot->hasApprovedNutrition());
         $this->assertCount(0, $beetroot->approvedNutritionFacts());
 

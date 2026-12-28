@@ -23,7 +23,7 @@ const standards = [
   { icon: "tractor", title: "Farm Fresh", desc: "Sourced from trusted local farmers and suppliers." },
 ];
 
-const tabs = [
+const allTabs = [
   ["love", "Why You'll Love It"],
   ["use", "How to Use"],
   ["store", "How to Store"],
@@ -41,7 +41,44 @@ let packIdx = 0;
 let qty = 1;
 let img = 0;
 let tab = "love";
+let descExpanded = false;
 let recipeId = null;
+
+function activeHighlights(item) {
+  return Array.isArray(item?.highlights) ? item.highlights.slice(0, 6) : [];
+}
+
+function visibleTabs(item) {
+  const hasHighlights = activeHighlights(item).length > 0;
+  return allTabs.filter(([id]) => id !== "love" || hasHighlights);
+}
+
+function formatDescriptionParagraphs(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  return text
+    .split(/\r?\n\s*\r?\n/)
+    .map((para) => para.trim())
+    .filter(Boolean)
+    .map((para) => `<p>${escapeHtml(para).replace(/\r?\n/g, "<br>")}</p>`)
+    .join("");
+}
+
+function syncDescriptionOverflow() {
+  const box = document.getElementById("product-description-text");
+  const btn = document.querySelector("[data-desc-toggle]");
+  if (!box || !btn) return;
+  if (descExpanded) {
+    btn.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    btn.textContent = "Show less";
+    return;
+  }
+  const overflows = box.scrollHeight > box.clientHeight + 2;
+  btn.hidden = !overflows;
+  btn.setAttribute("aria-expanded", "false");
+  btn.textContent = "Read more";
+}
 
 /** Same default-pack rule the cart uses to turn a storefront key into a package id. */
 function defaultPackIndex(packs) {
@@ -85,7 +122,13 @@ function render() {
   const cart = getCart();
   const saved = isInWishlist(product.id);
   const name = displayName(product);
-  const love = ["Fresh and naturally flavourful", "Carefully selected for quality", "Versatile for everyday cooking", "A great addition to traditional Indian recipes"];
+  const highlights = activeHighlights(product);
+  const tabs = visibleTabs(product);
+  if (!tabs.some(([id]) => id === tab)) {
+    tab = tabs[0]?.[0] || "use";
+  }
+  const descriptionText = product.description || product.blurb || "";
+  const descriptionHtml = formatDescriptionParagraphs(descriptionText);
   const use = ["Rinse under cool running water before use", "Trim ends and cut just before cooking", "Ideal for curries, sambar, palya and salads", "Cook on medium heat to keep natural flavour"];
   const store = ["Store in a cool, dry place away from sunlight", "Refrigerate after cutting and use within 2 days", "Keep away from moisture to avoid spoilage", "Best consumed within 3–5 days of delivery"];
   const details = [];
@@ -95,7 +138,7 @@ function render() {
   if (product.shelfLife) {
     details.push(`Shelf life: ${product.shelfLife}`);
   }
-  const panel = { love, use, store, details }[tab];
+  const panel = tab === "love" ? [] : ({ use, store, details }[tab] || []);
   const recipe = (product.recipes || []).find((item) => item.id === recipeId) || null;
 
   document.title = `${product.name} — ${window.NAATI_BRAND?.name || "Naati Fresh"}`;
@@ -121,7 +164,7 @@ function render() {
       <div class="buy-card">
         <p class="stock-line"><span class="product-card__dot"></span> In Stock • Ready for morning dispatch</p>
         <h1>${escapeHtml(name)}</h1>
-        <p class="muted">${escapeHtml(product.blurb)}</p>
+       
         <div class="price-band">
           <span class="price-band__now">₹${pack.price}</span>
           ${pack.mrp ? `<span class="price-band__mrp">₹${pack.mrp}</span>` : ""}
@@ -148,6 +191,10 @@ function render() {
           <button type="button" data-buy="${escapeHtml(cartKey)}">${icon("zap", "icon-4")} Buy Now</button>
         </div>
         <div class="dispatch-note"><span class="dispatch-note__icon">${icon("truck", "icon-4")}</span><p>Fresh vegetables delivered to your doorstep.</p><span>Morning Slot 7 AM</span></div>
+         ${descriptionHtml ? `<div class="product-desc">
+          <div id="product-description-text" class="product-desc__body${descExpanded ? " is-expanded" : " is-clamped"}" data-testid="product-description">${descriptionHtml}</div>
+          <button type="button" class="product-desc__toggle" data-desc-toggle data-testid="product-description-toggle" aria-expanded="${descExpanded ? "true" : "false"}" aria-controls="product-description-text" hidden>${descExpanded ? "Show less" : "Read more"}</button>
+        </div>` : ""}
       </div>
     </section>
     <section class="section-block">
@@ -158,7 +205,7 @@ function render() {
     </section>
     <section class="plain-card detail-tabs">
       <div class="line-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${tab === id}" data-tab="${id}">${label}</button>`).join("")}</div>
-      <div role="tabpanel" id="panel-${tab}" aria-labelledby="tab-${tab}" class="tab-panel">${panel.map(checks).join("")}${tab === "use" ? recipesHtml(product.recipes) : ""}${tab === "details" ? nutritionHtml(product.nutrition) : ""}</div>
+      <div role="tabpanel" id="panel-${tab}" aria-labelledby="tab-${tab}" class="tab-panel">${tab === "love" ? productHighlightsHtml(highlights) : panel.map(checks).join("")}${tab === "use" ? recipesHtml(product.recipes) : ""}${tab === "details" ? nutritionHtml(product.nutrition) : ""}</div>
     </section>
     ${related.length > 0 ? `<section class="section-block" data-testid="related-products">
       <div class="section-head"><div><p class="eyebrow">02 / Fresh pairings</p><h2>You May Also Like</h2></div><a href="/#products">View All ${icon("arrow-right", "icon-4")}</a></div>
@@ -167,12 +214,35 @@ function render() {
   </div>
   ${recipe ? recipeDialog(recipe) : ""}`;
   fillIcons(document.getElementById("main"));
+  window.requestAnimationFrame(syncDescriptionOverflow);
   if (recipe) {
     document.body.style.overflow = "hidden";
     bindLayer(document.getElementById("recipe-dialog")).open();
   } else {
     document.body.style.overflow = "";
   }
+}
+
+function productHighlightsHtml(highlights) {
+  if (!Array.isArray(highlights) || highlights.length === 0) return "";
+  const list = highlights.slice(0, 6);
+  const items = list.map((item) => {
+    const desc = item.description || item.body || "";
+    const iconHtml = item.icon_url
+      ? `<img src="${escapeHtml(item.icon_url)}" alt="" width="20" height="20" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-flex';"><span class="product-highlights__fallback" style="display:none">${icon("leaf", "icon-4")}</span>`
+      : `<span class="product-highlights__fallback">${icon("leaf", "icon-4")}</span>`;
+    return `<article class="product-highlights__item">
+      <span class="product-highlights__icon" aria-hidden="true">${iconHtml}</span>
+      <div class="product-highlights__copy">
+        <p class="product-highlights__title">${escapeHtml(item.title || "")}</p>
+        ${desc ? `<p class="product-highlights__desc">${escapeHtml(desc)}</p>` : ""}
+      </div>
+    </article>`;
+  }).join("");
+
+  return `<section class="product-highlights" aria-label="Product highlights" data-testid="product-highlights">
+    ${items}
+  </section>`;
 }
 
 /**
@@ -313,8 +383,33 @@ function init() {
   mountChrome({ home: false });
   const packs = packsFor(product);
   packIdx = defaultPackIndex(packs);
+  const initialTabs = visibleTabs(product);
+  tab = initialTabs[0]?.[0] || "use";
   render();
+  window.addEventListener("resize", syncDescriptionOverflow, { passive: true });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(syncDescriptionOverflow);
+  }
   document.getElementById("main").addEventListener("click", (event) => {
+    const descToggle = event.target.closest("[data-desc-toggle]");
+    if (descToggle) {
+      descExpanded = !descExpanded;
+      const box = document.getElementById("product-description-text");
+      if (box) {
+        box.classList.toggle("is-expanded", descExpanded);
+        box.classList.toggle("is-clamped", !descExpanded);
+        if (!descExpanded) {
+          const rect = box.getBoundingClientRect();
+          if (rect.top < 0) {
+            const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            box.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+          }
+        }
+      }
+      descToggle.setAttribute("aria-expanded", descExpanded ? "true" : "false");
+      descToggle.textContent = descExpanded ? "Show less" : "Read more";
+      return;
+    }
     const wish = event.target.closest("[data-wish]");
     const image = event.target.closest("[data-img]");
     const pack = event.target.closest("[data-pack]");

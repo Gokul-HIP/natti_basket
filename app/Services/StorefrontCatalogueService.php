@@ -340,9 +340,15 @@ class StorefrontCatalogueService
     {
         $card = $this->toCardPayload($product);
         $card['highlights'] = $product->activeHighlights
+            ->sortBy([['display_order', 'asc'], ['id', 'asc']])
+            ->take(6)
             ->map(fn ($highlight): array => [
-                'title' => $highlight->title,
+                'title' => (string) $highlight->title,
+                'description' => (string) ($highlight->description ?? ''),
                 'body' => (string) ($highlight->description ?? ''),
+                'icon_url' => $highlight->icon_path
+                    ? $this->publicImageUrl((string) $highlight->icon_path)
+                    : null,
             ])
             ->values()
             ->all();

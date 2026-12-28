@@ -36,6 +36,8 @@ class ProductService
         return $candidate;
     }
 
+    public bool $lastNutritionAutoRevoked = false;
+
     /**
      * @param  array<string, mixed>  $data
      * @param  list<array{path: string, mime: string, size: int, original_name: string, is_primary: bool}>  $imageSpecs
@@ -288,18 +290,18 @@ class ProductService
                 $nutritionDataChanged = true;
             }
 
+            $existingFactsCollection = $locked->nutritionFacts()->get();
             if ($nutritionFacts !== null) {
-                $existingFactsMap = $locked->nutritionFacts()
-                    ->orderBy('nutrition_type')
-                    ->get()
+                $existingFactsMap = $existingFactsCollection
                     ->mapWithKeys(fn (ProductNutritionFact $f): array => [
                         $f->nutrition_type->value => $this->normalizeDecimalString($f->formattedValue()),
                     ])
+                    ->sortKeys()
                     ->all();
 
                 $incomingFactsMap = collect($nutritionFacts)
                     ->mapWithKeys(fn (array $f): array => [
-                        $f['nutrition_type'] => $this->normalizeDecimalString($f['value']),
+                        $f['nutrition_type'] => $this->normalizeDecimalString((string) $f['value']),
                     ])
                     ->sortKeys()
                     ->all();
@@ -309,10 +311,26 @@ class ProductService
                 }
             }
 
-            if ($nutritionDataChanged) {
+            $effectiveFactsCount = $nutritionFacts !== null
+                ? count($nutritionFacts)
+                : $existingFactsCollection->count();
+
+            $hasApprovalKey = array_key_exists('nutrition_approved', $data);
+            $requestedApproved = $hasApprovalKey ? (bool) $data['nutrition_approved'] : $previousApproved;
+            $explicitlyConfirmed = (bool) ($data['nutrition_approved_confirmed'] ?? false);
+            $autoRevoked = false;
+
+            if ($requestedApproved && $effectiveFactsCount === 0) {
+                throw ValidationException::withMessages([
+                    'nutrition_approved' => 'Add at least one nutrition fact before approving.',
+                ]);
+            }
+
+            if ($nutritionDataChanged && $previousApproved && ! ($requestedApproved && $explicitlyConfirmed)) {
                 $nextApproved = false;
-            } elseif (array_key_exists('nutrition_approved', $data)) {
-                $nextApproved = (bool) $data['nutrition_approved'];
+                $autoRevoked = true;
+            } elseif ($hasApprovalKey) {
+                $nextApproved = $requestedApproved;
             } else {
                 $nextApproved = $previousApproved;
             }
@@ -417,9 +435,11 @@ class ProductService
             return [
                 'product' => $locked->fresh(['category', 'images', 'primaryImage', 'packages']),
                 'previous_approved' => $previousApproved,
-                'auto_revoked' => $nutritionDataChanged && $previousApproved,
+                'auto_revoked' => $autoRevoked,
             ];
         });
+
+        $this->lastNutritionAutoRevoked = (bool) $result['auto_revoked'];
 
         /** @var Product $updated */
         $updated = $result['product'];
