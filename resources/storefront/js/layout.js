@@ -94,7 +94,7 @@ function headerHtml(home, address, { nav: showNav = false, activeNav = null } = 
 
   const brand = brandInfo();
   const logoInner = brand.logoUrl
-    ? `<img src="${escapeHtml(brand.logoUrl)}" alt="${escapeHtml(brand.name)}" class="logo__img">`
+    ? `<img src="${escapeHtml(brand.logoUrl)}" alt="${escapeHtml(brand.name)}" class="logo__img" width="92" height="46" fetchpriority="high">`
     : `${icon("leaf", "icon-5")} ${escapeHtml(brand.name.toUpperCase())}`;
 
   return `<div class="wrap site-header__bar">
@@ -145,8 +145,10 @@ function setCount(link, count) {
       link.append(badge);
     }
     badge.textContent = String(count);
+    badge.hidden = false;
   } else if (badge) {
-    badge.remove();
+    badge.textContent = "0";
+    badge.hidden = true;
   }
 }
 
@@ -283,7 +285,20 @@ export function mountChrome({ home = false, nav = false, activeNav = null } = {}
   if (header) {
     header.classList.add("site-header");
     if (home) header.classList.add("site-header--home");
-    header.innerHTML = headerHtml(home, address, { nav, activeNav });
+    const isSsr = header.dataset.ssr === "1" && header.querySelector(".site-header__bar");
+    if (!isSsr) {
+      header.innerHTML = headerHtml(home, address, { nav, activeNav });
+    } else if ((home || nav) && !header.querySelector(".category-nav")) {
+      const navHtml = HOME_NAV.filter(featureEnabledFor).map((item) => {
+        const href = item.href || (item.hash ? `/#${item.hash}` : "/");
+        const sectionAttrs = item.href
+          ? ""
+          : ` data-section="${escapeHtml(item.sectionId)}" data-hash="${escapeHtml(item.hash)}"`;
+        const current = !home && activeNav === item.name ? ' aria-current="page"' : "";
+        return `<a href="${href}" data-nav="${escapeHtml(item.name)}"${sectionAttrs}${current} data-testid="nav-category-${escapeHtml(item.name)}">${escapeHtml(item.name)}</a>`;
+      }).join("");
+      header.insertAdjacentHTML("beforeend", `<nav class="wrap category-nav" aria-label="Product categories" data-testid="header-category-nav">${navHtml}</nav>`);
+    }
     mountWishlistIndicator();
     if (home) {
       bindCategoryNav();

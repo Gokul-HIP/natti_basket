@@ -18,13 +18,14 @@
     <script>
         window.NAATI_BRAND = @json(['name' => brand()->name(), 'logoUrl' => brand()->logoUrl()]);
         window.NAATI_FEATURES = @json(['blog' => \App\Models\Blog::featureEnabled()]);
+        window.__ASSET_V = @json(['sheet-drag' => storefront_asset('storefront/js/sheet-drag.js')]);
+        (function(){var r=document.documentElement;if(!r.dataset.input)r.dataset.input='pointer';var sp=function(){r.dataset.input='pointer';};['pointerdown','touchstart','mousedown'].forEach(function(t){document.addEventListener(t,sp,{capture:true,passive:true});});document.addEventListener('keydown',function(e){if(e.key==='Tab'||e.key==='Enter'||e.key===' '||e.key==='Escape'||e.key.indexOf('Arrow')===0)r.dataset.input='keyboard';},{capture:true,passive:true});})();
     </script>
     @foreach (($styles ?? ['tokens', 'base', 'layout', 'components', 'pages']) as $sheet)
-        {{-- Outstanding requirement: publish resources/storefront/css → public/storefront/css (or add a Vite entry) before browser load works. --}}
-        <link rel="stylesheet" href="{{ asset('storefront/css/'.$sheet.'.css') }}">
+        <link rel="stylesheet" href="{{ storefront_asset('storefront/css/'.$sheet.'.css') }}">
     @endforeach
     @if (request()->routeIs('storefront.home') && brand()->hasLogo() && brand()->introEnabled())
-        <link rel="stylesheet" href="{{ asset('storefront/css/logo-intro.css') }}">
+        <link rel="stylesheet" href="{{ storefront_asset('storefront/css/logo-intro.css') }}">
     @endif
     @livewireStyles
 </head>
@@ -40,21 +41,20 @@
 
     {{ $slot }}
 
-    <script type="module" src="{{ asset('storefront/js/ui-dialog.js') }}"></script>
-    <script type="module" src="{{ asset('storefront/js/ui-select.js') }}?v={{ @filemtime(public_path('storefront/js/ui-select.js')) ?: 1 }}"></script>
-    <script type="module" src="{{ asset('storefront/js/support-uploader.js') }}?v={{ @filemtime(public_path('storefront/js/support-uploader.js')) ?: 1 }}"></script>
-    <script type="module" src="{{ asset('storefront/js/support-chat.js') }}?v={{ @filemtime(public_path('storefront/js/support-chat.js')) ?: 1 }}"></script>
-    <script type="module" src="{{ asset('storefront/js/ui-lightbox.js') }}?v={{ @filemtime(public_path('storefront/js/ui-lightbox.js')) ?: 1 }}"></script>
+    <script type="module" src="{{ storefront_asset('storefront/js/ui-dialog.js') }}"></script>
+    <script type="module" src="{{ storefront_asset('storefront/js/ui-select.js') }}"></script>
+    <script type="module" src="{{ storefront_asset('storefront/js/support-uploader.js') }}"></script>
+    <script type="module" src="{{ storefront_asset('storefront/js/support-chat.js') }}"></script>
+    <script type="module" src="{{ storefront_asset('storefront/js/ui-lightbox.js') }}"></script>
     @if (! empty($realtime))
-        <script type="module" src="{{ asset('storefront/js/support-realtime.js') }}?v={{ @filemtime(public_path('storefront/js/support-realtime.js')) ?: 1 }}"></script>
+        <script type="module" src="{{ storefront_asset('storefront/js/support-realtime.js') }}"></script>
         @include('partials.echo-bootstrap')
     @endif
     @if (! empty($pageScript))
-        {{-- Outstanding requirement: publish resources/storefront/js → public/storefront/js so ES modules resolve. --}}
-        <script type="module" src="{{ asset('storefront/js/pages/'.$pageScript.'.js') }}"></script>
+        <script type="module" src="{{ storefront_asset('storefront/js/pages/'.$pageScript.'.js') }}"></script>
     @endif
     @if (request()->routeIs('storefront.home'))
-        <script type="module" src="{{ asset('storefront/js/scroll-rise.js') }}"></script>
+        <script type="module" src="{{ storefront_asset('storefront/js/scroll-rise.js') }}"></script>
     @endif
     @livewireScripts
 </body>

@@ -27,6 +27,8 @@ class Cart extends Component
 
     public ?int $lineDetailSourceItemId = null;
 
+    public int $lineDetailQuantity = 1;
+
     public function increase(int $itemId, CartService $carts): void
     {
         $this->adjustQuantity($itemId, 1, $carts);
@@ -130,6 +132,7 @@ class Cart extends Component
         $this->lineDetailSourceItemId = $itemId;
         $this->lineDetailProductId = (int) $detail['productId'];
         $this->lineDetailPackageId = is_numeric($selected['id'] ?? null) ? (int) $selected['id'] : null;
+        $this->lineDetailQuantity = 1;
     }
 
     public function closeLineDetail(): void
@@ -137,6 +140,28 @@ class Cart extends Component
         $this->lineDetailProductId = null;
         $this->lineDetailPackageId = null;
         $this->lineDetailSourceItemId = null;
+        $this->lineDetailQuantity = 1;
+    }
+
+    public function incrementLineDetailQty(StorefrontCatalogueService $catalogue, CartService $carts): void
+    {
+        if ($this->lineDetailProductId === null || $this->lineDetailPackageId === null) {
+            return;
+        }
+        $detail = $this->buildLineDetailPayload($this->lineDetailProductId, $catalogue, $carts);
+        $pack = collect($detail['packs'] ?? [])->firstWhere('id', $this->lineDetailPackageId);
+        $max = (int) ($pack['maxUnits'] ?? 0);
+        if ($max > 0 && $this->lineDetailQuantity >= $max) {
+            return;
+        }
+        $this->lineDetailQuantity++;
+    }
+
+    public function decrementLineDetailQty(): void
+    {
+        if ($this->lineDetailQuantity > 1) {
+            $this->lineDetailQuantity--;
+        }
     }
 
     public function selectLinePackage(int $packageId, StorefrontCatalogueService $catalogue, CartService $carts): void
@@ -152,6 +177,20 @@ class Cart extends Component
         }
 
         $this->lineDetailPackageId = $packageId;
+        $this->lineDetailQuantity = 1;
+    }
+
+    public function addProductPackage(
+        int $productId,
+        int $packageId,
+        int $quantity,
+        CartService $carts,
+        StorefrontCatalogueService $catalogue,
+    ): void {
+        $this->lineDetailProductId = $productId;
+        $this->lineDetailPackageId = $packageId;
+        $this->lineDetailQuantity = max(1, $quantity);
+        $this->addLinePackage($carts, $catalogue);
     }
 
     public function addLinePackage(CartService $carts, StorefrontCatalogueService $catalogue): void
@@ -182,7 +221,7 @@ class Cart extends Component
         }
 
         try {
-            $carts->add($user, $this->lineDetailProductId, $this->lineDetailPackageId, 1);
+            $carts->add($user, $this->lineDetailProductId, $this->lineDetailPackageId, max(1, $this->lineDetailQuantity));
             $summary = $carts->summarizeForUser($user);
             $this->dispatchCartUpdated($summary);
             $this->closeLineDetail();

@@ -13,7 +13,7 @@
         window.NAATI_BRAND = @json(['name' => brand()->name(), 'logoUrl' => brand()->logoUrl()]);
     </script>
     @foreach (['tokens', 'base', 'layout', 'components', 'pages', 'auth-pages'] as $sheet)
-        <link rel="stylesheet" href="{{ asset('storefront/css/'.$sheet.'.css') }}">
+        <link rel="stylesheet" href="{{ storefront_asset('storefront/css/'.$sheet.'.css') }}">
     @endforeach
 </head>
 <body class="page-body page-body--auth page-login">

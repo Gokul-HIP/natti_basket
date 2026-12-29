@@ -66,3 +66,27 @@ if (! function_exists('mUrl')) {
         return $url;
     }
 }
+
+if (! function_exists('storefront_asset')) {
+    /**
+     * Build a root-relative cache-busted URL for a static file under public/ (e.g. storefront/* or webview/*).
+     * Caches filemtime per request and falls back to no query string if the file is missing.
+     */
+    function storefront_asset(string $path): string
+    {
+        static $versions = [];
+
+        $relative = ltrim($path, '/');
+        $url = asset($relative);
+
+        if (! array_key_exists($relative, $versions)) {
+            $full = public_path($relative);
+            $mtime = is_file($full) ? @filemtime($full) : false;
+            $versions[$relative] = is_int($mtime) && $mtime > 0 ? $mtime : null;
+        }
+
+        $version = $versions[$relative];
+
+        return $version !== null ? $url.'?v='.$version : $url;
+    }
+}

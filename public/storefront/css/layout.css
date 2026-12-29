@@ -7,6 +7,7 @@
   position: sticky;
   top: 0;
   z-index: 30;
+  min-height: 64px;
   border-bottom-width: 1px;
   background: color-mix(in oklch, var(--background) 90%, transparent);
   backdrop-filter: blur(8px);

@@ -16,5 +16,5 @@
         </div>
         <button type="button" class="nf-intro__skip">Skip intro</button>
     </div>
-    <script type="module" src="{{ asset('storefront/js/logo-intro.js') }}"></script>
+    <script type="module" src="{{ storefront_asset('storefront/js/logo-intro.js') }}"></script>
 @endif

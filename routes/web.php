@@ -9,6 +9,7 @@ use App\Http\Controllers\Storefront\BlogImageController as StorefrontBlogImageCo
 use App\Http\Controllers\Storefront\CartController as StorefrontCartController;
 use App\Http\Controllers\Storefront\CatalogueMediaController as StorefrontCatalogueMediaController;
 use App\Http\Controllers\Storefront\ProductsApiController as StorefrontProductsApiController;
+use App\Http\Controllers\Storefront\StorefrontProductDetailApiController;
 use App\Http\Controllers\Storefront\ReferralLinkController;
 use App\Http\Controllers\Storefront\SearchSuggestController as StorefrontSearchSuggestController;
 use App\Http\Controllers\Storefront\WishlistController as StorefrontWishlistController;
@@ -136,6 +137,13 @@ Route::livewire('/', StorefrontHome::class)->name('storefront.home');
 Route::get('/api/storefront/products', StorefrontProductsApiController::class)
     ->middleware('throttle:60,1')
     ->name('api.storefront.products');
+Route::get('/api/storefront/products/line-details', [StorefrontProductDetailApiController::class, 'batch'])
+    ->middleware('throttle:60,1')
+    ->name('api.storefront.products.line-details');
+Route::get('/api/storefront/products/{productId}/line-detail', StorefrontProductDetailApiController::class)
+    ->whereNumber('productId')
+    ->middleware('throttle:60,1')
+    ->name('api.storefront.products.line-detail');
 Route::get('/api/storefront/search/suggest', StorefrontSearchSuggestController::class)
     ->middleware('throttle:60,1')
     ->name('api.storefront.search.suggest');
