@@ -388,4 +388,32 @@ class StorefrontSf3FixesTest extends TestCase
         $this->assertSame($shopCss, (string) file_get_contents(public_path('storefront/css/shop-pages.css')));
         $this->assertSame($pagesCss, (string) file_get_contents(public_path('storefront/css/pages.css')));
     }
+
+    public function test_th1_tap_highlight_touch_action_selection_and_focus_visible(): void
+    {
+        $baseCss = (string) file_get_contents(resource_path('storefront/css/base.css'));
+
+        // Tap highlight removed globally
+        $this->assertStringContainsString('-webkit-tap-highlight-color: transparent;', $baseCss);
+        $this->assertMatchesRegularExpression('/html\s*\{[^}]*-webkit-tap-highlight-color:\s*transparent;/s', $baseCss);
+
+        // Interactive controls use touch-action: manipulation and user-select: none, while inputs stay selectable
+        $this->assertStringContainsString('touch-action: manipulation;', $baseCss);
+        $this->assertStringContainsString('-webkit-touch-callout: none;', $baseCss);
+        $this->assertStringContainsString('user-select: text;', $baseCss);
+        $this->assertDoesNotMatchRegularExpression('/\bbody\s*\{[^}]*user-select:\s*none/s', $baseCss);
+
+        // Images and SVGs are not draggable/selectable
+        $this->assertMatchesRegularExpression('/img,\s*svg\s*\{[^}]*-webkit-user-drag:\s*none;[^}]*user-select:\s*none;/s', $baseCss);
+
+        // Brand-coloured ::selection
+        $this->assertMatchesRegularExpression('/::selection\s*\{[^}]*var\(--primary\)/s', $baseCss);
+
+        // Accessible keyboard focus retained; mouse/touch focus hidden
+        $this->assertMatchesRegularExpression('/:focus-visible\s*\{[^}]*outline:\s*1px solid var\(--ring\);/s', $baseCss);
+        $this->assertMatchesRegularExpression('/:focus:not\(:focus-visible\)\s*\{[^}]*outline:\s*none;/s', $baseCss);
+
+        // Mirror matches byte-for-byte
+        $this->assertSame($baseCss, (string) file_get_contents(public_path('storefront/css/base.css')));
+    }
 }

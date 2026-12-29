@@ -5,6 +5,7 @@ import { mountChrome } from "../layout.js";
 import { renderProductAction, renderProductCard } from "../product-card.js";
 import { subscribeStore } from "../store.js";
 import { isInWishlist, toggleWishlist } from "../wishlist.js";
+import { attachSheetDrag } from "../sheet-drag.js";
 
 const SORT_LABELS = {
   featured: "Featured",
@@ -936,6 +937,7 @@ function initHome() {
   let sfActiveKind = null;
   let sfPopoverRaf = 0;
   let sfPopoverListenersBound = false;
+  let sfDragCleanup = { filter: null, sort: null };
 
   function setFilterOpenAria(kind, isOpen) {
     const sel = kind === "sort" ? "[data-sf-open-sort]" : "[data-sf-open-filter]";
@@ -1068,17 +1070,36 @@ function initHome() {
     setFilterOpenAria(kind, true);
 
     if (isPopover) {
+      if (sfDragCleanup[kind]) {
+        sfDragCleanup[kind]();
+        sfDragCleanup[kind] = null;
+      }
       positionSfPopover();
       bindSfPopoverListeners();
     } else {
       unbindSfPopoverListeners();
       clearPopoverInlineStyle(sheet);
       document.body.style.overflow = "hidden";
+      if (sfDragCleanup[kind]) sfDragCleanup[kind]();
+      sfDragCleanup[kind] = attachSheetDrag({
+        sheet,
+        panel: sheet.querySelector(".sf-sheet__panel"),
+        backdrop: sheet.querySelector(".sf-sheet__backdrop"),
+        handle: sheet.querySelector(".sf-sheet__head"),
+        scrollEl: sheet.querySelector(".sf-sheet__body"),
+        onClose: (opts) => closeSfSheet(kind, opts),
+        isEnabled: () => !sheet.classList.contains("sf-sheet--popover") && (!sfDesktopMedia || !sfDesktopMedia.matches),
+      });
     }
 
     const panel = sheet.querySelector(".sf-sheet__panel");
-    const firstFocusable = panel ? getFocusableIn(panel)[0] : null;
-    (firstFocusable || panel)?.focus();
+    const isKb = document.documentElement.dataset.input === "keyboard";
+    if (isKb) {
+      const firstFocusable = panel ? getFocusableIn(panel)[0] : null;
+      (firstFocusable || panel)?.focus();
+    } else {
+      panel?.focus?.({ preventScroll: true });
+    }
   }
 
   function closeSfSheet(kind, { immediate = false, returnFocus = true } = {}) {
@@ -1089,14 +1110,23 @@ function initHome() {
     if (kind === "filter") {
       unbindSfPopoverListeners();
     }
+    if (sfDragCleanup[kind]) {
+      sfDragCleanup[kind]();
+      sfDragCleanup[kind] = null;
+    }
     const finish = () => {
+      if (document.activeElement && sheet.contains(document.activeElement)) {
+        document.activeElement.blur?.();
+      }
       sheet.hidden = true;
       sheet.classList.remove("is-closing");
       clearPopoverInlineStyle(sheet);
       setFilterOpenAria(kind, false);
       if (sfActiveKind === kind) sfActiveKind = null;
       if (!isPopover) document.body.style.overflow = "";
-      if (returnFocus) sfSheetOpener?.focus?.();
+      if (returnFocus && document.documentElement.dataset.input === "keyboard") {
+        sfSheetOpener?.focus?.();
+      }
     };
     const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (immediate || reduced) {
