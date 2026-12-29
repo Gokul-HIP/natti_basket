@@ -305,4 +305,33 @@ class StorefrontWeeklyBasketsTest extends TestCase
             ['quantity_on_hand' => $onHand, 'reserved_quantity' => '0.000', 'is_active' => true],
         );
     }
+
+    public function test_wb1_weekly_basket_client_sheet_drag_and_responsive_css(): void
+    {
+        $homeBlade = (string) file_get_contents(resource_path('views/storefrontend/pages/home.blade.php'));
+        $this->assertStringContainsString('id="weekly-basket-sheet"', $homeBlade);
+        $this->assertStringContainsString('id="naati-weekly-baskets-data"', $homeBlade);
+        $this->assertStringContainsString('data-wb-open', $homeBlade);
+        $this->assertStringContainsString('data-wb-close', $homeBlade);
+        $this->assertStringContainsString('data-wb-handle', $homeBlade);
+        $this->assertStringContainsString('aria-labelledby="wb-sheet-title"', $homeBlade);
+        $this->assertStringContainsString('data-testid="wb-sheet-footer"', $homeBlade);
+        $this->assertStringNotContainsString('wire:click="openBasketDetail(', $homeBlade);
+
+        $pagesCss = (string) file_get_contents(resource_path('storefront/css/pages.css'));
+        $this->assertStringContainsString('max-height: 90dvh;', $pagesCss);
+        $this->assertStringContainsString('overscroll-behavior: contain;', $pagesCss);
+        $this->assertStringContainsString('.wb-sheet__footer', $pagesCss);
+        $this->assertStringContainsString('position: sticky;', $pagesCss);
+        $this->assertStringContainsString('aspect-ratio: 16 / 10;', $pagesCss);
+        $this->assertStringContainsString('safe-area-inset-bottom', $pagesCss);
+        $this->assertStringContainsString('.wb-sheet__head *', $pagesCss);
+        $this->assertSame($pagesCss, (string) file_get_contents(public_path('storefront/css/pages.css')));
+
+        $homeJs = (string) file_get_contents(resource_path('storefront/js/pages/home.js'));
+        $this->assertStringContainsString('function bindWeeklyBasketSheet()', $homeJs);
+        $this->assertStringContainsString('attachSheetDrag({', $homeJs);
+        $this->assertStringContainsString('installGhostClick', $homeJs);
+        $this->assertSame($homeJs, (string) file_get_contents(public_path('storefront/js/pages/home.js')));
+    }
 }

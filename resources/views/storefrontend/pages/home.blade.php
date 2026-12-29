@@ -559,14 +559,14 @@
               <button
                 type="button"
                 class="basket-card__media"
-                wire:click="openBasketDetail({{ $basket['id'] }})"
+                data-wb-open="{{ $basket['id'] }}"
                 aria-label="View details for {{ $basket['name'] }}"
               >
                 <img src="{{ $basket['img'] }}" alt="{{ $basket['name'] }}" loading="lazy" width="800" height="450">
               </button>
               <span class="basket-card__badge">{{ $basket['component_count'] }} products</span>
               <h3>
-                <button type="button" class="basket-card__title-btn" wire:click="openBasketDetail({{ $basket['id'] }})">
+                <button type="button" class="basket-card__title-btn" data-wb-open="{{ $basket['id'] }}">
                   {{ $basket['name'] }}
                 </button>
               </h3>
@@ -617,6 +617,56 @@
       @endif
     </div>
   </main>
+
+  @if ($hasWeeklyBaskets)
+    <script type="application/json" id="naati-weekly-baskets-data" wire:ignore>@json($weeklyBaskets)</script>
+    <div
+      id="weekly-basket-sheet"
+      class="dialog wb-sheet"
+      data-testid="weekly-basket-sheet"
+      data-authenticated="{{ auth()->check() ? '1' : '0' }}"
+      data-login-url="{{ route('login') }}"
+      wire:ignore
+      hidden
+    >
+      <button type="button" class="dialog__overlay" data-wb-close aria-label="Close basket details"></button>
+      <div class="dialog__panel wb-sheet__panel" role="dialog" aria-modal="true" aria-labelledby="wb-sheet-title" tabindex="-1">
+        <div class="wb-sheet__head" data-wb-handle>
+          <span class="wb-sheet__grab" aria-hidden="true"></span>
+          <span class="eyebrow eyebrow--primary">Weekly basket</span>
+          <button type="button" class="wb-sheet__close" data-wb-close aria-label="Close" data-testid="wb-sheet-close">
+            <x-storefront.icon name="x" class="icon-4" />
+          </button>
+        </div>
+        <div class="wb-sheet__scroll" data-wb-scroll>
+          <div class="weekly-basket-dialog__media">
+            <img src="" alt="" data-wb-img>
+          </div>
+          <div class="weekly-basket-dialog__body">
+            <h2 class="wb-sheet__title" id="wb-sheet-title" data-wb-title></h2>
+            <div data-wb-desc-wrap hidden>
+              <p class="wb-sheet__desc" data-wb-desc></p>
+              <button type="button" class="wb-sheet__more" data-wb-more hidden>Read more</button>
+            </div>
+            <div class="weekly-basket-dialog__price">
+              <b data-wb-price>₹0</b>
+              <s data-wb-mrp hidden></s>
+              <span class="weekly-basket-dialog__save" data-wb-save hidden></span>
+            </div>
+            <p class="weekly-basket-dialog__pack-label" data-wb-count-label>Included products</p>
+            <ul class="weekly-basket-dialog__components" data-wb-components></ul>
+          </div>
+        </div>
+        <div class="wb-sheet__footer" data-testid="wb-sheet-footer">
+          <div class="wb-sheet__footer-price">
+            <b data-wb-foot-price>₹0</b>
+            <s data-wb-foot-mrp hidden></s>
+          </div>
+          <div class="basket-card__action" data-wb-action-slot></div>
+        </div>
+      </div>
+    </div>
+  @endif
 
   @if ($basketDetail)
     <div class="dialog weekly-basket-dialog" data-testid="weekly-basket-dialog" wire:key="weekly-basket-dialog-{{ $basketDetail['id'] }}">

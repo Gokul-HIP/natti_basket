@@ -1319,10 +1319,330 @@ function initHome() {
   bindCategoryAccordion();
   bindCategoryCarousel();
   bindSortDropdown();
+  bindWeeklyBasketSheet();
   watchCataloguePayload();
   bindLivewireRepaint();
   subscribeStore(updateCardActions);
   paint();
+}
+
+function bindWeeklyBasketSheet() {
+  const sheet = document.getElementById("weekly-basket-sheet");
+  const panel = sheet?.querySelector(".wb-sheet__panel");
+  const backdrop = sheet?.querySelector(".dialog__overlay");
+  const handle = sheet?.querySelector("[data-wb-handle]");
+  const scrollEl = sheet?.querySelector("[data-wb-scroll]");
+  const closeBtn = sheet?.querySelector("[data-testid='wb-sheet-close']");
+  const dataEl = document.getElementById("naati-weekly-baskets-data");
+  if (!sheet || !panel || !dataEl) return;
+
+  let wbList = [];
+  try {
+    const parsed = JSON.parse(dataEl.textContent || "[]");
+    wbList = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    wbList = [];
+  }
+  const wbMap = new Map(wbList.map((b) => [Number(b.id), b]));
+
+  let state = "closed";
+  let closeTimer = 0;
+  let touchUnlockTimer = 0;
+  let ghostClickCleanup = null;
+  let openedAt = 0;
+  let lastOpener = null;
+  let dragCtrl = null;
+  let tapStart = null;
+  let lastTouchOpenAt = 0;
+
+  const esc = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  const isKb = () => document.documentElement.dataset.input === "keyboard";
+  const reduced = () => Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const setLock = (on) => {
+    document.documentElement.classList.toggle("modal-open", on);
+    document.body.classList.toggle("modal-open", on);
+  };
+  const clearStyles = () => {
+    panel.style.transform = "";
+    panel.style.transition = "";
+    panel.style.willChange = "";
+    panel.style.pointerEvents = "";
+    if (backdrop) {
+      backdrop.style.opacity = "";
+      backdrop.style.transition = "";
+      backdrop.style.pointerEvents = "";
+    }
+    handle?.classList.remove("is-grabbing");
+  };
+
+  function finishClose({ returnFocus = true } = {}) {
+    if (closeTimer) {
+      window.clearTimeout(closeTimer);
+      closeTimer = 0;
+    }
+    if (touchUnlockTimer) {
+      window.clearTimeout(touchUnlockTimer);
+      touchUnlockTimer = 0;
+    }
+    if (ghostClickCleanup) {
+      ghostClickCleanup();
+      ghostClickCleanup = null;
+    }
+    if (dragCtrl) {
+      dragCtrl.reset?.();
+      dragCtrl.destroy?.();
+      dragCtrl = null;
+    }
+    clearStyles();
+    if (document.activeElement && sheet.contains(document.activeElement)) {
+      document.activeElement.blur?.();
+    }
+    sheet.classList.remove("is-closing");
+    sheet.style.pointerEvents = "none";
+    sheet.setAttribute("inert", "");
+    sheet.hidden = true;
+    setLock(false);
+    state = "closed";
+    const opener = lastOpener;
+    lastOpener = null;
+    if (returnFocus && isKb()) opener?.focus?.();
+  }
+
+  function closeSheet({ immediate = false } = {}) {
+    if (state === "closed" && sheet.hidden) return;
+    sheet.style.pointerEvents = "none";
+    sheet.setAttribute("inert", "");
+    if (immediate || reduced()) {
+      finishClose({ returnFocus: true });
+      return;
+    }
+    if (state === "closing") return;
+    state = "closing";
+    if (dragCtrl) {
+      dragCtrl.reset?.();
+      dragCtrl.destroy?.();
+      dragCtrl = null;
+    }
+    sheet.classList.add("is-closing");
+    closeTimer = window.setTimeout(() => {
+      closeTimer = 0;
+      finishClose({ returnFocus: true });
+    }, 260);
+  }
+
+  function installGhostClick(x, y) {
+    if (ghostClickCleanup) {
+      ghostClickCleanup();
+      ghostClickCleanup = null;
+    }
+    const at = performance.now();
+    let t = 0;
+    const onGhost = (ev) => {
+      if (performance.now() - at <= 600 && Math.hypot((ev.clientX || 0) - x, (ev.clientY || 0) - y) <= 24) {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      }
+      cleanup();
+    };
+    const cleanup = () => {
+      if (t) {
+        window.clearTimeout(t);
+        t = 0;
+      }
+      document.removeEventListener("click", onGhost, true);
+      if (ghostClickCleanup === cleanup) ghostClickCleanup = null;
+    };
+    document.addEventListener("click", onGhost, true);
+    t = window.setTimeout(cleanup, 600);
+    ghostClickCleanup = cleanup;
+  }
+
+  function openSheet(id, opener, { fromTouch = false } = {}) {
+    const basket = wbMap.get(Number(id));
+    if (!basket) return;
+    if (state === "closing") finishClose({ returnFocus: false });
+    if (closeTimer) {
+      window.clearTimeout(closeTimer);
+      closeTimer = 0;
+    }
+    if (touchUnlockTimer) {
+      window.clearTimeout(touchUnlockTimer);
+      touchUnlockTimer = 0;
+    }
+    if (dragCtrl) {
+      dragCtrl.reset?.();
+      dragCtrl.destroy?.();
+      dragCtrl = null;
+    }
+    clearStyles();
+    openedAt = performance.now();
+    state = "opening";
+    lastOpener = opener || null;
+
+    const imgEl = sheet.querySelector("[data-wb-img]");
+    if (imgEl) {
+      imgEl.src = basket.img || "";
+      imgEl.alt = basket.name || "";
+    }
+    const titleEl = sheet.querySelector("[data-wb-title]");
+    if (titleEl) titleEl.textContent = basket.name || "";
+
+    const descWrap = sheet.querySelector("[data-wb-desc-wrap]");
+    const descEl = sheet.querySelector("[data-wb-desc]");
+    const moreBtn = sheet.querySelector("[data-wb-more]");
+    const desc = String(basket.description || "").trim();
+    if (descWrap && descEl) {
+      descEl.textContent = desc;
+      descEl.classList.remove("is-expanded");
+      descWrap.hidden = desc === "";
+      if (moreBtn) {
+        moreBtn.textContent = "Read more";
+        moreBtn.hidden = desc.length <= 130;
+      }
+    }
+
+    const price = Number(basket.price || 0);
+    const mrp = Number(basket.mrp || 0);
+    const save = mrp > price ? Math.round(mrp - price) : 0;
+    const pEl = sheet.querySelector("[data-wb-price]");
+    const fpEl = sheet.querySelector("[data-wb-foot-price]");
+    const mEl = sheet.querySelector("[data-wb-mrp]");
+    const fmEl = sheet.querySelector("[data-wb-foot-mrp]");
+    const sEl = sheet.querySelector("[data-wb-save]");
+    if (pEl) pEl.textContent = `₹${price}`;
+    if (fpEl) fpEl.textContent = `₹${price}`;
+    if (mEl) {
+      mEl.textContent = mrp > price ? `₹${mrp}` : "";
+      mEl.hidden = mrp <= price;
+    }
+    if (fmEl) {
+      fmEl.textContent = mrp > price ? `₹${mrp}` : "";
+      fmEl.hidden = mrp <= price;
+    }
+    if (sEl) {
+      sEl.textContent = save > 0 ? `Save ₹${save}` : "";
+      sEl.hidden = save <= 0;
+    }
+
+    const components = Array.isArray(basket.components) ? basket.components : [];
+    const countLabel = sheet.querySelector("[data-wb-count-label]");
+    if (countLabel) countLabel.textContent = `Included products (${components.length})`;
+    const listEl = sheet.querySelector("[data-wb-components]");
+    if (listEl) {
+      listEl.innerHTML = components.map((c) => `<li><img src="${esc(c.image_url || "")}" alt="" width="56" height="56" loading="lazy"><div><b>${esc(c.name)}</b><span>${esc(c.package_label)} × ${esc(c.quantity)}</span></div></li>`).join("");
+    }
+
+    const slot = sheet.querySelector("[data-wb-action-slot]");
+    if (slot) {
+      if (sheet.dataset.authenticated === "1") {
+        slot.setAttribute("data-basket-action", String(basket.id));
+        const qty = getBasketCart()[Number(basket.id)] ?? 0;
+        slot.innerHTML = renderProductAction(
+          Number(basket.id),
+          qty,
+          true,
+          "Add Basket",
+          "data-basket-add",
+          `data-testid="wb-sheet-add-${basket.id}"`,
+        );
+        fillIcons(slot);
+      } else {
+        slot.removeAttribute("data-basket-action");
+        slot.innerHTML = `<a class="btn btn-primary" href="${esc(sheet.dataset.loginUrl || "/login")}">Sign in to add</a>`;
+      }
+    }
+
+    if (scrollEl) scrollEl.scrollTop = 0;
+    sheet.style.pointerEvents = "";
+    sheet.removeAttribute("inert");
+    sheet.classList.remove("is-closing");
+    sheet.hidden = false;
+    setLock(true);
+
+    if (fromTouch) {
+      if (backdrop) backdrop.style.pointerEvents = "none";
+      if (panel) panel.style.pointerEvents = "none";
+      touchUnlockTimer = window.setTimeout(() => {
+        touchUnlockTimer = 0;
+        if (backdrop) backdrop.style.pointerEvents = "";
+        if (panel) panel.style.pointerEvents = "";
+      }, 350);
+    }
+
+    dragCtrl = attachSheetDrag({
+      sheet,
+      panel,
+      backdrop,
+      handle,
+      scrollEl,
+      onClose: () => finishClose({ returnFocus: true }),
+    });
+
+    if (isKb()) closeBtn?.focus?.();
+    else panel.focus({ preventScroll: true });
+    state = "open";
+  }
+
+  document.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse") return;
+    const btn = event.target.closest?.("[data-wb-open]");
+    if (!btn) return;
+    tapStart = { x: event.clientX, y: event.clientY, t: performance.now(), btn };
+  }, { passive: true });
+
+  document.addEventListener("pointerup", (event) => {
+    if (!tapStart) return;
+    const s = tapStart;
+    tapStart = null;
+    if (event.pointerType === "mouse") return;
+    if (Math.hypot(event.clientX - s.x, event.clientY - s.y) < 10 && performance.now() - s.t < 600) {
+      lastTouchOpenAt = performance.now();
+      installGhostClick(event.clientX, event.clientY);
+      openSheet(s.btn.getAttribute("data-wb-open"), s.btn, { fromTouch: true });
+    }
+  }, { passive: true });
+
+  document.addEventListener("pointercancel", () => { tapStart = null; }, { passive: true });
+  window.addEventListener("pagehide", () => finishClose({ returnFocus: false }));
+
+  document.addEventListener("click", (event) => {
+    const opener = event.target.closest("[data-wb-open]");
+    if (opener) {
+      event.preventDefault();
+      if (performance.now() - lastTouchOpenAt < 500) return;
+      openSheet(opener.getAttribute("data-wb-open"), opener, { fromTouch: false });
+      return;
+    }
+    if (event.target.closest("[data-wb-close]")) {
+      event.preventDefault();
+      if (performance.now() - openedAt < 400) return;
+      closeSheet();
+      return;
+    }
+    if (!sheet.hidden && event.target.closest("[data-wb-more]")) {
+      const descEl = sheet.querySelector("[data-wb-desc]");
+      const moreBtn = sheet.querySelector("[data-wb-more]");
+      if (descEl && moreBtn) {
+        const exp = descEl.classList.toggle("is-expanded");
+        moreBtn.textContent = exp ? "Show less" : "Read more";
+      }
+      return;
+    }
+    if (!sheet.hidden && event.target.closest("[data-wb-action-slot] [data-basket-add]")) {
+      const btn = event.target.closest("[data-basket-add]");
+      if (btn && !btn.disabled) {
+        event.preventDefault();
+        addBasketToCart(btn.dataset.basketAdd, Number(btn.dataset.delta || "1"));
+      }
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !sheet.hidden) {
+      event.preventDefault();
+      closeSheet();
+    }
+  });
 }
 
 initHome();
