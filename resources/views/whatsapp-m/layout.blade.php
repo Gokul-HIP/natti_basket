@@ -1,10 +1,4 @@
 @php
-    $webviewAsset = static function (string $relativePath): string {
-        $fullPath = public_path($relativePath);
-        $version = is_file($fullPath) ? (int) filemtime($fullPath) : 1;
-
-        return asset($relativePath).'?v='.$version;
-    };
     $extraStyles = is_array($styles ?? null) ? $styles : [];
     $allStyles = array_values(array_unique(array_merge(
         ['tokens', 'base', 'layout', 'components'],
@@ -15,7 +9,7 @@
     $showFooter = $showFooter ?? false;
     $cartCount = (int) ($cartCount ?? 0);
     $baseUrl = $mBaseUrl ?? mUrl('', $mToken ?? null);
-    $logoUrl = brand()->logoUrl() ?: $webviewAsset('webview/images/naati-fresh-logo.png');
+    $logoUrl = brand()->logoUrl() ?: storefront_asset('webview/images/naati-fresh-logo.png');
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -28,9 +22,9 @@
     <title>{{ $title ?? brand()->name() }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;700&amp;family=Inter:wght@400;600&amp;display=swap">
-    <link rel="icon" href="{{ $webviewAsset('webview/favicon.ico') }}" type="image/x-icon">
+    <link rel="icon" href="{{ storefront_asset('webview/favicon.ico') }}" type="image/x-icon">
     @foreach ($allStyles as $sheet)
-        <link rel="stylesheet" href="{{ $webviewAsset('webview/css/'.$sheet.'.css') }}">
+        <link rel="stylesheet" href="{{ storefront_asset('webview/css/'.$sheet.'.css') }}">
     @endforeach
 </head>
 <body class="page-body {{ $bodyClass ?? '' }}" data-m-base="{{ $baseUrl }}">
@@ -93,11 +87,11 @@
 
     <div class="toast-root" id="m-toast-root" aria-live="polite"></div>
 
-    <script src="{{ $webviewAsset('webview/js/m-select.js') }}" defer></script>
-    <script src="{{ $webviewAsset('webview/js/m-scroll-fx.js') }}" defer></script>
-    <script src="{{ $webviewAsset('webview/js/m-app.js') }}" defer></script>
+    <script src="{{ storefront_asset('webview/js/m-select.js') }}" defer></script>
+    <script src="{{ storefront_asset('webview/js/m-scroll-fx.js') }}" defer></script>
+    <script src="{{ storefront_asset('webview/js/m-app.js') }}" defer></script>
     @foreach (is_array($scripts ?? null) ? $scripts : [] as $script)
-        <script src="{{ $webviewAsset('webview/js/'.$script.'.js') }}" defer></script>
+        <script src="{{ storefront_asset('webview/js/'.$script.'.js') }}" defer></script>
     @endforeach
 </body>
 </html>

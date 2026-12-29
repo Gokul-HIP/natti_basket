@@ -1,11 +1,3 @@
-@php
-    $webviewAsset = static function (string $relativePath): string {
-        $fullPath = public_path($relativePath);
-        $version = is_file($fullPath) ? (int) filemtime($fullPath) : 1;
-
-        return asset($relativePath).'?v='.$version;
-    };
-@endphp
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -15,11 +7,11 @@
     <meta name="referrer" content="no-referrer">
     <meta name="robots" content="noindex, nofollow">
     <title>{{ $title }} — {{ brand()->name() }}</title>
-    <link rel="stylesheet" href="{{ $webviewAsset('webview/css/tokens.css') }}">
-    <link rel="stylesheet" href="{{ $webviewAsset('webview/css/base.css') }}">
-    <link rel="stylesheet" href="{{ $webviewAsset('webview/css/layout.css') }}">
-    <link rel="stylesheet" href="{{ $webviewAsset('webview/css/components.css') }}">
-    <link rel="stylesheet" href="{{ $webviewAsset('webview/css/webview.css') }}">
+    <link rel="stylesheet" href="{{ storefront_asset('webview/css/tokens.css') }}">
+    <link rel="stylesheet" href="{{ storefront_asset('webview/css/base.css') }}">
+    <link rel="stylesheet" href="{{ storefront_asset('webview/css/layout.css') }}">
+    <link rel="stylesheet" href="{{ storefront_asset('webview/css/components.css') }}">
+    <link rel="stylesheet" href="{{ storefront_asset('webview/css/webview.css') }}">
 </head>
 <body class="page-body page-unavailable">
     <main class="link-unavailable-wrap" data-testid="webview-link-unavailable">
