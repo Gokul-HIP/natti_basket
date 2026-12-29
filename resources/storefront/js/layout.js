@@ -79,7 +79,7 @@ function headerHtml(home, address, { nav: showNav = false, activeNav = null } = 
   const search = headerSearchMarkup(initialQ);
   const mobileSearchBtn = headerSearchMobileTriggerMarkup();
   const nav = home || showNav
-    ? `<nav class="wrap category-nav" aria-label="Product categories" data-testid="header-category-nav">${HOME_NAV.filter(featureEnabledFor).map(
+    ? `<nav class="site-header__inner category-nav" aria-label="Product categories" data-testid="header-category-nav">${HOME_NAV.filter(featureEnabledFor).map(
         (item) => {
           // Link-type items (e.g. Latest Blog) open their own page and never scroll a home section.
           const href = item.href || (item.hash ? `/#${item.hash}` : "/");
@@ -97,7 +97,7 @@ function headerHtml(home, address, { nav: showNav = false, activeNav = null } = 
     ? `<img src="${escapeHtml(brand.logoUrl)}" alt="${escapeHtml(brand.name)}" class="logo__img" width="92" height="46" fetchpriority="high">`
     : `${icon("leaf", "icon-5")} ${escapeHtml(brand.name.toUpperCase())}`;
 
-  return `<div class="wrap site-header__bar">
+  return `<div class="site-header__inner site-header__bar">
       <a class="logo" href="/" data-brand-logo-target>${logoInner}</a>
       ${deliverLink("deliver-to--desktop", address)}
       ${search}
@@ -109,7 +109,7 @@ function headerHtml(home, address, { nav: showNav = false, activeNav = null } = 
         ${accountActionHtml()}
       </div>
     </div>
-    <div class="wrap site-header__mobile-deliver">${deliverLink("", address)}</div>
+    <div class="site-header__inner site-header__mobile-deliver">${deliverLink("", address)}</div>
     ${nav}`;
 }
 
@@ -185,7 +185,13 @@ export function mountWishlistIndicator() {
     source?.querySelector("[wire\\:id]");
 
   if (live) {
-    host.replaceWith(live);
+    const fallback = header.querySelector("[data-wishlist-fallback]");
+    if (fallback) {
+      fallback.replaceWith(live);
+      host.remove();
+    } else {
+      host.replaceWith(live);
+    }
     source?.remove();
     document.querySelectorAll("[data-wishlist-fallback]").forEach((node) => node.remove());
     return;
@@ -297,7 +303,7 @@ export function mountChrome({ home = false, nav = false, activeNav = null } = {}
         const current = !home && activeNav === item.name ? ' aria-current="page"' : "";
         return `<a href="${href}" data-nav="${escapeHtml(item.name)}"${sectionAttrs}${current} data-testid="nav-category-${escapeHtml(item.name)}">${escapeHtml(item.name)}</a>`;
       }).join("");
-      header.insertAdjacentHTML("beforeend", `<nav class="wrap category-nav" aria-label="Product categories" data-testid="header-category-nav">${navHtml}</nav>`);
+      header.insertAdjacentHTML("beforeend", `<nav class="site-header__inner category-nav" aria-label="Product categories" data-testid="header-category-nav">${navHtml}</nav>`);
     }
     mountWishlistIndicator();
     if (home) {

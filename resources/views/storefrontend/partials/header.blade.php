@@ -24,6 +24,25 @@
     }
     $headerQuery = (string) request()->query('q', '');
     $headerIsHome = request()->routeIs('storefront.home');
+    $headerIsBlog = request()->routeIs('storefront.blog.*');
+    $headerFilter = (string) request()->query('filter', '');
+    $headerNavItems = array_values(array_filter([
+        ['name' => 'Home', 'href' => '/', 'sectionId' => 'home', 'hash' => ''],
+        \App\Models\Blog::featureEnabled() ? ['name' => 'Latest Blog', 'href' => '/blog', 'sectionId' => '', 'hash' => ''] : null,
+        ['name' => 'Vegetables', 'href' => '/#products', 'sectionId' => 'products', 'hash' => 'products'],
+        ['name' => 'Leafy Greens', 'href' => '/?filter=leafy#products', 'sectionId' => '', 'hash' => '', 'navFilter' => 'leafy'],
+        ['name' => 'Seasonal', 'href' => '/?filter=naati#products', 'sectionId' => '', 'hash' => '', 'navFilter' => 'naati'],
+        ['name' => 'Offers', 'href' => '/?filter=offers#products', 'sectionId' => '', 'hash' => '', 'navFilter' => 'offers'],
+    ]));
+    $headerActiveNav = match (true) {
+        $headerIsBlog => 'Latest Blog',
+        $headerFilter === 'leafy' => 'Leafy Greens',
+        $headerFilter === 'naati' => 'Seasonal',
+        $headerFilter === 'offers' => 'Offers',
+        $headerIsHome => 'Home',
+        default => null,
+    };
+    $headerShowNav = $headerIsHome || $headerIsBlog;
 @endphp
 <header
     id="site-header"
@@ -35,7 +54,7 @@
     data-ssr-header="1"
     data-ssr="1"
 >
-    <div class="wrap site-header__bar">
+    <div class="site-header__inner site-header__bar">
         <a class="logo" href="/" data-brand-logo-target>
             @if ($headerLogoUrl)
                 <img
@@ -66,25 +85,41 @@
                 @endif
             </span>
         </a>
-        <form class="search" role="search" action="/" method="get" data-header-search-form>
-            <x-storefront.icon name="search" class="icon-4" />
-            <input
-                type="text"
-                inputmode="search"
-                enterkeyhint="search"
-                name="q"
-                placeholder="Search for fresh vegetables…"
-                aria-label="Search for fresh vegetables"
-                value="{{ $headerQuery }}"
-                autocomplete="off"
-                data-header-search-input
-            >
-        </form>
+        <div class="header-search" data-header-search>
+            <div class="search header-search__box">
+                <x-storefront.icon name="search" class="icon-4" />
+                <input
+                    type="text"
+                    inputmode="search"
+                    enterkeyhint="search"
+                    autocomplete="off"
+                    id="header-search-input"
+                    data-header-search-input
+                    placeholder="Search for fresh vegetables..."
+                    aria-label="Search for fresh vegetables"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded="false"
+                    aria-controls="header-search-listbox"
+                    value="{{ $headerQuery }}"
+                >
+                <button type="button" class="header-search__clear" data-header-search-clear aria-label="Clear search" @if ($headerQuery === '') hidden @endif>×</button>
+                <button type="button" class="header-search__close" data-header-search-close aria-label="Close search">Close</button>
+            </div>
+            <div
+                id="header-search-listbox"
+                class="header-search__dropdown"
+                role="listbox"
+                aria-label="Search suggestions"
+                data-header-search-dropdown
+                hidden
+            ></div>
+        </div>
         <div class="header-actions">
-            <button type="button" class="icon-link search-mobile-trigger" aria-label="Search" data-header-search-mobile-open>
+            <button type="button" class="icon-link header-search__mobile-btn" data-header-search-open aria-label="Search products">
                 <x-storefront.icon name="search" class="icon-5" />
             </button>
-            <span data-wishlist-indicator-host></span>
+            <span data-wishlist-indicator-host hidden></span>
             <a
                 class="icon-link"
                 href="/wishlist"
@@ -122,7 +157,7 @@
             @endauth
         </div>
     </div>
-    <div class="wrap site-header__mobile-deliver">
+    <div class="site-header__inner site-header__mobile-deliver">
         <a
             class="deliver-to"
             href="/address"
@@ -139,6 +174,20 @@
             </span>
         </a>
     </div>
+    @if ($headerShowNav)
+        <nav class="site-header__inner category-nav" aria-label="Product categories" data-testid="header-category-nav">
+            @foreach ($headerNavItems as $item)
+                <a
+                    href="{{ $item['href'] }}"
+                    data-nav="{{ $item['name'] }}"
+                    @if ($item['sectionId'] !== '') data-section="{{ $item['sectionId'] }}" @endif
+                    @if ($item['hash'] !== '') data-hash="{{ $item['hash'] }}" @endif
+                    @if ($headerActiveNav === $item['name']) aria-current="page" @endif
+                    data-testid="nav-category-{{ $item['name'] }}"
+                >{{ $item['name'] }}</a>
+            @endforeach
+        </nav>
+    @endif
 </header>
 <template id="site-header-account-action">
     @auth

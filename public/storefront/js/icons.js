@@ -102,6 +102,10 @@ export function fillIcons(root = document) {
     targets.unshift(root);
   }
   targets.forEach((el) => {
+    if (el.querySelector && el.querySelector("svg")) {
+      el.removeAttribute("data-icon");
+      return;
+    }
     const html = icon(el.getAttribute("data-icon"), el.getAttribute("data-icon-class") || "");
     el.insertAdjacentHTML("beforebegin", html);
     el.remove();

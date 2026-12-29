@@ -473,7 +473,7 @@ class StorefrontCartLineDetailTest extends TestCase
         $this->assertGreaterThanOrEqual(3, preg_match_all('/<header\b.*?<\/header>/s', $homeHtml, $hm) ? substr_count($hm[0][0], '<svg') : 0);
         $this->assertStringContainsString('aria-label="My wishlist"', $homeHtml);
         $this->assertStringContainsString('aria-label="Open basket"', $homeHtml);
-        $this->assertStringContainsString('aria-label="Search"', $homeHtml);
+        $this->assertStringContainsString('aria-label="Search products"', $homeHtml);
 
         $cartHtml = $this->get('/cart')->assertOk()->getContent();
         $this->assertStringContainsString('data-ssr="1"', $cartHtml);

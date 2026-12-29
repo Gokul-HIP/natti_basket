@@ -3,6 +3,16 @@
  * Login and register do not mount the header, matching the React auth screens.
  */
 
+:root {
+  --header-gutter: 16px;
+}
+
+@media (min-width: 641px) {
+  :root {
+    --header-gutter: 24px;
+  }
+}
+
 .site-header {
   position: sticky;
   top: 0;
@@ -11,6 +21,13 @@
   border-bottom-width: 1px;
   background: color-mix(in oklch, var(--background) 90%, transparent);
   backdrop-filter: blur(8px);
+}
+
+.site-header__inner {
+  width: 100%;
+  max-width: var(--wrap);
+  margin-inline: auto;
+  padding-inline: var(--header-gutter);
 }
 
 .site-header__bar {
@@ -36,7 +53,7 @@
 
 .logo__img {
   display: block;
-  height: 46px;
+  height: 44px;
   width: auto;
   max-width: none;
   object-fit: contain;
@@ -124,46 +141,84 @@
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  justify-content: flex-end;
+  gap: 2px;
   margin-left: auto;
+  flex-shrink: 0;
 }
 
-.site-header--home .header-actions {
-  margin-left: auto;
+.header-actions > .icon-link,
+.header-actions > .header-search__mobile-btn {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+}
+
+.header-actions > .avatar-link {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  margin-left: 6px;
 }
 
 .icon-link {
   position: relative;
   display: grid;
+  width: 36px;
+  height: 36px;
   place-items: center;
   color: var(--foreground);
 }
 
+.icon-link::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+
+.icon-link svg {
+  width: 22px;
+  height: 22px;
+}
+
+@keyframes wish-pop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+
+[data-wish].is-pop svg {
+  animation: wish-pop 120ms ease;
+}
+
 .icon-count {
   position: absolute;
-  top: -0.5rem;
-  right: -0.5rem;
-  display: grid;
-  width: 1rem;
-  height: 1rem;
-  place-items: center;
-  border-radius: 9999px;
+  top: 0;
+  right: 0;
+  transform: translate(30%, -30%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
   background: var(--accent);
   color: var(--accent-foreground);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
+  font: 600 10.5px/17px var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .avatar-link {
   display: grid;
-  width: 2rem;
-  height: 2rem;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
   place-items: center;
   border-radius: 9999px;
   background: var(--primary);
   color: var(--primary-foreground);
-  font-size: 0.75rem;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1;
 }
@@ -177,11 +232,14 @@
 
 .category-nav {
   display: flex;
+  align-items: center;
   gap: 0.5rem;
+  min-height: 40px;
   overflow-x: auto;
   padding-bottom: 0.75rem;
   font-size: 0.875rem;
   line-height: 1.25rem;
+  scroll-snap-type: x proximity;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -260,21 +318,43 @@
   color: var(--muted-foreground);
 }
 
-@media (min-width: 640px) {
+@media (min-width: 641px) {
   .site-header__bar {
     gap: 1rem;
+    min-height: 76px;
   }
 
   .logo__img {
-    height: 54px;
+    height: 52px;
   }
 
   .search {
     display: flex;
   }
 
-  .site-header--home .header-actions {
-    margin-left: 0;
+  .header-actions {
+    gap: 4px;
+  }
+
+  .header-actions > .icon-link,
+  .header-actions > .header-search__mobile-btn,
+  .icon-link {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .header-actions > .avatar-link,
+  .avatar-link {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    margin-left: 4px;
+  }
+
+  .icon-count {
+    top: 1px;
+    right: 1px;
   }
 }
 
@@ -298,7 +378,7 @@
   }
 
   .logo__img {
-    height: 60px;
+    height: 52px;
   }
 }
 
@@ -481,7 +561,7 @@
   background: var(--secondary);
 }
 
-@media (min-width: 640px) {
+@media (min-width: 641px) {
   .header-search {
     display: block;
   }
@@ -490,7 +570,7 @@
   }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 640px) {
   .site-header.is-search-open .site-header__bar {
     position: relative;
   }

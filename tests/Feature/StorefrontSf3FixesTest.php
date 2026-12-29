@@ -416,4 +416,76 @@ class StorefrontSf3FixesTest extends TestCase
         // Mirror matches byte-for-byte
         $this->assertSame($baseCss, (string) file_get_contents(public_path('storefront/css/base.css')));
     }
+
+    public function test_hd1_search_hooks_header_consistency_and_optimistic_wishlist(): void
+    {
+        foreach (['/', '/cart'] as $url) {
+            $html = $this->get($url)->assertOk()->getContent();
+            $this->assertStringContainsString('site-header__inner', $html);
+            foreach ([
+                'data-header-search',
+                'data-header-search-input',
+                'data-header-search-clear',
+                'data-header-search-close',
+                'data-header-search-open',
+                'data-header-search-dropdown',
+            ] as $hook) {
+                $this->assertStringContainsString($hook, $html, "Missing {$hook} on {$url}");
+            }
+            // Exactly 1 inline svg inside mobile search button (ignoring Livewire block markers)
+            $this->assertMatchesRegularExpression('/header-search__mobile-btn[^>]*>(?:\s|<!--.*?-->)*<svg\b.*?<\/svg>(?:\s|<!--.*?-->)*<\/button>/s', $html);
+        }
+
+        $iconsJs = (string) file_get_contents(resource_path('storefront/js/icons.js'));
+        $this->assertStringContainsString('el.querySelector("svg")', $iconsJs);
+        $this->assertSame($iconsJs, (string) file_get_contents(public_path('storefront/js/icons.js')));
+
+        $layoutCss = (string) file_get_contents(resource_path('storefront/css/layout.css'));
+        $this->assertStringContainsString('--header-gutter: 16px;', $layoutCss);
+        $this->assertStringContainsString('--header-gutter: 24px;', $layoutCss);
+        $this->assertStringContainsString('.site-header__inner', $layoutCss);
+        $this->assertStringContainsString('height: 44px;', $layoutCss);
+        $this->assertStringContainsString('height: 52px;', $layoutCss);
+        $this->assertStringNotContainsString('.site-header--home .header-actions', $layoutCss);
+        $this->assertSame($layoutCss, (string) file_get_contents(public_path('storefront/css/layout.css')));
+
+        $wishlistJs = (string) file_get_contents(resource_path('storefront/js/wishlist.js'));
+        $this->assertStringContainsString('optimisticSaved', $wishlistJs);
+        $this->assertStringContainsString('wishlist:changed', $wishlistJs);
+        $this->assertStringContainsString("Couldn't update wishlist", $wishlistJs);
+        $this->assertSame($wishlistJs, (string) file_get_contents(public_path('storefront/js/wishlist.js')));
+
+        $homeJs = (string) file_get_contents(resource_path('storefront/js/pages/home.js'));
+        $this->assertStringContainsString('function updateCardHearts()', $homeJs);
+        $this->assertSame($homeJs, (string) file_get_contents(public_path('storefront/js/pages/home.js')));
+    }
+
+    public function test_hd2_ssr_nav_row_uniform_48px_spacing_and_badge_anchoring(): void
+    {
+        $homeHtml = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('data-testid="header-category-nav"', $homeHtml);
+        $this->assertStringContainsString('data-nav="Home"', $homeHtml);
+        $this->assertMatchesRegularExpression('/data-nav="Home"[^>]*aria-current="page"/', $homeHtml);
+        $this->assertMatchesRegularExpression('/data-wishlist-indicator-host[^>]*hidden/', $homeHtml);
+
+        $offerHtml = $this->get('/?filter=offers')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/data-nav="Offers"[^>]*aria-current="page"/', $offerHtml);
+
+        $layoutCss = (string) file_get_contents(resource_path('storefront/css/layout.css'));
+        $this->assertStringContainsString('justify-content: flex-end;', $layoutCss);
+        $this->assertStringContainsString('gap: 2px;', $layoutCss);
+        $this->assertStringContainsString('flex: 0 0 36px;', $layoutCss);
+        $this->assertStringContainsString('flex: 0 0 32px;', $layoutCss);
+        $this->assertStringContainsString('flex: 0 0 40px;', $layoutCss);
+        $this->assertStringContainsString('gap: 4px;', $layoutCss);
+        $this->assertStringContainsString('.icon-link::after', $layoutCss);
+        $this->assertStringContainsString('inset: -3px;', $layoutCss);
+        $this->assertStringContainsString('transform: translate(30%, -30%);', $layoutCss);
+        $this->assertStringContainsString('min-height: 40px;', $layoutCss);
+        $this->assertSame($layoutCss, (string) file_get_contents(public_path('storefront/css/layout.css')));
+
+        $layoutJs = (string) file_get_contents(resource_path('storefront/js/layout.js'));
+        $this->assertStringContainsString('fallback.replaceWith(live);', $layoutJs);
+        $this->assertSame($layoutJs, (string) file_get_contents(public_path('storefront/js/layout.js')));
+    }
 }

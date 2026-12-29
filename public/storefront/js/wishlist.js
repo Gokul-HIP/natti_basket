@@ -92,9 +92,26 @@ export function promptWishlistLogin() {
   window.location.href = meta.loginUrl || "/login";
 }
 
+const wishlistRequestSeq = new Map();
+
+function showWishlistToast(message) {
+  let root = document.querySelector(".toast-root");
+  if (!root) {
+    root = document.createElement("div");
+    root.className = "toast-root";
+    root.setAttribute("aria-live", "polite");
+    document.body.appendChild(root);
+  }
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = message;
+  root.appendChild(el);
+  window.setTimeout(() => el.remove(), 2600);
+}
+
 /**
- * Toggle wishlist for an authenticated customer. Guests are redirected to login.
- * Returns a Promise<boolean|null> — saved state, or null when redirected.
+ * Optimistic wishlist toggle for an authenticated customer. Guests are redirected to login.
+ * Updates the client store immediately, syncs in the background, and rolls back on failure.
  */
 export async function toggleWishlist(productId) {
   if (!productId) return false;
@@ -105,43 +122,84 @@ export async function toggleWishlist(productId) {
   }
 
   ensureCache();
-  const meta = wishlistMeta();
-  const url = String(meta.toggleUrlTemplate || "/wishlist/__SLUG__").replace("__SLUG__", encodeURIComponent(productId));
+  const id = String(productId);
+  const prevSlugs = [...cachedSlugs];
+  const prevCount = cachedCount ?? prevSlugs.length;
+  const wasSaved = prevSlugs.includes(id);
+  const optimisticSaved = !wasSaved;
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "X-CSRF-TOKEN": csrfToken(),
-      "X-Requested-With": "XMLHttpRequest",
-    },
-    credentials: "same-origin",
-  });
+  const optSet = new Set(prevSlugs);
+  if (optimisticSaved) optSet.add(id);
+  else optSet.delete(id);
+  const optSlugs = [...optSet];
+  const optCount = Math.max(0, prevCount + (optimisticSaved ? 1 : -1));
 
-  if (response.status === 401 || response.status === 403) {
-    promptWishlistLogin();
-    return null;
-  }
-
-  if (!response.ok) {
-    throw new Error("Unable to update wishlist");
-  }
-
-  const payload = await response.json();
-  const next = new Set(cachedSlugs);
-  if (payload.saved) next.add(String(productId));
-  else next.delete(String(productId));
-  const slugs = [...next];
-  const count = payload.count ?? slugs.length;
-  setCache(slugs, count);
+  // Optimistic visual update immediately (zero round-trip delay)
+  setCache(optSlugs, optCount);
   dispatchWishlistUpdated({
-    count,
-    slugs,
-    slug: String(payload.slug || productId),
-    saved: Boolean(payload.saved),
+    count: optCount,
+    slugs: optSlugs,
+    slug: id,
+    saved: optimisticSaved,
   });
-  return Boolean(payload.saved);
+
+  const seq = (wishlistRequestSeq.get(id) || 0) + 1;
+  wishlistRequestSeq.set(id, seq);
+
+  const meta = wishlistMeta();
+  const url = String(meta.toggleUrlTemplate || "/wishlist/__SLUG__").replace("__SLUG__", encodeURIComponent(id));
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-CSRF-TOKEN": csrfToken(),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      credentials: "same-origin",
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      if (wishlistRequestSeq.get(id) === seq) {
+        setCache(prevSlugs, prevCount);
+        dispatchWishlistUpdated({ count: prevCount, slugs: prevSlugs, slug: id, saved: wasSaved });
+      }
+      promptWishlistLogin();
+      return null;
+    }
+
+    if (!response.ok) {
+      throw new Error("Unable to update wishlist");
+    }
+
+    const payload = await response.json();
+    if (wishlistRequestSeq.get(id) !== seq) {
+      return Boolean(payload.saved);
+    }
+
+    const next = new Set(cachedSlugs);
+    if (payload.saved) next.add(id);
+    else next.delete(id);
+    const slugs = [...next];
+    const count = payload.count ?? slugs.length;
+    setCache(slugs, count);
+    dispatchWishlistUpdated({
+      count,
+      slugs,
+      slug: String(payload.slug || id),
+      saved: Boolean(payload.saved),
+    });
+    return Boolean(payload.saved);
+  } catch {
+    if (wishlistRequestSeq.get(id) === seq) {
+      setCache(prevSlugs, prevCount);
+      dispatchWishlistUpdated({ count: prevCount, slugs: prevSlugs, slug: id, saved: wasSaved });
+      showWishlistToast("Couldn't update wishlist");
+    }
+    return wasSaved;
+  }
 }
 
 function dispatchWishlistUpdated({ count, slugs, slug, saved }) {
@@ -156,6 +214,11 @@ function dispatchWishlistUpdated({ count, slugs, slug, saved }) {
   window.dispatchEvent(
     new CustomEvent("naati:wishlist-updated", {
       detail: { count, slugs, slug, saved },
+    }),
+  );
+  window.dispatchEvent(
+    new CustomEvent("wishlist:changed", {
+      detail: { productId: slug, saved, count, slugs },
     }),
   );
 }
