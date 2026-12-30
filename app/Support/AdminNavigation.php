@@ -173,6 +173,30 @@ class AdminNavigation
                 ],
             ],
             [
+                'group' => 'Subscriptions',
+                'key' => 'subscriptions',
+                'items' => [
+                    [
+                        'label' => 'Subscribers',
+                        'icon' => 'event_repeat',
+                        'route' => 'admin.subscriptions.index',
+                        'active_patterns' => ['admin.subscriptions.index', 'admin.subscriptions.show', 'admin.subscriptions.settings'],
+                        'permission' => 'subscriptions.manage',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => null,
+                    ],
+                    [
+                        'label' => 'Daily Packs',
+                        'icon' => 'inventory_2',
+                        'route' => 'admin.subscriptions.packs.index',
+                        'active_patterns' => ['admin.subscriptions.packs.*'],
+                        'permission' => 'subscriptions.manage',
+                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
+                        'badge' => null,
+                    ],
+                ],
+            ],
+            [
                 'group' => 'Catalogue',
                 'key' => 'catalogue',
                 'items' => [

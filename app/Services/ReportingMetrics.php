@@ -239,6 +239,7 @@ class ReportingMetrics
                 DB::raw('COALESCE(SUM(order_payments.captured_amount_paise), 0) as revenue_paise'),
             ])
             ->join('orders', 'orders.id', '=', 'order_payments.order_id')
+            ->where('orders.is_subscription', false)
             ->where('order_payments.status', OrderPaymentRecordStatus::Paid->value)
             ->where('order_payments.is_sandbox', false)
             ->whereNotNull('order_payments.paid_at')

@@ -673,6 +673,30 @@
                     <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-warning-text text-[22px]">notification_important</span>
                         <h2 class="font-headline-md text-primary font-bold">Important Alerts</h2>
+                        @if (auth()->user()?->can('subscriptions.manage'))
+                            @php
+                                $subWaitingCount = \App\Models\SubscriptionPackResult::query()
+                                    ->where('status', \App\Enums\SubscriptionPackResultStatus::WaitingForStock->value)
+                                    ->whereHas('pack', fn ($q) => $q->whereDate('delivery_date', '>=', \Carbon\CarbonImmutable::now('Asia/Kolkata')->toDateString()))
+                                    ->count();
+                                $subUnassignedCount = \App\Models\Subscription::query()
+                                    ->whereNull('local_store_id')
+                                    ->whereIn('status', ['upcoming', 'active', 'paused'])
+                                    ->count();
+                            @endphp
+                            @if ($subWaitingCount > 0)
+                                <a href="{{ route('admin.subscriptions.packs.index') }}" class="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                                    <span>Subscription orders waiting for stock ({{ $subWaitingCount }})</span>
+                                    <span>View packs →</span>
+                                </a>
+                            @endif
+                            @if ($subUnassignedCount > 0)
+                                <a href="{{ route('admin.subscriptions.index', ['store' => 'unassigned']) }}" class="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                                    <span>Subscriptions without a store ({{ $subUnassignedCount }})</span>
+                                    <span>Assign →</span>
+                                </a>
+                            @endif
+                        @endif
                     </div>
                     <x-admin.badge :variant="$showDemoPreview || count($metrics['alerts']) > 0 ? 'warning' : 'neutral'">
                         {{ $showDemoPreview ? '2 Sample Alerts' : count($metrics['alerts']).' Active' }}

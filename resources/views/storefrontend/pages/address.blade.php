@@ -6,6 +6,9 @@
         <div class="wrap page-pad">
             <div class="page-head">
                 <div>
+                    @if ($returnTo !== '')
+                        <a href="{{ $returnTo }}#step-2" class="sub-link" data-testid="address-return-link" style="display:inline-flex;align-items:center;gap:4px;margin-bottom:8px;font-weight:600;color:var(--primary,#1b4332);text-decoration:underline;">← Back to subscription</a>
+                    @endif
                     <p class="eyebrow">01 / <a href="{{ route('storefront.profile') }}">Account</a> • Address Book • <span>Default Address</span></p>
                     <h1 class="display-title">Default Delivery Address</h1>
                     <p class="lede">Manage where your morning farm-fresh harvest is delivered across Bengaluru. All slots are packed fresh from local growers at 5:00 AM daily.</p>

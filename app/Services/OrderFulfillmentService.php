@@ -8,12 +8,17 @@ use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderReservationStatus;
 use App\Enums\OrderStatus;
+use App\Enums\SubscriptionDeliveryGenerationStatus;
+use App\Enums\SubscriptionDeliveryStatus;
+use App\Enums\SubscriptionPackResultStatus;
 use App\Events\AdminOperationalAlertOccurred;
 use App\Models\CouponRedemption;
 use App\Models\LocalStore;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
 use App\Models\OrderPayment;
+use App\Models\SubscriptionDelivery;
+use App\Models\SubscriptionPackResult;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -317,6 +322,24 @@ class OrderFulfillmentService
             $this->lifecycle->recordTransition($lockedOrder, 'delivery', $prevDeliveryStatus, OrderDeliveryStatus::Cancelled->value, $actor, $cleanReason);
             $this->lifecycle->syncReservationStatus($lockedOrder, $actor, "Order cancelled: {$cleanReason}");
             $this->cartCommitments->releaseUnpaidCommitments($lockedOrder);
+
+            if ($lockedOrder->is_subscription) {
+                SubscriptionDelivery::query()
+                    ->where('order_id', $lockedOrder->id)
+                    ->update([
+                        'status' => SubscriptionDeliveryStatus::Scheduled->value,
+                        'order_id' => null,
+                        'generation_status' => SubscriptionDeliveryGenerationStatus::Pending->value,
+                        'generation_error' => null,
+                    ]);
+
+                SubscriptionPackResult::query()
+                    ->where('order_id', $lockedOrder->id)
+                    ->update([
+                        'status' => SubscriptionPackResultStatus::Cancelled->value,
+                        'reason' => 'Order cancelled',
+                    ]);
+            }
 
             $capturedPaise = (int) OrderPayment::query()
                 ->where('order_id', $lockedOrder->id)

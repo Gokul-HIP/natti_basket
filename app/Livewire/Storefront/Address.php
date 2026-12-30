@@ -56,6 +56,38 @@ class Address extends Component
 
     public bool $is_default = false;
 
+    public string $returnTo = '';
+
+    /**
+     * Allow-list of relative internal return paths accepted by /address.
+     */
+    private const ALLOWED_RETURN_PATHS = [
+        '/subscribe',
+    ];
+
+    public static function sanitizeReturnUrl(?string $raw): string
+    {
+        if ($raw === null) {
+            return '';
+        }
+
+        $candidate = trim($raw);
+        if ($candidate === '' || str_starts_with($candidate, '//') || str_contains($candidate, '://') || str_contains($candidate, '\\') || preg_match('/[\r\n]/', $candidate)) {
+            return '';
+        }
+
+        if (! str_starts_with($candidate, '/')) {
+            return '';
+        }
+
+        $path = parse_url($candidate, PHP_URL_PATH);
+        if (! is_string($path) || ! in_array($path, self::ALLOWED_RETURN_PATHS, true)) {
+            return '';
+        }
+
+        return $path;
+    }
+
     public function mount(): void
     {
         if (! Auth::check()) {
@@ -69,6 +101,8 @@ class Address extends Component
 
             return;
         }
+
+        $this->returnTo = self::sanitizeReturnUrl(request()->query('return'));
 
         if (request()->query('mode') === 'new') {
             $this->startCreate();
@@ -127,6 +161,12 @@ class Address extends Component
 
     public function cancelForm(): void
     {
+        if ($this->returnTo !== '') {
+            $this->redirect($this->returnTo.'#step-2', navigate: false);
+
+            return;
+        }
+
         $this->mode = 'list';
         $this->editingId = null;
         $this->resetForm();
@@ -180,13 +220,16 @@ class Address extends Component
             'is_active' => true,
         ];
 
+        $savedAddressId = null;
         try {
             if ($this->editingId !== null) {
                 $address = $this->findOwnedAddress($this->editingId);
                 $portal->updateOwnAddress($user, $address, $payload);
+                $savedAddressId = (int) $address->id;
                 $this->notice = 'Address updated.';
             } else {
-                $portal->addOwnAddress($user, $payload);
+                $created = $portal->addOwnAddress($user, $payload);
+                $savedAddressId = (int) $created->id;
                 $this->notice = 'Address saved.';
             }
         } catch (ValidationException $exception) {
@@ -205,6 +248,11 @@ class Address extends Component
         $this->editingId = null;
         $this->resetForm();
         $this->broadcastDeliveryAddress($portal);
+
+        if ($this->returnTo !== '') {
+            $target = $this->returnTo.($savedAddressId !== null ? '?address_id='.$savedAddressId : '').'#step-2';
+            $this->redirect($target, navigate: false);
+        }
     }
 
     public function setDefault(int $addressId, CustomerPortalService $portal): void

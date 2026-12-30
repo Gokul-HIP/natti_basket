@@ -29,6 +29,7 @@
     $headerNavItems = array_values(array_filter([
         ['name' => 'Home', 'href' => '/', 'sectionId' => 'home', 'hash' => ''],
         \App\Models\Blog::featureEnabled() ? ['name' => 'Latest Blog', 'href' => '/blog', 'sectionId' => '', 'hash' => ''] : null,
+        \App\Services\SubscriptionSettings::isAvailableForCustomers() ? ['name' => 'Subscription', 'href' => route('storefront.subscribe'), 'sectionId' => '', 'hash' => ''] : null,
         ['name' => 'Vegetables', 'href' => '/#products', 'sectionId' => 'products', 'hash' => 'products'],
         ['name' => 'Leafy Greens', 'href' => '/?filter=leafy#products', 'sectionId' => '', 'hash' => '', 'navFilter' => 'leafy'],
         ['name' => 'Seasonal', 'href' => '/?filter=naati#products', 'sectionId' => '', 'hash' => '', 'navFilter' => 'naati'],

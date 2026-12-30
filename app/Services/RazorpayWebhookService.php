@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Enums\SubscriptionStatus;
 use App\Models\CheckoutPaymentAttempt;
 use App\Models\Order;
 use App\Models\OrderPaymentEvent;
 use App\Models\RazorpayPayment;
+use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -86,6 +88,17 @@ class RazorpayWebhookService
                     return $this->handleCheckoutAttemptWebhook($checkoutAttempt, $eventName, $entity, $eventId, $existing);
                 }
 
+                $subscription = $razorpayOrderId === ''
+                    ? null
+                    : Subscription::query()
+                        ->where('payment_reference', $razorpayOrderId)
+                        ->lockForUpdate()
+                        ->first();
+
+                if ($subscription !== null) {
+                    return $this->handleSubscriptionWebhook($subscription, $eventName, $entity);
+                }
+
                 $attempt = $razorpayOrderId === ''
                     ? null
                     : RazorpayPayment::query()->where('razorpay_order_id', $razorpayOrderId)->lockForUpdate()->first();
@@ -124,6 +137,43 @@ class RazorpayWebhookService
         } catch (UniqueConstraintViolationException) {
             return ['status' => 'duplicate', 'http_status' => 200];
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $entity
+     * @return array{status: string, http_status: int}
+     */
+    private function handleSubscriptionWebhook(Subscription $subscription, string $eventName, array $entity): array
+    {
+        if (in_array($eventName, ['payment.captured', 'order.paid'], true)) {
+            $capturedAmount = (int) ($entity['amount'] ?? -1);
+            if ($capturedAmount !== (int) $subscription->total_amount_paise) {
+                return ['status' => 'amount_mismatch', 'http_status' => 422];
+            }
+
+            if ($subscription->status === SubscriptionStatus::PendingPayment) {
+                app(SubscriptionLifecycleService::class)->activateAfterPayment(
+                    $subscription,
+                    'razorpay',
+                    (string) $subscription->payment_reference,
+                );
+
+                return ['status' => 'subscription_activated', 'http_status' => 200];
+            }
+
+            return ['status' => 'duplicate', 'http_status' => 200];
+        }
+
+        if ($eventName === 'payment.failed') {
+            if ($subscription->status === SubscriptionStatus::PendingPayment) {
+                $subscription->payment_status = 'failed';
+                $subscription->save();
+            }
+
+            return ['status' => 'subscription_payment_failed', 'http_status' => 200];
+        }
+
+        return ['status' => 'ignored', 'http_status' => 200];
     }
 
     /**

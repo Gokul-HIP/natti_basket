@@ -2,10 +2,19 @@
 
 namespace App\Livewire\Storefront;
 
+use App\Enums\SubscriptionDeliveryStatus;
+use App\Enums\SubscriptionPauseStatus;
+use App\Enums\SubscriptionStatus;
 use App\Models\CustomerAddress;
+use App\Models\Subscription;
 use App\Services\Auth\SessionManagementService;
 use App\Services\CustomerPortalService;
+use App\Services\SubscriptionSettings;
+use App\Services\SubscriptionStartDateResolver;
+use App\Services\SubscriptionStatusService;
 use App\Services\WishlistService;
+use App\Support\Time12h;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -250,6 +259,72 @@ class Profile extends Component
         $wishlistCount = $user !== null ? $wishlists->countForUser($user) : 0;
         $memberSince = $customerProfile?->created_at ?? $user?->created_at;
 
+        $mySubscription = null;
+        $subscriptionDeliveredCount = 0;
+        $nextScheduledDelivery = null;
+        $activePause = null;
+        $upcomingPauses = collect();
+        $subscriptionExtraDays = 0;
+        $subscriptionSidebarChip = null;
+        $effectiveSubscriptionStatus = null;
+        $statusService = app(SubscriptionStatusService::class);
+        $nowIst = CarbonImmutable::now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+
+        if ($user !== null) {
+            $mySubscription = Subscription::query()
+                ->with(['slot', 'pauses'])
+                ->where('user_id', $user->id)
+                ->whereIn('status', ['pending_payment', 'upcoming', 'active', 'paused', 'completed', 'cancelled'])
+                ->latest('id')
+                ->first();
+
+            if ($mySubscription !== null) {
+                $subscriptionDeliveredCount = $mySubscription->deliveries()
+                    ->where('status', SubscriptionDeliveryStatus::Delivered->value)
+                    ->count();
+
+                $effectiveSubscriptionStatus = $statusService->effectiveStatus($mySubscription, $nowIst);
+
+                $nextScheduledDelivery = $mySubscription->deliveries()
+                    ->with('slot')
+                    ->where('status', SubscriptionDeliveryStatus::Scheduled->value)
+                    ->where('delivery_date', '>=', $todayIst)
+                    ->orderBy('delivery_date')
+                    ->first();
+
+                if ($effectiveSubscriptionStatus === SubscriptionStatus::Paused) {
+                    $activePause = $mySubscription->pauses
+                        ->filter(fn ($p) => in_array($p->status, [SubscriptionPauseStatus::Active, SubscriptionPauseStatus::Scheduled], true)
+                            && $p->from_date->toDateString() <= $todayIst
+                            && $p->to_date->toDateString() >= $todayIst)
+                        ->sortBy('from_date')
+                        ->first();
+                }
+
+                $upcomingPauses = $mySubscription->pauses
+                    ->filter(fn ($p) => in_array($p->status, [SubscriptionPauseStatus::Active, SubscriptionPauseStatus::Scheduled], true)
+                        && $p->to_date->toDateString() >= $todayIst)
+                    ->sortBy('from_date')
+                    ->values();
+
+                if ($mySubscription->start_date && $mySubscription->end_date) {
+                    $span = (int) $mySubscription->start_date->diffInDays($mySubscription->end_date) + 1;
+                    $subscriptionExtraDays = max(0, $span - (int) $mySubscription->plan_days);
+                }
+
+                $subscriptionSidebarChip = match ($effectiveSubscriptionStatus) {
+                    SubscriptionStatus::Active => 'Active '.$subscriptionDeliveredCount.'/'.$mySubscription->plan_days,
+                    SubscriptionStatus::Upcoming => 'Upcoming',
+                    SubscriptionStatus::Paused => 'Paused',
+                    SubscriptionStatus::PendingPayment => 'Pending',
+                    default => null,
+                };
+            }
+        }
+
+        $earliestVacationDate = app(SubscriptionStartDateResolver::class)->earliestNoticeDate($nowIst)->toDateString();
+
         return view('storefrontend.pages.profile', [
             'deviceSessions' => $deviceSessions,
             'profileUser' => $user,
@@ -264,6 +339,20 @@ class Profile extends Component
             'freshDispatchesDelivered' => $summaryStats['fresh_dispatches_delivered'],
             'localFarmSpentFormatted' => $this->formatPaiseRupees($summaryStats['local_farm_spent_paise']),
             'nativeProduceLabel' => '—',
+            'mySubscription' => $mySubscription,
+            'subscriptionDeliveredCount' => $subscriptionDeliveredCount,
+            'effectiveSubscriptionStatus' => $effectiveSubscriptionStatus,
+            'nextScheduledDelivery' => $nextScheduledDelivery,
+            'activePause' => $activePause,
+            'upcomingPauses' => $upcomingPauses,
+            'subscriptionExtraDays' => $subscriptionExtraDays,
+            'subscriptionSidebarChip' => $subscriptionSidebarChip,
+            'subscriptionFromPricePaise' => SubscriptionSettings::enabled() ? SubscriptionSettings::fromPricePaise() : null,
+            'subscriptionsAvailable' => SubscriptionSettings::isAvailableForCustomers(),
+            'earliestVacationDate' => $earliestVacationDate,
+            'noticeCutoffLabel' => Time12h::format(SubscriptionSettings::noticeCutoffTime()),
+            'maxPauseDays' => SubscriptionSettings::maxPauseDays(),
+            'slotOptions' => \App\Models\SubscriptionSlot::query()->where('is_active', true)->whereNotNull('order_slot')->orderBy('sort_order')->get(),
         ])->layout('storefrontend.layouts.app', [
             'title' => 'My Profile — '.brand()->name(),
             'description' => 'Manage your '.brand()->name().' profile and preferences.',

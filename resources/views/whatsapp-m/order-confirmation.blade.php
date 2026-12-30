@@ -106,7 +106,7 @@
                             <div><dt>Savings</dt><dd>-{{ $fmt((int) $order->discount_paise) }}</dd></div>
                         @endif
                         <div><dt>Delivery fee</dt><dd>{{ (int) $order->delivery_charge_paise === 0 ? 'Free' : $fmt((int) $order->delivery_charge_paise) }}</dd></div>
-                        <div class="confirm-summary__total"><dt>Total</dt><dd data-testid="confirmation-total">{{ $fmt((int) $order->payable_amount_paise) }}</dd></div>
+                        <div class="confirm-summary__total"><dt>Total</dt><dd data-testid="confirmation-total">{{ $order->is_subscription ? 'Included in your plan' : $fmt((int) $order->payable_amount_paise) }}</dd></div>
                     </dl>
                 </section>
             @endif

@@ -18,6 +18,14 @@ enum AdminNotificationType: string
     case TicketCreated = 'ticket.created';
     case TicketCustomerReplied = 'ticket.customer_replied';
     case TicketAssigned = 'ticket.assigned';
+    case SubscriptionActivated = 'subscription.activated';
+    case SubscriptionNeedsStore = 'subscription.needs_store';
+    case SubscriptionVacationAdded = 'subscription.vacation_added';
+    case SubscriptionVacationCancelled = 'subscription.vacation_cancelled';
+    case SubscriptionPackOrdersCreated = 'subscription.pack_orders_created';
+    case SubscriptionWaitingForStock = 'subscription.waiting_for_stock';
+    case SubscriptionDeliveryMissedStock = 'subscription.delivery_missed_stock';
+    case SubscriptionSlotChanged = 'subscription.slot_changed';
 
     public function label(): string
     {
@@ -36,6 +44,14 @@ enum AdminNotificationType: string
             self::TicketCreated => 'Support Ticket Created',
             self::TicketCustomerReplied => 'Customer Replied to Ticket',
             self::TicketAssigned => 'Support Ticket Assigned',
+            self::SubscriptionActivated => 'New Subscription Activated',
+            self::SubscriptionNeedsStore => 'Subscription Needs a Store',
+            self::SubscriptionVacationAdded => 'Subscription Vacation Added',
+            self::SubscriptionVacationCancelled => 'Subscription Vacation Cancelled',
+            self::SubscriptionPackOrdersCreated => 'Daily Pack Orders Created',
+            self::SubscriptionWaitingForStock => 'Subscription Orders Waiting for Stock',
+            self::SubscriptionDeliveryMissedStock => 'Subscription Delivery Missed (Stock)',
+            self::SubscriptionSlotChanged => 'Subscription Slot Changed',
         };
     }
 
@@ -56,6 +72,14 @@ enum AdminNotificationType: string
             self::TicketCreated => 'A customer opened a new support ticket.',
             self::TicketCustomerReplied => 'A customer replied on a support ticket. Targets the assignee when set; otherwise Support Staff and Admin roles.',
             self::TicketAssigned => 'Sent only to the staff member assigned to the ticket.',
+            self::SubscriptionActivated => 'A customer paid for and activated a daily subscription.',
+            self::SubscriptionNeedsStore => 'An activated subscription could not be auto-assigned to any covering local store.',
+            self::SubscriptionVacationAdded => 'A customer scheduled a vacation pause on their subscription.',
+            self::SubscriptionVacationCancelled => 'A customer cancelled a scheduled vacation pause.',
+            self::SubscriptionPackOrdersCreated => 'A daily subscription pack order generation run finished.',
+            self::SubscriptionWaitingForStock => 'One or more subscription orders are waiting for stock.',
+            self::SubscriptionDeliveryMissedStock => 'A past-date subscription delivery was missed due to out of stock.',
+            self::SubscriptionSlotChanged => 'A customer or admin changed a subscription delivery time slot.',
         };
     }
 
@@ -106,6 +130,14 @@ enum AdminNotificationType: string
             self::TicketCreated => [AdminRole::SupportStaff, AdminRole::Admin],
             self::TicketCustomerReplied => [AdminRole::SupportStaff, AdminRole::Admin],
             self::TicketAssigned => [AdminRole::SupportStaff],
+            self::SubscriptionActivated => [AdminRole::OrderManager, AdminRole::Admin],
+            self::SubscriptionNeedsStore => [AdminRole::OrderManager, AdminRole::Admin],
+            self::SubscriptionVacationAdded => [AdminRole::OrderManager, AdminRole::Admin],
+            self::SubscriptionVacationCancelled => [AdminRole::OrderManager, AdminRole::Admin],
+            self::SubscriptionPackOrdersCreated => [AdminRole::OrderManager, AdminRole::Admin],
+            self::SubscriptionWaitingForStock => [AdminRole::OrderManager, AdminRole::Admin],
+            self::SubscriptionDeliveryMissedStock => [AdminRole::OrderManager, AdminRole::Admin],
+            self::SubscriptionSlotChanged => [AdminRole::OrderManager, AdminRole::Admin],
         };
     }
 }

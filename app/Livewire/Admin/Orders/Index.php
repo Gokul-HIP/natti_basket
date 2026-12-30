@@ -26,6 +26,8 @@ class Index extends Component
 
     public string $deliveryStatus = '';
 
+    public string $orderType = '';
+
     /** @var array<string, mixed>|null */
     public ?array $inspectedStore = null;
 
@@ -285,6 +287,12 @@ class Index extends Component
 
         if ($this->deliveryStatus !== '') {
             $query->where('delivery_status', $this->deliveryStatus);
+        }
+
+        if ($this->orderType === 'subscription') {
+            $query->where('is_subscription', true);
+        } elseif ($this->orderType === 'normal') {
+            $query->where('is_subscription', false);
         }
 
         $statusCountsQuery = Order::query();

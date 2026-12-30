@@ -66,6 +66,17 @@
                         <span>{{ $mAddressLabel ?? 'Add address' }}</span>
                     </a>
                 </div>
+                @if (\App\Services\SubscriptionSettings::isAvailableForCustomers() || ($hasAnySubscription ?? false))
+                    <a
+                        class="icon-link{{ request()->routeIs('whatsapp.m.subscription') ? ' is-active' : '' }}"
+                        href="{{ mUrl('subscription', $mToken) }}"
+                        aria-label="Subscription"
+                        @if (request()->routeIs('whatsapp.m.subscription')) aria-current="page" @endif
+                        data-testid="subscription-link"
+                    >
+                        @include('webview.partials.icon', ['name' => 'calendar', 'class' => 'icon-5'])
+                    </a>
+                @endif
                 <a class="icon-link" href="{{ mUrl('wallet', $mToken) }}" aria-label="My wallet" data-testid="wallet-link">
                     @include('webview.partials.icon', ['name' => 'wallet', 'class' => 'icon-5'])
                 </a>

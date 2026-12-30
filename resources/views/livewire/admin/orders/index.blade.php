@@ -128,6 +128,14 @@
                     @endforeach
                 </select>
             </div>
+            <div>
+                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Order type</label>
+                <select wire:model.live="orderType" aria-label="Order type" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]">
+                    <option value="">All orders</option>
+                    <option value="normal">Normal</option>
+                    <option value="subscription">Subscription</option>
+                </select>
+            </div>
         </div>
     </x-admin.card>
 
@@ -146,7 +154,7 @@
                             <th class="px-4 py-3">Order</th>
                             <th class="px-4 py-3">Customer</th>
                             <th class="px-4 py-3">Payable</th>
-                            <th class="px-4 py-3">Order</th>
+                            <th class="px-4 py-3">Status</th>
                             <th class="px-4 py-3">Payment</th>
                             <th class="px-4 py-3">Delivery</th>
                             <th class="px-4 py-3 text-right">Actions</th>
@@ -156,9 +164,12 @@
                         @foreach ($orders as $order)
                             <tr class="hover:bg-[var(--nb-surface-muted)]">
                                 <td class="px-4 py-3 font-medium text-[var(--nb-text-primary)]">
-                                    <a href="{{ route('admin.orders.show', $order) }}" class="text-[var(--nb-brand-secondary)] hover:underline">
+                                    <a href="{{ route('admin.orders.show', $order) }}" class="text-[var(--nb-brand-secondary)] hover:underline whitespace-nowrap">
                                         {{ $order->order_code }}
                                     </a>
+                                    @if ($order->is_subscription)
+                                        <span class="ml-1 inline-flex items-center rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 whitespace-nowrap">Sub</span>
+                                    @endif
                                     <div class="text-xs text-[var(--nb-text-secondary)]">
                                         {{ $order->scheduled_delivery_date?->format('d M Y') ?? 'Unscheduled' }}
                                     </div>

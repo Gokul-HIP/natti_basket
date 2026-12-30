@@ -210,7 +210,12 @@
                                     <div class="order-head__meta">
                                         <div>
                                             <p class="eyebrow">Order Number</p>
-                                            <p class="order-head__id">#{{ $order->order_code }}</p>
+                                            <p class="order-head__id">
+                                                #{{ $order->order_code }}
+                                                @if ($order->is_subscription)
+                                                    <span class="status-pill" data-testid="order-sub-tag-{{ $order->order_code }}" style="margin-left:6px;background:#e8f4ec;color:#1b4d3e;font-size:11px;padding:2px 8px;">Subscription</span>
+                                                @endif
+                                            </p>
                                         </div>
                                         <span class="order-head__rule" aria-hidden="true"></span>
                                         <div>
@@ -273,7 +278,7 @@
                                                         <div>
                                                             <b>{{ $item->product_name_snapshot }}</b>
                                                             <p class="muted">{{ OrdersPage::packageLabel($item) }}</p>
-                                                            <p>{{ OrdersPage::formatPaise((int) $item->merchandiseNetPaise()) }}</p>
+                                                            <p>{{ $order->is_subscription ? 'Included in your plan' : OrdersPage::formatPaise((int) $item->merchandiseNetPaise()) }}</p>
                                                         </div>
                                                     </article>
                                                 @endforeach
@@ -299,7 +304,7 @@
                                                 </div>
                                                 <div class="paid-box">
                                                     <p class="muted">{{ $isCancelled ? 'Order Total' : 'Total Paid' }}@if ($paymentMethod) ({{ $paymentMethod }})@endif</p>
-                                                    <p class="paid-box__amount" data-testid="order-total-{{ $order->order_code }}">{{ OrdersPage::formatPaise((int) $order->payable_amount_paise) }}</p>
+                                                    <p class="paid-box__amount" data-testid="order-total-{{ $order->order_code }}">{{ $order->is_subscription ? 'Included in your plan' : OrdersPage::formatPaise((int) $order->payable_amount_paise) }}</p>
                                                     <p class="muted">Payment: {{ $order->payment_status?->label() }}</p>
                                                     @if (! $isCancelled && $order->delivered_at)
                                                         <p class="muted">Delivered {{ $order->delivered_at->timezone(config('app.timezone'))->format('d M Y • h:i A') }}</p>
@@ -343,7 +348,7 @@
                                                 <x-storefront.icon name="wallet" class="icon-4 text-primary" />
                                                 <span>
                                                     <small>Payment:</small>
-                                                    <b data-testid="order-total-{{ $order->order_code }}-foot">{{ OrdersPage::formatPaise((int) $order->payable_amount_paise) }}</b>
+                                                    <b data-testid="order-total-{{ $order->order_code }}-foot">{{ $order->is_subscription ? 'Included in your plan' : OrdersPage::formatPaise((int) $order->payable_amount_paise) }}</b>
                                                     <span class="status-line">{{ $order->payment_status?->label() }}@if ($paymentMethod) • {{ $paymentMethod }}@endif</span>
                                                 </span>
                                             </p>
@@ -390,6 +395,9 @@
                         <div class="order-dialog__head-copy">
                             <div class="order-dialog__title-row">
                                 <h2 class="dialog__title" id="order-dialog-title">Order #{{ $detail->order_code }}</h2>
+                                @if ($detail->is_subscription)
+                                    <span class="status-pill" data-testid="order-detail-sub-tag" style="background:#e8f4ec;color:#1b4d3e;font-size:11px;padding:2px 8px;">Subscription</span>
+                                @endif
                                 <span class="status-pill {{ OrdersPage::statusPillClass($detail) }}">
                                     {{ $detail->order_status?->label() }}
                                 </span>
@@ -426,14 +434,18 @@
                                             <p class="muted">{{ OrdersPage::packageLabel($item) }}</p>
                                         </div>
                                         <div class="breakdown-line__price">
-                                            <b>{{ OrdersPage::formatPaise((int) $item->merchandiseNetPaise()) }}</b>
-                                            @if ($item->deal_unit_price_paise !== null)
-                                                <span class="muted" data-testid="order-item-deal-unit-{{ $item->id }}">
-                                                    <s>{{ OrdersPage::formatPaise((int) $item->unit_price_paise) }}</s>
-                                                    {{ OrdersPage::formatPaise((int) $item->deal_unit_price_paise) }} each
-                                                </span>
+                                            @if ($detail->is_subscription)
+                                                <b>Included in your plan</b>
                                             @else
-                                                <span class="muted">{{ OrdersPage::formatPaise((int) $item->unit_price_paise) }} each</span>
+                                                <b>{{ OrdersPage::formatPaise((int) $item->merchandiseNetPaise()) }}</b>
+                                                @if ($item->deal_unit_price_paise !== null)
+                                                    <span class="muted" data-testid="order-item-deal-unit-{{ $item->id }}">
+                                                        <s>{{ OrdersPage::formatPaise((int) $item->unit_price_paise) }}</s>
+                                                        {{ OrdersPage::formatPaise((int) $item->deal_unit_price_paise) }} each
+                                                    </span>
+                                                @else
+                                                    <span class="muted">{{ OrdersPage::formatPaise((int) $item->unit_price_paise) }} each</span>
+                                                @endif
                                             @endif
                                         </div>
                                     </li>
@@ -473,7 +485,7 @@
                             </dl>
                             <div class="payment-summary__total">
                                 <span>Grand Total</span>
-                                <b>{{ OrdersPage::formatPaise((int) $detail->payable_amount_paise) }}</b>
+                                <b>{{ $detail->is_subscription ? 'Included in your plan' : OrdersPage::formatPaise((int) $detail->payable_amount_paise) }}</b>
                             </div>
                             @if ((int) $detail->wallet_paise > 0)
                                 <div class="payment-summary__total" data-testid="order-detail-wallet">

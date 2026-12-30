@@ -288,6 +288,7 @@ class CustomerPortalService
     {
         $deliveredCount = Order::query()
             ->where('customer_profile_id', $profile->id)
+            ->where('is_subscription', false)
             ->where('order_status', OrderStatus::Completed->value)
             ->where('delivery_status', OrderDeliveryStatus::Delivered->value)
             ->whereNull('cancelled_at')
@@ -298,7 +299,8 @@ class CustomerPortalService
             ->where('is_sandbox', false)
             ->whereNotNull('paid_at')
             ->whereHas('order', static function (Builder $query) use ($profile): void {
-                $query->where('customer_profile_id', $profile->id);
+                $query->where('customer_profile_id', $profile->id)
+                    ->where('is_subscription', false);
             })
             ->sum('captured_amount_paise');
 

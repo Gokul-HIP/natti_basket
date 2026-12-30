@@ -93,9 +93,9 @@
                             <span>Payment</span>
                         </div>
                         <b data-testid="confirmation-payment">
-                            {{ $order->payment_status->label() }}@if ($paymentMethodLabel) • {{ $paymentMethodLabel }}@endif
+                            {{ $order->is_subscription ? 'Subscription' : $order->payment_status->label() }}@if (! $order->is_subscription && $paymentMethodLabel) • {{ $paymentMethodLabel }}@endif
                         </b>
-                        <p>{{ $formatPaise((int) $order->payable_amount_paise) }} paid</p>
+                        <p>{{ $order->is_subscription ? 'Included in your plan' : $formatPaise((int) $order->payable_amount_paise).' paid' }}</p>
                     </article>
 
                     <article class="confirm-mini-card" data-testid="confirmation-address">
@@ -166,7 +166,7 @@
                         @endif
                         <div class="totals__grand">
                             <dt>Total paid</dt>
-                            <dd data-testid="confirmation-payable">{{ $formatPaise((int) $order->payable_amount_paise) }}</dd>
+                            <dd data-testid="confirmation-payable">{{ $order->is_subscription ? 'Included in your plan' : $formatPaise((int) $order->payable_amount_paise) }}</dd>
                         </div>
                         @if ((int) $order->wallet_paise > 0)
                             <div>

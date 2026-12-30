@@ -827,6 +827,18 @@ class PermissionRegistry
                     ],
                 ],
             ],
+            [
+                'module' => 'Subscriptions',
+                'key' => 'subscriptions',
+                'permissions' => [
+                    [
+                        'name' => 'subscriptions.manage',
+                        'label' => 'Manage Subscriptions',
+                        'description' => 'Configure subscription pricing tiers, slots, holidays, and rules.',
+                        'critical' => true,
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -998,6 +1010,7 @@ class PermissionRegistry
                 'delivery-instructions.manage',
                 'orders.apply-coupon',
                 'orders.admin-adjustments',
+                'subscriptions.manage',
             ],
             AdminRole::OrderManager->value => [
                 'dashboard.view',

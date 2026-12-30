@@ -54,6 +54,8 @@ class Order extends Model
         'delivery_instructions_snapshot',
         'admin_notes',
         'source_channel',
+        'is_subscription',
+        'subscription_pack_id',
         'placement_idempotency_key',
         'placed_at',
         'confirmed_at',
@@ -79,6 +81,7 @@ class Order extends Model
             'delivery_address_snapshot' => 'array',
             'promotion_snapshot' => 'array',
             'delivery_instructions_snapshot' => 'array',
+            'is_subscription' => 'boolean',
             'order_status' => OrderStatus::class,
             'payment_status' => OrderPaymentStatus::class,
             'reservation_status' => OrderReservationStatus::class,
@@ -104,6 +107,16 @@ class Order extends Model
             'completed_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
+    }
+
+    public function subscriptionPack(): BelongsTo
+    {
+        return $this->belongsTo(SubscriptionPack::class, 'subscription_pack_id');
+    }
+
+    public function scopeExcludeSubscription($query)
+    {
+        return $query->where('is_subscription', false);
     }
 
     public function customerProfile(): BelongsTo

@@ -188,7 +188,96 @@ class WhatsAppMobileController extends Controller
             'basketCards' => $basketCards,
             'totals' => $totals,
             'search' => $search,
+            'subBanner' => $this->buildHomeSubscriptionBanner($user),
         ]));
+    }
+
+    /**
+     * Build the /m home Subscription banner state in at most 2 queries (1 for non-subscribers).
+     *
+     * @return array{mode: string, status?: string, status_label?: string, delivered?: int, plan_days?: int, next_label?: string, paused_until?: string}|null
+     */
+    private function buildHomeSubscriptionBanner(User $user): ?array
+    {
+        if (! \App\Services\SubscriptionSettings::isAvailableForCustomers()) {
+            return null;
+        }
+
+        $today = \Carbon\CarbonImmutable::now('Asia/Kolkata')->startOfDay();
+        $todayStr = $today->toDateString();
+
+        $sub = \App\Models\Subscription::query()
+            ->leftJoin('subscription_slots', 'subscription_slots.id', '=', 'subscriptions.delivery_slot_id')
+            ->select('subscriptions.*', 'subscription_slots.name as slot_name_label')
+            ->selectSub(
+                \App\Models\SubscriptionDelivery::query()
+                    ->select('delivery_date')
+                    ->whereColumn('subscription_id', 'subscriptions.id')
+                    ->where('status', \App\Enums\SubscriptionDeliveryStatus::Scheduled->value)
+                    ->whereDate('delivery_date', '>=', $todayStr)
+                    ->orderBy('delivery_date')
+                    ->limit(1),
+                'next_delivery_date',
+            )
+            ->withCount([
+                'deliveries as delivered_count' => fn ($q) => $q->where('status', \App\Enums\SubscriptionDeliveryStatus::Delivered->value),
+            ])
+            ->with(['pauses' => fn ($q) => $q->whereIn('status', [
+                \App\Enums\SubscriptionPauseStatus::Active->value,
+                \App\Enums\SubscriptionPauseStatus::Scheduled->value,
+            ])])
+            ->where('subscriptions.user_id', $user->id)
+            ->whereIn('subscriptions.status', [
+                \App\Enums\SubscriptionStatus::Upcoming->value,
+                \App\Enums\SubscriptionStatus::Active->value,
+                \App\Enums\SubscriptionStatus::Paused->value,
+                \App\Enums\SubscriptionStatus::PendingPayment->value,
+            ])
+            ->orderByRaw("CASE WHEN subscriptions.status = 'pending_payment' THEN 1 ELSE 0 END")
+            ->orderByDesc('subscriptions.id')
+            ->first();
+
+        if ($sub === null) {
+            return ['mode' => 'pitch'];
+        }
+
+        $status = app(\App\Services\SubscriptionStatusService::class)->effectiveStatus($sub, $today);
+
+        if ($status === \App\Enums\SubscriptionStatus::PendingPayment) {
+            return ['mode' => 'pending_payment'];
+        }
+
+        if ($status === \App\Enums\SubscriptionStatus::Completed || $status === \App\Enums\SubscriptionStatus::Cancelled) {
+            return ['mode' => 'pitch'];
+        }
+
+        $nextLabel = null;
+        if ($sub->next_delivery_date) {
+            $nextDay = \Carbon\CarbonImmutable::parse((string) $sub->next_delivery_date, 'Asia/Kolkata')->startOfDay();
+            $dayText = $nextDay->equalTo($today)
+                ? 'Today'
+                : ($nextDay->equalTo($today->addDay()) ? 'Tomorrow' : $nextDay->format('D j M'));
+            $slotName = trim((string) ($sub->slot_name_label ?? ''));
+            $nextLabel = $slotName !== '' ? "{$dayText}, {$slotName}" : $dayText;
+        }
+
+        $pausedUntil = null;
+        if ($status === \App\Enums\SubscriptionStatus::Paused) {
+            $activePause = $sub->pauses->first(fn ($p): bool => $p->from_date->toDateString() <= $todayStr && $p->to_date->toDateString() >= $todayStr);
+            if ($activePause !== null) {
+                $pausedUntil = $activePause->to_date->format('j M');
+            }
+        }
+
+        return [
+            'mode' => 'live',
+            'status' => $status->value,
+            'status_label' => $status->label(),
+            'delivered' => (int) ($sub->delivered_count ?? 0),
+            'plan_days' => (int) ($sub->plan_days ?? 0),
+            'next_label' => $nextLabel,
+            'paused_until' => $pausedUntil,
+        ];
     }
 
     public function cart(
@@ -410,6 +499,216 @@ class WhatsAppMobileController extends Controller
             'minFirstOrderPaise' => ReferralSettings::minimumFirstOrderPaise(),
             'maxRewardsPerReferrer' => ReferralSettings::maxRewardsPerReferrer(),
         ]));
+    }
+
+    public function subscription(
+        Request $request,
+        CartService $carts,
+        \App\Services\SubscriptionStatusService $statusService,
+        \App\Services\SubscriptionStartDateResolver $startDates,
+    ): View {
+        $user = $this->customer($request);
+        $available = \App\Services\SubscriptionSettings::isAvailableForCustomers();
+        $nowIst = \Carbon\CarbonImmutable::now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+
+        $mySubscription = \App\Models\Subscription::query()
+            ->with(['slot', 'pauses'])
+            ->where('user_id', $user->id)
+            ->whereIn('status', ['pending_payment', 'upcoming', 'active', 'paused', 'completed', 'cancelled'])
+            ->latest('id')
+            ->first();
+
+        abort_if(! $available && $mySubscription === null, 404);
+
+        $deliveredCount = 0;
+        $effectiveStatus = null;
+        $nextScheduled = null;
+        $activePause = null;
+        $upcomingPauses = collect();
+        $extraDays = 0;
+
+        if ($mySubscription !== null) {
+            $deliveredCount = $mySubscription->deliveries()
+                ->where('status', \App\Enums\SubscriptionDeliveryStatus::Delivered->value)
+                ->count();
+            $effectiveStatus = $statusService->effectiveStatus($mySubscription, $nowIst);
+            $nextScheduled = $mySubscription->deliveries()
+                ->with('slot')
+                ->where('status', \App\Enums\SubscriptionDeliveryStatus::Scheduled->value)
+                ->where('delivery_date', '>=', $todayIst)
+                ->orderBy('delivery_date')
+                ->first();
+
+            if ($effectiveStatus === \App\Enums\SubscriptionStatus::Paused) {
+                $activePause = $mySubscription->pauses
+                    ->filter(fn ($p) => in_array($p->status, [\App\Enums\SubscriptionPauseStatus::Active, \App\Enums\SubscriptionPauseStatus::Scheduled], true)
+                        && $p->from_date->toDateString() <= $todayIst
+                        && $p->to_date->toDateString() >= $todayIst)
+                    ->sortBy('from_date')
+                    ->first();
+            }
+
+            $upcomingPauses = $mySubscription->pauses
+                ->filter(fn ($p) => in_array($p->status, [\App\Enums\SubscriptionPauseStatus::Active, \App\Enums\SubscriptionPauseStatus::Scheduled], true)
+                    && $p->to_date->toDateString() >= $todayIst)
+                ->sortBy('from_date')
+                ->values();
+
+            if ($mySubscription->start_date && $mySubscription->end_date) {
+                $span = (int) $mySubscription->start_date->diffInDays($mySubscription->end_date) + 1;
+                $extraDays = max(0, $span - (int) $mySubscription->plan_days);
+            }
+        }
+
+        return view('whatsapp-m.subscription', $this->viewBase($request, $user, [
+            'title' => 'Daily Subscription — '.brand()->name(),
+            'bodyClass' => 'page-subscription',
+            'styles' => ['pages', 'account-hub'],
+            'showSearch' => false,
+            'showFooter' => true,
+            'cartCount' => $carts->totalQuantityForUser($user),
+            'mySubscription' => $mySubscription,
+            'deliveredCount' => $deliveredCount,
+            'effectiveStatus' => $effectiveStatus,
+            'nextScheduledDelivery' => $nextScheduled,
+            'activePause' => $activePause,
+            'upcomingPauses' => $upcomingPauses,
+            'extraDays' => $extraDays,
+            'available' => $available,
+            'fromPricePaise' => \App\Services\SubscriptionSettings::enabled() ? \App\Services\SubscriptionSettings::fromPricePaise() : null,
+            'earliestVacationDate' => $startDates->earliestNoticeDate($nowIst)->toDateString(),
+            'noticeCutoffLabel' => \App\Support\Time12h::format(\App\Services\SubscriptionSettings::noticeCutoffTime()),
+            'maxPauseDays' => \App\Services\SubscriptionSettings::maxPauseDays(),
+            'slotOptions' => \App\Models\SubscriptionSlot::query()->where('is_active', true)->whereNotNull('order_slot')->orderBy('sort_order')->get(),
+        ]));
+    }
+
+    public function subscriptionAutoRenew(Request $request): JsonResponse
+    {
+        $user = $this->customer($request);
+        $validated = $request->validate([
+            'subscription_id' => ['required', 'integer'],
+            'auto_renew' => ['required', 'boolean'],
+        ]);
+
+        $subscription = \App\Models\Subscription::query()
+            ->where('id', (int) $validated['subscription_id'])
+            ->where('user_id', $user->id)
+            ->first();
+
+        if ($subscription === null) {
+            return response()->json(['message' => 'Subscription not found.'], 404);
+        }
+
+        $subscription->auto_renew = (bool) $validated['auto_renew'];
+        $subscription->save();
+
+        return response()->json(['ok' => true, 'auto_renew' => (bool) $subscription->auto_renew]);
+    }
+
+    public function subscriptionAddVacation(Request $request, \App\Services\SubscriptionScheduleService $scheduleService): JsonResponse
+    {
+        $user = $this->customer($request);
+        $validated = $request->validate([
+            'subscription_id' => ['required', 'integer'],
+            'from_date' => ['required', 'date_format:Y-m-d'],
+            'to_date' => ['required', 'date_format:Y-m-d'],
+            'note' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $subscription = \App\Models\Subscription::query()
+            ->where('id', (int) $validated['subscription_id'])
+            ->where('user_id', $user->id)
+            ->first();
+
+        if ($subscription === null) {
+            return response()->json(['message' => 'Subscription not found.'], 404);
+        }
+
+        try {
+            $pause = $scheduleService->applyPause(
+                subscription: $subscription,
+                fromDate: \Carbon\CarbonImmutable::parse($validated['from_date'], 'Asia/Kolkata'),
+                toDate: \Carbon\CarbonImmutable::parse($validated['to_date'], 'Asia/Kolkata'),
+                requestedBy: 'customer',
+                actorUserId: $user->id,
+                channel: 'whatsapp',
+                note: $validated['note'] ?? null,
+            );
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json([
+                'message' => collect($e->errors())->flatten()->first() ?? 'Could not schedule vacation.',
+                'errors' => $e->errors(),
+            ], 422);
+        }
+
+        return response()->json(['ok' => true, 'pause_id' => $pause->id, 'days' => $pause->days]);
+    }
+
+    public function subscriptionCancelVacation(Request $request, string $token, int $pauseId, \App\Services\SubscriptionScheduleService $scheduleService): JsonResponse
+    {
+        $user = $this->customer($request);
+        $pause = \App\Models\SubscriptionPause::query()
+            ->with('subscription')
+            ->where('id', $pauseId)
+            ->whereHas('subscription', fn ($q) => $q->where('user_id', $user->id))
+            ->first();
+
+        if ($pause === null) {
+            return response()->json(['message' => 'Vacation not found.'], 404);
+        }
+
+        try {
+            $updated = $scheduleService->cancelPause($pause, false, $user->id, 'customer');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json([
+                'message' => collect($e->errors())->flatten()->first() ?? 'Could not cancel vacation.',
+                'errors' => $e->errors(),
+            ], 422);
+        }
+
+        return response()->json(['ok' => true, 'pause_id' => $updated->id, 'status' => $updated->status->value]);
+    }
+
+    public function subscriptionChangeSlot(Request $request, \App\Services\SubscriptionScheduleService $scheduleService): JsonResponse
+    {
+        $user = $this->customer($request);
+        $validated = $request->validate([
+            'subscription_id' => ['required', 'integer'],
+            'slot_id' => ['required', 'integer'],
+        ]);
+
+        $subscription = \App\Models\Subscription::query()
+            ->with('slot')
+            ->where('id', (int) $validated['subscription_id'])
+            ->where('user_id', $user->id)
+            ->first();
+
+        if ($subscription === null) {
+            return response()->json(['message' => 'Subscription not found.'], 404);
+        }
+
+        $slot = \App\Models\SubscriptionSlot::query()->find((int) $validated['slot_id']);
+        if ($slot === null) {
+            return response()->json(['message' => 'Selected delivery slot not found.'], 422);
+        }
+
+        try {
+            $result = $scheduleService->changeSlot($subscription, $slot, $user, 'customer');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json([
+                'message' => collect($e->errors())->flatten()->first() ?? 'Could not change delivery slot.',
+                'errors' => $e->errors(),
+            ], 422);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'slot_name' => $slot->name,
+            'window' => $slot->displayWindow(),
+            'effective_date' => $result['effective_date'],
+        ]);
     }
 
     public function orderConfirmation(Request $request, string $token, string $publicReference, CartService $carts): View

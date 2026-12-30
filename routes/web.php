@@ -12,6 +12,7 @@ use App\Http\Controllers\Storefront\ProductsApiController as StorefrontProductsA
 use App\Http\Controllers\Storefront\StorefrontProductDetailApiController;
 use App\Http\Controllers\Storefront\ReferralLinkController;
 use App\Http\Controllers\Storefront\SearchSuggestController as StorefrontSearchSuggestController;
+use App\Http\Controllers\Storefront\SubscriptionApiController as StorefrontSubscriptionApiController;
 use App\Http\Controllers\Storefront\WishlistController as StorefrontWishlistController;
 use App\Http\Controllers\SupportTicketAttachmentController;
 use App\Http\Controllers\WhatsJetWebhookController;
@@ -39,6 +40,10 @@ use App\Livewire\Admin\DeliveryPartners\Form as DeliveryPartnerForm;
 use App\Livewire\Admin\DeliveryPartners\Index as DeliveryPartnersIndex;
 use App\Livewire\Admin\DeliveryPartners\Show as DeliveryPartnerShow;
 use App\Livewire\Admin\FreeGifts\Index as FreeGiftsIndex;
+use App\Livewire\Admin\Subscriptions\Index as SubscriptionsIndex;
+use App\Livewire\Admin\Subscriptions\PacksIndex as SubscriptionPacksIndex;
+use App\Livewire\Admin\Subscriptions\PacksShow as SubscriptionPacksShow;
+use App\Livewire\Admin\Subscriptions\Show as SubscriptionsShow;
 use App\Livewire\Admin\Inventory\Index as InventoryIndex;
 use App\Livewire\Admin\Inventory\Movements as InventoryMovements;
 use App\Livewire\Admin\Inventory\StoreShow as InventoryStoreShow;
@@ -113,6 +118,8 @@ use App\Livewire\Storefront\Orders as StorefrontOrders;
 use App\Livewire\Storefront\Product as StorefrontProduct;
 use App\Livewire\Storefront\Profile as StorefrontProfile;
 use App\Livewire\Storefront\Referral as StorefrontReferral;
+use App\Livewire\Storefront\Subscribe as StorefrontSubscribe;
+use App\Livewire\Storefront\SubscriptionConfirmed as StorefrontSubscriptionConfirmed;
 use App\Livewire\Storefront\Register as StorefrontRegister;
 use App\Livewire\Storefront\Support\Create as StorefrontSupportCreate;
 use App\Livewire\Storefront\Support\Index as StorefrontSupportIndex;
@@ -153,6 +160,26 @@ Route::get('/storefront/catalogue-media/{path}', StorefrontCatalogueMediaControl
     ->name('storefront.catalogue.media');
 Route::livewire('/cart', StorefrontCart::class)->name('storefront.cart');
 Route::livewire('/checkout', StorefrontCheckout::class)->name('storefront.checkout');
+Route::livewire('/subscribe', StorefrontSubscribe::class)->name('storefront.subscribe');
+Route::livewire('/subscription/confirmed', StorefrontSubscriptionConfirmed::class)
+    ->middleware(['auth', EnsureAccountIsActive::class])
+    ->name('storefront.subscription-confirmed');
+Route::get('/api/storefront/subscription/quote', [StorefrontSubscriptionApiController::class, 'quote'])
+    ->middleware('throttle:30,1')
+    ->name('storefront.subscription.quote');
+Route::post('/api/storefront/subscription/auto-renew', [StorefrontSubscriptionApiController::class, 'toggleAutoRenew'])
+    ->middleware(['auth', EnsureAccountIsActive::class])
+    ->name('storefront.subscription.auto-renew');
+Route::post('/api/storefront/subscription/vacations', [StorefrontSubscriptionApiController::class, 'addVacation'])
+    ->middleware(['auth', EnsureAccountIsActive::class])
+    ->name('storefront.subscription.vacations.store');
+Route::delete('/api/storefront/subscription/vacations/{pauseId}', [StorefrontSubscriptionApiController::class, 'cancelVacation'])
+    ->whereNumber('pauseId')
+    ->middleware(['auth', EnsureAccountIsActive::class])
+    ->name('storefront.subscription.vacations.destroy');
+Route::post('/api/storefront/subscription/slot', [StorefrontSubscriptionApiController::class, 'changeSlot'])
+    ->middleware(['auth', EnsureAccountIsActive::class])
+    ->name('storefront.subscription.slot.update');
 Route::livewire('/order-confirmation', StorefrontOrderConfirmation::class)->name('storefront.order-confirmation');
 Route::post('/webhooks/razorpay', RazorpayWebhookController::class)->name('webhooks.razorpay');
 
@@ -323,6 +350,15 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
         Route::livewire('/weekly-baskets', WeeklyBasketsIndex::class)
             ->middleware('permission:weekly-baskets.manage')
             ->name('weekly-baskets.index');
+
+        Route::middleware('permission:subscriptions.manage')->group(function (): void {
+            Route::livewire('/subscriptions', SubscriptionsIndex::class)->name('subscriptions.index');
+            Route::get('/subscriptions/settings', fn () => redirect()->route('admin.subscriptions.index', ['settings' => 1]))
+                ->name('subscriptions.settings');
+            Route::livewire('/subscriptions/packs', SubscriptionPacksIndex::class)->name('subscriptions.packs.index');
+            Route::livewire('/subscriptions/packs/{pack}', SubscriptionPacksShow::class)->name('subscriptions.packs.show');
+            Route::livewire('/subscriptions/{subscription}', SubscriptionsShow::class)->name('subscriptions.show');
+        });
 
         Route::middleware('permission:products.view')->group(function (): void {
             Route::livewire('/products', ProductsIndex::class)->name('products.index');

@@ -815,6 +815,27 @@
     </div>
   </section>
 
+  @if (\App\Services\SubscriptionSettings::isAvailableForCustomers())
+    @php
+      $homeSubFromPaise = \App\Services\SubscriptionSettings::fromPricePaise();
+    @endphp
+    <section class="wrap" style="padding-block: 24px;" data-testid="home-subscribe-cta">
+      <div class="home-sub-cta" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:24px 28px;border-radius:20px;background:linear-gradient(135deg,var(--primary,#1b4332),#2d6a4f);color:#fff;">
+        <div>
+          <p class="eyebrow" style="color:#d8f3dc;">Daily Fresh Basket</p>
+          <h2 style="font-size:1.5rem;margin:4px 0 6px;color:#fff;">Fresh vegetables delivered every day</h2>
+          <p style="margin:0;color:rgba(255,255,255,.9);">
+            {{ \App\Services\SubscriptionSettings::planDays() }} daily deliveries
+            @if ($homeSubFromPaise !== null)
+              · From <strong>₹{{ number_format($homeSubFromPaise / 100, 0) }}</strong>
+            @endif
+          </p>
+        </div>
+        <a href="{{ route('storefront.subscribe') }}" class="btn" style="background:#fff;color:var(--primary,#1b4332);font-weight:700;">Subscribe</a>
+      </div>
+    </section>
+  @endif
+
   @include('storefrontend.partials.footer')
   
 </div>

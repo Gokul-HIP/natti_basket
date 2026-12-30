@@ -23,6 +23,7 @@ Route::prefix('/m/{token}')
         Route::get('/checkout', [WhatsAppMobileController::class, 'checkout'])->name('checkout');
         Route::get('/wallet', [WhatsAppMobileController::class, 'wallet'])->name('wallet');
         Route::get('/refer', [WhatsAppMobileController::class, 'refer'])->name('refer');
+        Route::get('/subscription', [WhatsAppMobileController::class, 'subscription'])->name('subscription');
         Route::get('/order-confirmation/{publicReference}', [WhatsAppMobileController::class, 'orderConfirmation'])
             ->where('publicReference', '[A-Za-z0-9_-]*[A-Za-z_-][A-Za-z0-9_-]*')
             ->name('order-confirmation');
@@ -54,6 +55,10 @@ Route::prefix('/m/{token}')
 
             Route::get('/wallet', [WhatsAppMobileController::class, 'walletData'])->name('wallet');
             Route::get('/wallet/fragment', [WhatsAppMobileController::class, 'walletFragment'])->name('wallet.fragment');
+            Route::post('/subscription/auto-renew', [WhatsAppMobileController::class, 'subscriptionAutoRenew'])->name('subscription.auto-renew');
+            Route::post('/subscription/vacations', [WhatsAppMobileController::class, 'subscriptionAddVacation'])->name('subscription.vacations.store');
+            Route::delete('/subscription/vacations/{pauseId}', [WhatsAppMobileController::class, 'subscriptionCancelVacation'])->whereNumber('pauseId')->name('subscription.vacations.destroy');
+            Route::post('/subscription/slot', [WhatsAppMobileController::class, 'subscriptionChangeSlot'])->name('subscription.slot.update');
             Route::get('/order-confirmation/{publicReference}', [WhatsAppMobileController::class, 'orderConfirmationStatus'])
                 ->where('publicReference', '[A-Za-z0-9_-]*[A-Za-z_-][A-Za-z0-9_-]*')
                 ->name('order-confirmation.status');

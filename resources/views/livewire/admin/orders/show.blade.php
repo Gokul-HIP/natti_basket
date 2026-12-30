@@ -76,6 +76,14 @@
                         </div>
                     </div>
                 </div>
+                @if ($order->is_subscription && $order->subscriptionPack)
+                    <div class="mt-4 border-t border-[var(--nb-border)] pt-3 text-sm" data-testid="admin-order-sub-pack">
+                        <span class="font-semibold text-[var(--nb-text-primary)]">Subscription pack:</span>
+                        <a href="{{ route('admin.subscriptions.packs.show', $order->subscriptionPack->id) }}" class="font-medium text-[var(--nb-brand-secondary)] hover:underline">
+                            {{ $order->subscriptionPack->name }}
+                        </a>
+                    </div>
+                @endif
                 @if ($order->invoice)
                     <div class="mt-4 text-sm">
                         <a href="{{ route('admin.orders.invoice', $order) }}" class="font-semibold text-[var(--nb-text-primary)]">Download invoice {{ $order->invoice->invoice_number }}</a>
@@ -113,7 +121,9 @@
                                         <div class="text-xs text-[var(--nb-text-secondary)]">{{ $item->unit_quantity_snapshot }} {{ $item->unit_of_measure_snapshot }}</div>
                                     </td>
                                     <td class="py-2.5 pr-4" data-testid="admin-order-item-unit-{{ $item->id }}">
-                                        @if ($item->deal_unit_price_paise !== null)
+                                        @if ($order->is_subscription)
+                                            <span class="text-xs text-[var(--nb-text-secondary)]">Included in your plan</span>
+                                        @elseif ($item->deal_unit_price_paise !== null)
                                             <s class="text-xs text-[var(--nb-text-secondary)]">₹{{ number_format($item->unit_price_paise / 100, 2) }}</s>
                                             <span class="font-medium">₹{{ number_format($item->deal_unit_price_paise / 100, 2) }}</span>
                                             <div class="text-xs text-[var(--nb-text-secondary)]">Deal price</div>
@@ -123,9 +133,13 @@
                                     </td>
                                     <td class="py-2.5 pr-4">{{ $item->quantity }}</td>
                                     <td class="py-2.5 text-right font-medium">
-                                        ₹{{ number_format($item->line_subtotal_paise / 100, 2) }}
-                                        @if ((int) $item->deal_discount_paise > 0)
-                                            <div class="text-xs font-normal text-[var(--nb-text-secondary)]">Deal −₹{{ number_format($item->deal_discount_paise / 100, 2) }}</div>
+                                        @if ($order->is_subscription)
+                                            <span class="text-xs font-normal text-[var(--nb-text-secondary)]">Included in your plan</span>
+                                        @else
+                                            ₹{{ number_format($item->line_subtotal_paise / 100, 2) }}
+                                            @if ((int) $item->deal_discount_paise > 0)
+                                                <div class="text-xs font-normal text-[var(--nb-text-secondary)]">Deal −₹{{ number_format($item->deal_discount_paise / 100, 2) }}</div>
+                                            @endif
                                         @endif
                                     </td>
                                 </tr>
@@ -134,6 +148,12 @@
                     </table>
                 </div>
                 <div class="mt-4 space-y-1.5 border-t border-[var(--nb-border)] pt-3 text-sm">
+                    @if ($order->is_subscription)
+                        <div class="flex justify-between border-t border-[var(--nb-border)] pt-2 text-base font-bold text-[var(--nb-text-primary)]">
+                            <span>Payable Amount</span>
+                            <span>Included in your plan</span>
+                        </div>
+                    @else
                     <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Subtotal</span><span>₹{{ number_format($order->subtotal_paise / 100, 2) }}</span></div>
                     @if ((int) $order->discount_paise > 0)
                         <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Promo discount</span><span>-₹{{ number_format($order->discount_paise / 100, 2) }}</span></div>
@@ -166,6 +186,7 @@
                     <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Admin adjustment</span><span>-₹{{ number_format(($order->admin_adjustment_paise ?? 0) / 100, 2) }}</span></div>
                     <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Delivery Charge</span><span>₹{{ number_format($order->delivery_charge_paise / 100, 2) }}</span></div>
                     <div class="flex justify-between border-t border-[var(--nb-border)] pt-2 text-base font-bold text-[var(--nb-text-primary)]"><span>Payable Amount</span><span>₹{{ number_format($order->payable_amount_paise / 100, 2) }}</span></div>
+                    @endif
                 </div>
             </x-admin.card>
 

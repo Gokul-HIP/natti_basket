@@ -76,6 +76,11 @@ class LocalStore extends Model
         return $this->hasMany(StaffProfile::class, 'assigned_store_id');
     }
 
+    public function subscriptions(): HasMany
+    {
+        return $this->hasMany(Subscription::class, 'local_store_id');
+    }
+
     public function partnerLinks(): HasMany
     {
         return $this->hasMany(LocalStoreDeliveryPartner::class, 'local_store_id');

@@ -277,8 +277,12 @@ class OrderDeliveryService
             ]);
 
             $this->invoices->issueForDeliveredOrder($lockedOrder);
-            $this->cashback->creditForDeliveredOrder($lockedOrder, $actor);
-            $this->referrals->qualifyAndReward($lockedOrder, $actor);
+            if (! $lockedOrder->is_subscription) {
+                $this->cashback->creditForDeliveredOrder($lockedOrder, $actor);
+                $this->referrals->qualifyAndReward($lockedOrder, $actor);
+            } else {
+                app(SubscriptionPackOrderService::class)->markDeliveryCompletedForOrder($lockedOrder, $actor);
+            }
 
             return $lockedOrder->fresh();
         }, 5);

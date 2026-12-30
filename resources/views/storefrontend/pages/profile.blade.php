@@ -119,6 +119,17 @@
                                         </button>
                                     </li>
                                 @endif
+                                @if ($subscriptionsAvailable || $mySubscription !== null)
+                                    <li>
+                                        <button type="button" data-href="{{ $mySubscription !== null ? '#my-subscription' : route('storefront.subscribe') }}" data-testid="nav-subscription">
+                                            <x-storefront.icon name="calendar-check" class="icon-4" />
+                                            <span>Daily Subscription</span>
+                                            @if ($subscriptionSidebarChip !== null)
+                                                <small class="pill" data-testid="nav-subscription-chip">{{ $subscriptionSidebarChip }}</small>
+                                            @endif
+                                        </button>
+                                    </li>
+                                @endif
                                 <li>
                                     <button type="button" data-soon="invoices">
                                         <span data-icon="file-text" data-icon-class="icon-4"></span>
@@ -158,6 +169,26 @@
                 </div>
 
                 <div class="stack profile-main">
+                    <x-subscription-membership-card
+                        :subscription="$mySubscription"
+                        :delivered-count="$subscriptionDeliveredCount"
+                        :effective-status="$effectiveSubscriptionStatus"
+                        :next-scheduled-delivery="$nextScheduledDelivery"
+                        :active-pause="$activePause"
+                        :upcoming-pauses="$upcomingPauses"
+                        :extra-days="$subscriptionExtraDays"
+                        :available="$subscriptionsAvailable"
+                        :from-price-paise="$subscriptionFromPricePaise"
+                        :auto-renew-url="route('storefront.subscription.auto-renew')"
+                        :vacation-add-url="route('storefront.subscription.vacations.store')"
+                        :vacation-cancel-base-url="url('/api/storefront/subscription/vacations')"
+                        :slot-change-url="route('storefront.subscription.slot.update')"
+                        :slot-options="$slotOptions"
+                        :earliest-vacation-date="$earliestVacationDate"
+                        :notice-cutoff-label="$noticeCutoffLabel"
+                        :max-pause-days="$maxPauseDays"
+                    />
+
                     <section class="plain-card profile-section" id="personal" data-testid="profile-personal">
                         <div class="card-head">
                             <div>

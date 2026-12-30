@@ -148,6 +148,10 @@ class InventoryService
             reason: $cleanReason,
         );
 
+        if ((float) $newOnHand > (float) $previousOnHand) {
+            \App\Events\ProductStockIncreased::dispatch((int) $product->id, (int) $store->id);
+        }
+
         return $updated;
     }
 
