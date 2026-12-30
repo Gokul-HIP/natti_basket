@@ -193,6 +193,65 @@ class WhatsAppMobileController extends Controller
     }
 
     /**
+     * Full /m search results page reusing the /m shop grid and product card steppers.
+     */
+    public function search(
+        Request $request,
+        StorefrontCatalogueService $catalogue,
+        CartService $carts,
+        StorefrontCartPromotionService $promotions,
+        WeeklyBasketService $weeklyBaskets,
+    ): View|\Illuminate\Http\RedirectResponse {
+        $q = trim((string) $request->query('q', ''));
+        if ($q === '') {
+            return redirect()->route('whatsapp.m.home', [
+                'token' => (string) $request->route('token', ''),
+            ]);
+        }
+
+        return $this->shop($request, $catalogue, $carts, $promotions, $weeklyBaskets);
+    }
+
+    /**
+     * Stateless /m live search suggestions API reusing StorefrontSearchService.
+     */
+    public function searchSuggest(
+        Request $request,
+        StorefrontCatalogueService $catalogue,
+        \App\Services\StorefrontSearchService $search,
+    ): JsonResponse {
+        $raw = mb_substr(trim((string) $request->query('q', '')), 0, 64);
+
+        if (mb_strlen($raw) < 2) {
+            return response()->json([
+                'data' => [],
+                'query' => $raw,
+                'suggestion' => null,
+                'fuzzy' => false,
+            ]);
+        }
+
+        $token = (string) $request->route('token', '');
+        $result = $search->searchProducts($raw, 8);
+
+        $data = $result['products']
+            ->map(fn (Product $product): array => $search->suggestPayload(
+                $product,
+                $catalogue,
+                mUrl('search', $token).'?q='.rawurlencode($product->name),
+            ))
+            ->values()
+            ->all();
+
+        return response()->json([
+            'data' => $data,
+            'query' => $raw,
+            'suggestion' => $result['suggestion'],
+            'fuzzy' => $result['fuzzy'],
+        ]);
+    }
+
+    /**
      * Build the /m home Subscription banner state in at most 2 queries (1 for non-subscribers).
      *
      * @return array{mode: string, status?: string, status_label?: string, delivered?: int, plan_days?: int, next_label?: string, paused_until?: string}|null

@@ -3,6 +3,9 @@
 namespace App\Services;
 
 use App\Models\Product;
+use App\Support\QuantityScale;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
 class StorefrontSearchService
@@ -138,5 +141,142 @@ class StorefrontSearchService
         $stripped = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $lower) ?? $lower;
 
         return trim(preg_replace('/\s+/', ' ', $stripped) ?? $stripped);
+    }
+
+    /**
+     * Shared ranked product search used by both storefront and /m WhatsApp webview.
+     *
+     * Ranking: exact name > name starts-with > word starts-with > category/name_kn/sku > contains,
+     * then in-stock first, then name ASC, then id ASC. Falls back to fuzzyMatchIds when < 3 matches.
+     *
+     * @return array{products: Collection<int, Product>, suggestion: ?string, fuzzy: bool}
+     */
+    public function searchProducts(string $rawQuery, int $limit = 8): array
+    {
+        $raw = mb_substr(trim(preg_replace('/\s+/', ' ', $rawQuery) ?? $rawQuery), 0, 64);
+        if (mb_strlen($raw) < 2) {
+            return ['products' => collect(), 'suggestion' => null, 'fuzzy' => false];
+        }
+
+        $escaped = addcslashes($raw, '\\%_');
+        $containsLike = '%'.$escaped.'%';
+        $startsLike = $escaped.'%';
+        $wordStartsLike = '% '.$escaped.'%';
+
+        $inStockSql = 'EXISTS (SELECT 1 FROM store_inventories si WHERE si.product_id = products.id AND si.is_active = 1 AND (si.quantity_on_hand - si.reserved_quantity) > 0)';
+
+        $exactProducts = Product::query()
+            ->publishable()
+            ->leftJoin('categories as sc', 'sc.id', '=', 'products.category_id')
+            ->select('products.*')
+            ->with(['category:id,name,slug,is_active', 'primaryImage', 'images', 'packages', 'storeInventories'])
+            ->where(function (Builder $query) use ($containsLike): void {
+                $query->where('products.name', 'like', $containsLike)
+                    ->orWhere('products.name_kn', 'like', $containsLike)
+                    ->orWhere('products.sku', 'like', $containsLike)
+                    ->orWhere('sc.name', 'like', $containsLike);
+            })
+            ->orderByRaw(
+                'CASE WHEN LOWER(products.name) = LOWER(?) THEN 0 '
+                .'WHEN products.name LIKE ? THEN 1 '
+                .'WHEN products.name LIKE ? THEN 2 '
+                .'WHEN (products.name_kn LIKE ? OR sc.name LIKE ? OR products.sku LIKE ?) THEN 3 '
+                .'ELSE 4 END ASC',
+                [$raw, $startsLike, $wordStartsLike, $containsLike, $containsLike, $containsLike],
+            )
+            ->orderByRaw('CASE WHEN '.$inStockSql.' THEN 0 ELSE 1 END ASC')
+            ->orderBy('products.name')
+            ->orderBy('products.id')
+            ->limit($limit)
+            ->get();
+
+        $suggestion = null;
+        $onlyFuzzy = false;
+        $products = $exactProducts;
+
+        if ($exactProducts->count() < min(3, $limit)) {
+            $excludeIds = $exactProducts->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+            $fuzzyResult = $this->fuzzyMatchIds($raw, $excludeIds, $limit - $exactProducts->count());
+
+            if ($fuzzyResult['ids'] !== []) {
+                $fuzzyProducts = Product::query()
+                    ->publishable()
+                    ->with(['category:id,name,slug,is_active', 'primaryImage', 'images', 'packages', 'storeInventories'])
+                    ->whereIn('id', $fuzzyResult['ids'])
+                    ->get()
+                    ->keyBy('id');
+
+                $orderedFuzzy = collect($fuzzyResult['ids'])
+                    ->map(static fn (int $id) => $fuzzyProducts->get($id))
+                    ->filter()
+                    ->values();
+
+                if ($orderedFuzzy->isNotEmpty()) {
+                    $suggestion = $fuzzyResult['suggestion'];
+                    $onlyFuzzy = $exactProducts->isEmpty();
+                    $products = $exactProducts->concat($orderedFuzzy)->values();
+                }
+            }
+        }
+
+        return [
+            'products' => $products,
+            'suggestion' => $onlyFuzzy ? $suggestion : null,
+            'fuzzy' => $onlyFuzzy,
+        ];
+    }
+
+    /**
+     * Build the unified suggestion JSON row shared by storefront and /m.
+     *
+     * @return array{id: string, slug: string, name: string, category: string, pack: string, price: int, img: string, in_stock: bool, url: string}
+     */
+    public function suggestPayload(Product $product, StorefrontCatalogueService $catalogue, ?string $url = null): array
+    {
+        $availableMilli = 0;
+        foreach ($product->storeInventories as $inventory) {
+            if ($inventory->is_active) {
+                $availableMilli += $inventory->availableMilli();
+            }
+        }
+
+        $packages = $product->packages;
+        if ($packages->isNotEmpty()) {
+            $defaultPack = $packages->first(function ($pkg) use ($availableMilli): bool {
+                $unitMilli = max(1, QuantityScale::fromDb((string) $pkg->quantity));
+
+                return $pkg->is_default && intdiv(max(0, $availableMilli), $unitMilli) >= 1;
+            }) ?? $packages->first(function ($pkg) use ($availableMilli): bool {
+                $unitMilli = max(1, QuantityScale::fromDb((string) $pkg->quantity));
+
+                return intdiv(max(0, $availableMilli), $unitMilli) >= 1;
+            }) ?? $packages->firstWhere('is_default', true) ?? $packages->first();
+
+            $unitMilli = max(1, QuantityScale::fromDb((string) $defaultPack->quantity));
+            $inStock = intdiv(max(0, $availableMilli), $unitMilli) >= 1;
+            $packLabel = $defaultPack->label();
+            $priceRupees = (int) round($defaultPack->selling_price_paise / 100);
+        } else {
+            $unitMilli = max(1, QuantityScale::fromDb((string) $product->unit_quantity));
+            $inStock = intdiv(max(0, $availableMilli), $unitMilli) >= 1;
+            $qty = rtrim(rtrim(number_format((float) $product->unit_quantity, 3, '.', ''), '0'), '.');
+            $unit = $product->unit_of_measure?->shortLabel() ?? '';
+            $packLabel = trim($qty.' '.$unit);
+            $priceRupees = (int) round($product->selling_price_paise / 100);
+        }
+
+        $imgPath = $product->primaryImage?->path ?? $product->images->first()?->path;
+
+        return [
+            'id' => $product->slug,
+            'slug' => $product->slug,
+            'name' => (string) $product->name,
+            'category' => (string) ($product->category?->name ?? ''),
+            'pack' => $packLabel,
+            'price' => $priceRupees,
+            'img' => $catalogue->publicImageUrl($imgPath) ?? StorefrontCatalogueService::FALLBACK_IMAGE,
+            'in_stock' => $inStock,
+            'url' => $url ?? '/product?id='.rawurlencode($product->slug),
+        ];
     }
 }

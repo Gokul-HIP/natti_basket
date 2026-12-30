@@ -45,6 +45,9 @@
                 <div class="header-address">
                     <a class="address-pill{{ empty($mAddressLabel) ? ' address-pill--empty' : '' }}" href="{{ mUrl('address', $mToken) }}" data-testid="header-address-pill">
                         @include('webview.partials.icon', ['name' => 'map-pin', 'class' => 'icon-3'])
+                        @if (! empty($mAddressLabel))
+                            <span class="address-pill__prefix">Deliver to:</span>
+                        @endif
                         <span class="address-pill__text">{{ $mAddressLabel ?? 'Add address' }}</span>
                     </a>
                 </div>
@@ -61,21 +64,35 @@
             </div>
 
             @if ($showSearch)
-                <label class="search" role="search">
-                    @include('webview.partials.icon', ['name' => 'search', 'class' => 'icon-4'])
-                    <input
-                        type="text"
-                        inputmode="search"
-                        id="product-search"
-                        value="{{ $searchQuery ?? '' }}"
-                        placeholder="Search"
-                        aria-label="Search products"
-                        autocomplete="off"
-                        enterkeyhint="search"
-                        data-m-search-input
-                    >
-                    <button type="button" class="search__clear" data-m-search-clear aria-label="Clear search" hidden>×</button>
-                </label>
+                <div class="m-search-wrap" data-m-search-wrap>
+                    <label class="search" role="search">
+                        @include('webview.partials.icon', ['name' => 'search', 'class' => 'icon-4'])
+                        <input
+                            type="text"
+                            inputmode="search"
+                            id="product-search"
+                            value="{{ $searchQuery ?? '' }}"
+                            placeholder="Search vegetables..."
+                            aria-label="Search products"
+                            autocomplete="off"
+                            enterkeyhint="search"
+                            role="combobox"
+                            aria-autocomplete="list"
+                            aria-expanded="false"
+                            aria-controls="m-search-listbox"
+                            data-m-search-input
+                        >
+                        <button type="button" class="search__clear" data-m-search-clear aria-label="Clear search" @if (empty($searchQuery)) hidden @endif>×</button>
+                    </label>
+                    <div
+                        id="m-search-listbox"
+                        class="m-search-dropdown"
+                        role="listbox"
+                        aria-label="Search suggestions"
+                        data-m-search-dropdown
+                        hidden
+                    ></div>
+                </div>
             @endif
         </div>
     </header>
@@ -93,6 +110,7 @@
     <script src="{{ storefront_asset('webview/js/m-select.js') }}" defer></script>
     <script src="{{ storefront_asset('webview/js/m-scroll-fx.js') }}" defer></script>
     <script src="{{ storefront_asset('webview/js/m-app.js') }}" defer></script>
+    <script src="{{ storefront_asset('webview/js/m-search.js') }}" defer></script>
     @foreach (is_array($scripts ?? null) ? $scripts : [] as $script)
         <script src="{{ storefront_asset('webview/js/'.$script.'.js') }}" defer></script>
     @endforeach

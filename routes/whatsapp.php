@@ -18,6 +18,7 @@ Route::prefix('/m/{token}')
     ->name('whatsapp.m.')
     ->group(function (): void {
         Route::get('/', [WhatsAppMobileController::class, 'shop'])->name('home');
+        Route::get('/search', [WhatsAppMobileController::class, 'search'])->name('search');
         Route::get('/cart', [WhatsAppMobileController::class, 'cart'])->name('cart');
         Route::get('/address', [WhatsAppMobileController::class, 'address'])->name('address');
         Route::get('/checkout', [WhatsAppMobileController::class, 'checkout'])->name('checkout');
@@ -42,6 +43,7 @@ Route::prefix('/m/{token}')
 
             Route::get('/serviceability/areas', [WhatsAppMobileController::class, 'areas'])->name('serviceability.areas');
             Route::get('/serviceability/pincodes', [WhatsAppMobileController::class, 'pincodes'])->name('serviceability.pincodes');
+            Route::get('/search', [WhatsAppMobileController::class, 'searchSuggest'])->middleware('throttle:60,1')->name('search');
 
             Route::post('/addresses', [WhatsAppMobileController::class, 'addressStore'])->name('addresses.store');
             Route::put('/addresses/{addressId}', [WhatsAppMobileController::class, 'addressUpdate'])->whereNumber('addressId')->name('addresses.update');
