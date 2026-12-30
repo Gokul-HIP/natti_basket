@@ -28,7 +28,7 @@
                             <div class="field-control field-control--prefix">
                                 <span class="field-control__icon" aria-hidden="true"><span data-icon="smartphone" data-icon-class="icon-4"></span></span>
                                 <span class="field-control__prefix" aria-hidden="true">+91</span>
-                                <input id="mobile_number" type="tel" wire:model="mobile_number" autocomplete="tel-national" placeholder="98765 43210" @error('mobile_number') aria-invalid="true" @enderror>
+                                <input id="mobile_number" type="tel" data-auth-mobile inputmode="numeric" maxlength="10" pattern="[0-9]{10}" wire:model="mobile_number" autocomplete="tel-national" placeholder="98765 43210" @error('mobile_number') aria-invalid="true" @enderror>
                             </div>
                             @error('mobile_number') <p class="field-error" role="alert">{{ $message }}</p> @enderror
                         </div>
@@ -100,8 +100,8 @@
                     </div>
 
                     <button type="submit" class="btn btn-primary btn-block" wire:loading.attr="disabled">
-                        <span wire:loading.remove wire:target="register">Create Account <span data-icon="arrow-right" data-icon-class="icon-4"></span></span>
-                        <span wire:loading wire:target="register">Creating account…</span>
+                        <span wire:loading.remove wire:target="register"><span class="btn-inner">Create Account <span data-icon="arrow-right" data-icon-class="icon-4"></span></span></span>
+                        <span wire:loading wire:target="register"><span class="btn-inner">Creating account…</span></span>
                     </button>
 
                     <p class="auth-switch">Already have an account? <a href="{{ route('login') }}">Sign In <span data-icon="chevron-right" data-icon-class="icon-4"></span></a></p>
@@ -124,4 +124,5 @@
 
     @include('storefrontend.partials.auth-benefit-strip')
     @include('storefrontend.partials.footer')
+    <script src="{{ storefront_asset('storefront/js/auth-mobile.js') }}" defer></script>
 </div>

@@ -49,7 +49,13 @@ class Register extends Component
 
     public function register(CustomerPortalService $portal, MobileNumberNormalizer $mobileNormalizer, UserMobileDirectory $mobileDirectory, PostAuthenticationRedirector $redirector, ReferralService $referrals): mixed
     {
-        $this->mobile_number = $mobileNormalizer->normalize($this->mobile_number);
+        $canonicalMobile = $mobileNormalizer->canonical($this->mobile_number);
+        if ($canonicalMobile === null) {
+            $this->addError('mobile_number', 'Enter a valid 10-digit mobile number');
+
+            return null;
+        }
+        $this->mobile_number = $canonicalMobile;
         $this->email = mb_strtolower(trim($this->email));
         $this->referral_code = ReferralService::normalizeCode($this->referral_code);
         $useReferral = ReferralSettings::enabled() && $this->referral_code !== '';

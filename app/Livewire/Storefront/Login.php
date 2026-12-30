@@ -72,12 +72,22 @@ class Login extends Component
         $this->resetErrorBag();
     }
 
-    public function login(PasswordLoginService $passwordLogin, PostAuthenticationRedirector $redirector): mixed
+    public function login(PasswordLoginService $passwordLogin, PostAuthenticationRedirector $redirector, MobileNumberNormalizer $mobileNormalizer): mixed
     {
         $this->validate([
             'identifier' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string'],
         ]);
+
+        if (! $mobileNormalizer->looksLikeEmail($this->identifier)) {
+            $canonical = $mobileNormalizer->canonical($this->identifier);
+            if ($canonical === null) {
+                throw ValidationException::withMessages([
+                    'identifier' => ['Enter a valid 10-digit mobile number'],
+                ]);
+            }
+            $this->identifier = $canonical;
+        }
 
         try {
             $user = $passwordLogin->attempt($this->identifier, $this->password);
@@ -98,6 +108,16 @@ class Login extends Component
         $this->validate([
             'otpIdentifier' => ['required', 'string', 'max:255'],
         ]);
+
+        if (! $mobileNormalizer->looksLikeEmail($this->otpIdentifier)) {
+            $canonical = $mobileNormalizer->canonical($this->otpIdentifier);
+            if ($canonical === null) {
+                $this->addError('otpIdentifier', 'Enter a valid 10-digit mobile number');
+
+                return;
+            }
+            $this->otpIdentifier = $canonical;
+        }
 
         if (! $mobileNormalizer->looksLikeEmail($this->otpIdentifier) && ! $otpService->smsConfigured()) {
             // Prefer email OTP when SMS is unavailable — allow email in OTP identifier field.
@@ -138,6 +158,15 @@ class Login extends Component
         ]);
 
         $normalizer = app(MobileNumberNormalizer::class);
+        if (! $normalizer->looksLikeEmail($this->resetIdentifier)) {
+            $canonical = $normalizer->canonical($this->resetIdentifier);
+            if ($canonical === null) {
+                $this->addError('resetIdentifier', 'Enter a valid 10-digit mobile number');
+
+                return;
+            }
+            $this->resetIdentifier = $canonical;
+        }
 
         if (! $normalizer->looksLikeEmail($this->resetIdentifier)) {
             if (! app(LoginOtpService::class)->smsConfigured()) {
