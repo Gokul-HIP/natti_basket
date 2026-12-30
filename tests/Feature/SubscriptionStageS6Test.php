@@ -136,7 +136,9 @@ class SubscriptionStageS6Test extends TestCase
         $this->get(route('whatsapp.m.home', ['token' => $token]))
             ->assertOk()
             ->assertSee('data-testid="m-home-subscription-banner"', false)
-            ->assertSee('aria-label="Subscription"', false);
+            ->assertSee('Get your membership')
+            ->assertSee('Get membership')
+            ->assertDontSee('aria-label="Subscription"', false);
 
         Subscription::factory()->active()->create([
             'user_id' => $user->id,

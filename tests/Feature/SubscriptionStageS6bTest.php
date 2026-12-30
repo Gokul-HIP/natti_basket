@@ -112,8 +112,10 @@ class SubscriptionStageS6bTest extends TestCase
         $tokenNoSub = app(WhatsAppLinkToken::class)->issue($custNoSub['user']->mobile_number);
         $this->get('/m/'.$tokenNoSub)
             ->assertOk()
-            ->assertSee('View plan')
-            ->assertSee('per month');
+            ->assertSee('Get your membership')
+            ->assertSee('Get membership')
+            ->assertSee('per month')
+            ->assertDontSee('aria-label="Subscription"', false);
 
         $custLive = $this->makeCustomerWithProfileAndAddress($geo['serviceArea'], '+919876543211');
         $today = CarbonImmutable::now('Asia/Kolkata')->startOfDay();
@@ -141,7 +143,8 @@ class SubscriptionStageS6bTest extends TestCase
             ->assertOk()
             ->assertSee('Active')
             ->assertSee('0 of 30 delivered')
-            ->assertSee('Tomorrow, Morning');
+            ->assertSee('Tomorrow, Morning')
+            ->assertSee('Manage');
     }
 
     public function test_address_return_url_allow_list_permits_only_subscribe(): void

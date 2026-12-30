@@ -7,7 +7,7 @@
         @endphp
         <div class="wrap">
             @if ($subBanner['mode'] === 'live')
-                <a href="{{ mUrl('subscription', $mToken) }}" class="m-sub-banner" data-testid="m-home-subscription-banner" data-state="live" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;padding:14px 16px;border-radius:16px;background:linear-gradient(145deg,#133a22,#1b4d2e);color:#fff;text-decoration:none;">
+                <div class="m-sub-banner" data-testid="m-home-subscription-banner" data-state="live">
                     <div style="min-width:0;">
                         <p style="margin:0;font-weight:700;font-size:0.9rem;color:#fff;">
                             Daily Subscription · {{ $subBanner['status_label'] }}
@@ -22,20 +22,20 @@
                             @endif
                         </p>
                     </div>
-                    <span style="flex:0 0 auto;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fff;font-size:0.78rem;font-weight:700;">Manage</span>
-                </a>
+                    <a href="{{ mUrl('subscription', $mToken) }}" class="m-sub-banner__cta">Manage</a>
+                </div>
             @elseif ($subBanner['mode'] === 'pending_payment')
-                <a href="{{ mUrl('subscription', $mToken) }}" class="m-sub-banner" data-testid="m-home-subscription-banner" data-state="pending_payment" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;padding:14px 16px;border-radius:16px;background:linear-gradient(145deg,#133a22,#1b4d2e);color:#fff;text-decoration:none;">
-                    <div>
-                        <p style="margin:0;font-weight:700;font-size:0.92rem;color:#fff;">Daily Subscription</p>
+                <div class="m-sub-banner" data-testid="m-home-subscription-banner" data-state="pending_payment">
+                    <div style="min-width:0;">
+                        <p style="margin:0;font-weight:700;font-size:0.92rem;color:#fff;">Complete your membership payment</p>
                         <p style="margin:2px 0 0;font-size:0.8rem;color:#fde68a;">Payment pending — finish setup to start deliveries</p>
                     </div>
-                    <span style="flex:0 0 auto;padding:7px 14px;border-radius:999px;background:#fff;color:#133a22;font-size:0.8rem;font-weight:700;">Complete payment</span>
-                </a>
+                    <a href="{{ mUrl('subscription', $mToken) }}" class="m-sub-banner__cta">Complete payment</a>
+                </div>
             @else
-                <a href="{{ mUrl('subscription', $mToken) }}" class="m-sub-banner" data-testid="m-home-subscription-banner" data-state="pitch" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;padding:16px 18px;border-radius:16px;background:linear-gradient(145deg,#133a22,#1b4d2e);color:#fff;text-decoration:none;">
-                    <div>
-                        <p style="margin:0;font-weight:700;font-size:0.96rem;color:#fff;">Daily Subscription</p>
+                <div class="m-sub-banner" data-testid="m-home-subscription-banner" data-state="pitch">
+                    <div style="min-width:0;">
+                        <p style="margin:0;font-weight:700;font-size:0.96rem;color:#fff;">Get your membership</p>
                         <p style="margin:2px 0 0;font-size:0.8rem;color:#dcfce7;">
                             Fresh vegetables at your door every day
                             @if ($mHomeFromPaise !== null)
@@ -43,8 +43,8 @@
                             @endif
                         </p>
                     </div>
-                    <span style="flex:0 0 auto;padding:7px 14px;border-radius:999px;background:#fff;color:#133a22;font-size:0.8rem;font-weight:700;">View plan</span>
-                </a>
+                    <a href="{{ mUrl('subscription', $mToken) }}" class="m-sub-banner__cta">Get membership</a>
+                </div>
             @endif
         </div>
     @endif

@@ -30,16 +30,35 @@
 <body class="page-body {{ $bodyClass ?? '' }}" data-m-base="{{ $baseUrl }}">
     <header id="site-header" class="site-header{{ $showSearch ? ' site-header--home' : '' }}">
         <div class="wrap site-header__bar">
-            <a class="logo" href="{{ mUrl('', $mToken) }}">
-                <img
-                    src="{{ $logoUrl }}"
-                    alt="{{ brand()->name() }}"
-                    class="logo__img"
-                    width="47"
-                    height="30"
-                    decoding="async"
-                >
-            </a>
+            <div class="site-header__top">
+                <a class="logo" href="{{ mUrl('', $mToken) }}">
+                    <img
+                        src="{{ $logoUrl }}"
+                        alt="{{ brand()->name() }}"
+                        class="logo__img"
+                        width="63"
+                        height="40"
+                        decoding="async"
+                    >
+                </a>
+
+                <div class="header-address">
+                    <a class="address-pill{{ empty($mAddressLabel) ? ' address-pill--empty' : '' }}" href="{{ mUrl('address', $mToken) }}" data-testid="header-address-pill">
+                        @include('webview.partials.icon', ['name' => 'map-pin', 'class' => 'icon-3'])
+                        <span class="address-pill__text">{{ $mAddressLabel ?? 'Add address' }}</span>
+                    </a>
+                </div>
+
+                <div class="header-actions">
+                    <a class="icon-link" href="{{ mUrl('wallet', $mToken) }}" aria-label="My wallet" data-testid="wallet-link">
+                        @include('webview.partials.icon', ['name' => 'wallet', 'class' => 'icon-5'])
+                    </a>
+                    <a class="icon-link" href="{{ mUrl('cart', $mToken) }}" aria-label="Open basket" data-testid="cart-count" data-count-link="cart">
+                        @include('webview.partials.icon', ['name' => 'shopping-basket', 'class' => 'icon-5'])
+                        <span class="icon-count" data-m-cart-badge @if ($cartCount < 1) hidden @endif>{{ $cartCount }}</span>
+                    </a>
+                </div>
+            </div>
 
             @if ($showSearch)
                 <label class="search" role="search">
@@ -58,33 +77,6 @@
                     <button type="button" class="search__clear" data-m-search-clear aria-label="Clear search" hidden>×</button>
                 </label>
             @endif
-
-            <div class="header-actions">
-                <div class="header-address">
-                    <a class="address-pill" href="{{ mUrl('address', $mToken) }}" data-testid="header-address-pill">
-                        @include('webview.partials.icon', ['name' => 'map-pin', 'class' => 'icon-3'])
-                        <span>{{ $mAddressLabel ?? 'Add address' }}</span>
-                    </a>
-                </div>
-                @if (\App\Services\SubscriptionSettings::isAvailableForCustomers() || ($hasAnySubscription ?? false))
-                    <a
-                        class="icon-link{{ request()->routeIs('whatsapp.m.subscription') ? ' is-active' : '' }}"
-                        href="{{ mUrl('subscription', $mToken) }}"
-                        aria-label="Subscription"
-                        @if (request()->routeIs('whatsapp.m.subscription')) aria-current="page" @endif
-                        data-testid="subscription-link"
-                    >
-                        @include('webview.partials.icon', ['name' => 'calendar', 'class' => 'icon-5'])
-                    </a>
-                @endif
-                <a class="icon-link" href="{{ mUrl('wallet', $mToken) }}" aria-label="My wallet" data-testid="wallet-link">
-                    @include('webview.partials.icon', ['name' => 'wallet', 'class' => 'icon-5'])
-                </a>
-                <a class="icon-link" href="{{ mUrl('cart', $mToken) }}" aria-label="Open basket" data-testid="cart-count" data-count-link="cart">
-                    @include('webview.partials.icon', ['name' => 'shopping-basket', 'class' => 'icon-5'])
-                    <span class="icon-count" data-m-cart-badge @if ($cartCount < 1) hidden @endif>{{ $cartCount }}</span>
-                </a>
-            </div>
         </div>
     </header>
 
