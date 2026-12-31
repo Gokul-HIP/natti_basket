@@ -201,36 +201,114 @@
                                 @endif
                             </div>
                         @endif
-
-                        @if (($walletBalancePaise ?? 0) > 0)
-                            <p class="group-label">Wallet Balance</p>
-                            <div class="wallet-toggle-card" data-testid="checkout-wallet">
-                                <label class="wallet-switch">
-                                    <input
-                                        type="checkbox"
-                                        name="use_wallet"
-                                        value="1"
-                                        @checked($useWallet)
-                                        @disabled(($walletSummary['usable_paise'] ?? 0) <= 0)
-                                        data-m-checkout-refresh
-                                    >
-                                    <span class="wallet-switch__track" aria-hidden="true"></span>
-                                    <span class="wallet-switch__copy">
-                                        <b>Use wallet ({{ $fmt((int) $walletBalancePaise) }} available)</b>
-                                        <small class="muted" data-m-wallet-cap>
-                                            @if (($walletSummary['usable_paise'] ?? 0) < (int) $walletBalancePaise)
-                                                max {{ $fmt((int) $walletSummary['usable_paise']) }} on this order
-                                            @endif
-                                        </small>
-                                    </span>
-                                </label>
-                            </div>
-                        @endif
                     </section>
                 </div>
 
-                <aside class="plain-card summary-card">
-                    <h2>Order Summary</h2>
+                @php
+                    $coLines = $summary['lines'] ?? [];
+                    $coBasketLines = $summary['basket_lines'] ?? [];
+                    $coGifts = $claimedGifts ?? [];
+                    $reviewTotalCount = count($coLines) + count($coBasketLines) + count($coGifts);
+                    $reviewHasToggle = $reviewTotalCount > 5;
+                    $reviewIdx = 0;
+                    $walletState = (string) ($walletSummary['state'] ?? \App\Services\WalletCheckoutPolicy::STATE_EMPTY);
+                    $walletCanUse = (int) ($walletSummary['usable_paise'] ?? 0) > 0;
+                    $walletHintText = match ($walletState) {
+                        \App\Services\WalletCheckoutPolicy::STATE_EMPTY => 'Cashback you earn can be used here',
+                        \App\Services\WalletCheckoutPolicy::STATE_TOO_SMALL => "Wallet can't be used on an order this small",
+                        \App\Services\WalletCheckoutPolicy::STATE_CAPPED => 'You can use up to '.$fmt((int) ($walletSummary['usable_paise'] ?? 0)).' on this order (at least '.$fmt((int) ($walletSummary['minimum_order_paise'] ?? 0)).' must be paid online)',
+                        default => '',
+                    };
+                @endphp
+
+                <aside class="plain-card summary-card" aria-label="Order Review" data-testid="checkout-order-review">
+                    <div class="review-head">
+                        <span class="step-num" aria-hidden="true">3</span>
+                        <h2>Order Review</h2>
+                    </div>
+
+                    <ul class="review-lines review-lines--compact" data-review-list>
+                        @foreach ($coLines as $line)
+                            @php
+                                $isExtra = $reviewHasToggle && $reviewIdx >= 4;
+                                $reviewIdx++;
+                                $rImg = $line['image_url'] ?? '';
+                                if ($rImg === \App\Services\StorefrontCatalogueService::FALLBACK_IMAGE) {
+                                    $rImg = asset('webview/images/hero-basket.jpg');
+                                }
+                            @endphp
+                            <li @if ($isExtra) hidden data-review-extra @endif>
+                                <span class="review-line__thumb{{ $rImg === '' ? ' is-placeholder' : '' }}">
+                                    @if ($rImg !== '')
+                                        <img src="{{ $rImg }}" alt="{{ $line['name'] }}" width="40" height="40">
+                                    @else
+                                        <x-storefront.icon name="shopping-basket" class="icon-4" />
+                                    @endif
+                                </span>
+                                <div class="review-line__copy">
+                                    <b>{{ $line['name'] }}</b>
+                                    <span>{{ $line['quantity'] }} × {{ $line['package_label'] }}</span>
+                                    @if (! empty($line['stock_label']))
+                                        <span class="review-line__stock {{ ($line['stock_status'] ?? 'ok') === 'ok' ? 'is-ok' : 'is-bad' }}">{{ $line['stock_label'] }}</span>
+                                    @endif
+                                </div>
+                                <strong>{{ $fmt((int) ($line['line_total_paise'] ?? 0)) }}</strong>
+                            </li>
+                        @endforeach
+                        @foreach ($coBasketLines as $basketLine)
+                            @php
+                                $isExtra = $reviewHasToggle && $reviewIdx >= 4;
+                                $reviewIdx++;
+                                $bImg = $basketLine['image_url'] ?? '';
+                                if ($bImg === \App\Services\StorefrontCatalogueService::FALLBACK_IMAGE) {
+                                    $bImg = asset('webview/images/hero-basket.jpg');
+                                }
+                            @endphp
+                            <li @if ($isExtra) hidden data-review-extra @endif>
+                                <span class="review-line__thumb{{ $bImg === '' ? ' is-placeholder' : '' }}">
+                                    @if ($bImg !== '')
+                                        <img src="{{ $bImg }}" alt="{{ $basketLine['name'] }}" width="40" height="40">
+                                    @else
+                                        <x-storefront.icon name="shopping-basket" class="icon-4" />
+                                    @endif
+                                </span>
+                                <div class="review-line__copy">
+                                    <b>{{ $basketLine['name'] }}</b>
+                                    <span>{{ $basketLine['quantity'] }} × basket</span>
+                                </div>
+                                <strong>{{ $fmt((int) ($basketLine['line_total_paise'] ?? 0)) }}</strong>
+                            </li>
+                        @endforeach
+                        @foreach ($coGifts as $gift)
+                            @php
+                                $isExtra = $reviewHasToggle && $reviewIdx >= 4;
+                                $reviewIdx++;
+                            @endphp
+                            <li @if ($isExtra) hidden data-review-extra @endif data-testid="checkout-gift-line-{{ (int) ($gift['id'] ?? 0) }}">
+                                <span class="review-line__thumb is-gift">
+                                    <x-storefront.icon name="gift" class="icon-4" />
+                                </span>
+                                <div class="review-line__copy">
+                                    <b>{{ $gift['display_name'] ?? 'Free gift' }}</b>
+                                    <span>Free gift</span>
+                                </div>
+                                <strong class="is-good">FREE</strong>
+                            </li>
+                        @endforeach
+                    </ul>
+
+                    @if ($reviewHasToggle)
+                        <button
+                            type="button"
+                            class="review-toggle"
+                            data-review-toggle
+                            data-total-count="{{ $reviewTotalCount }}"
+                            aria-expanded="false"
+                        >
+                            Show all {{ $reviewTotalCount }} items
+                        </button>
+                    @endif
+
                     <dl class="totals">
                         <div>
                             <dt>Item Subtotal</dt>
@@ -243,10 +321,6 @@
                         <div data-m-co-coupon-row @if ((int) ($totals['coupon_discount_paise'] ?? 0) <= 0) hidden @endif>
                             <dt>Coupon</dt>
                             <dd class="is-good" data-m-co-coupon>−{{ $fmt((int) ($totals['coupon_discount_paise'] ?? 0)) }}</dd>
-                        </div>
-                        <div>
-                            <dt>Farm Packaging</dt>
-                            <dd class="is-good">Free</dd>
                         </div>
                         <div>
                             <dt>Delivery Fee</dt>
@@ -268,18 +342,38 @@
                             <dt>Wallet</dt>
                             <dd class="is-good" data-m-co-wallet>−{{ $fmt((int) $walletAppliedPaise) }}</dd>
                         </div>
-                        <div class="totals__grand">
+                        <div class="totals__grand" data-m-co-payable-row @if ((int) $walletAppliedPaise <= 0) hidden @endif>
                             <dt>To Pay</dt>
                             <dd data-m-co-payable data-testid="checkout-to-pay">{{ $fmt((int) $payableAfterWalletPaise) }}</dd>
                         </div>
                     </dl>
 
+                    <div class="wallet-checkout" data-testid="checkout-wallet" data-state="{{ $walletState }}">
+                        <p class="review-hint" data-testid="checkout-wallet-balance">Wallet balance <b data-m-wallet-balance>{{ $fmt((int) ($walletBalancePaise ?? 0)) }}</b></p>
+                        <label class="review-hint" data-testid="checkout-wallet-toggle">
+                            <input
+                                type="checkbox"
+                                name="use_wallet"
+                                value="1"
+                                @checked($useWallet)
+                                @disabled(! $walletCanUse)
+                                data-m-checkout-refresh
+                                data-testid="checkout-use-wallet"
+                            />
+                            Use wallet balance
+                        </label>
+                        <p class="review-hint" data-m-wallet-hint data-testid="checkout-wallet-hint" @if ($walletHintText === '') hidden @endif>{{ $walletHintText }}</p>
+                    </div>
+
                     <p id="m-payment-message" class="field-error" role="alert"></p>
 
                     <button type="submit" class="place-btn" data-m-pay-btn @disabled(! $selectedServiceable || $totals['below_minimum'])>
-                        Pay {{ $fmt((int) $payableAfterWalletPaise) }}
+                        <span class="btn-label">
+                            <x-storefront.icon name="lock" class="icon-4" />
+                            <span data-m-pay-label>{{ ((int) $walletAppliedPaise > 0 && (int) $payableAfterWalletPaise === 0) ? 'Place Order with Wallet' : 'Place Order & Pay' }}</span>
+                        </span>
                     </button>
-                    <p class="pay-soon-note" data-testid="payment-secure-note">Secure online payment via Razorpay — UPI, cards and netbanking.</p>
+                    <p class="terms-note" data-testid="payment-secure-note">Pay with UPI, card, or netbanking via Razorpay’s secure Checkout.</p>
 
                     <a class="continue-link" href="{{ mUrl('cart', $mToken) }}">
                         @include('webview.partials.icon', ['name' => 'arrow-left', 'class' => 'icon-3'])

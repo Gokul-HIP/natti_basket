@@ -30,7 +30,7 @@
         </section>
 
         @if ($hasLines)
-            <div class="split-2" data-m-cart-body>
+            <div class="cart-layout" data-m-cart-body>
                 <div class="stack">
                     @foreach ($lines as $line)
                         @php
@@ -96,76 +96,45 @@
                         </article>
                     @endforeach
 
-                    @if ($giftCards !== [])
-                        <section class="free-gifts" aria-labelledby="free-gifts-heading">
-                            <h2 id="free-gifts-heading">Free Gifts</h2>
-                            <div class="gift-grid">
-                                @foreach ($giftCards as $gift)
-                                    @php
-                                        $unlocked = (bool) ($gift['is_unlocked'] ?? false);
-                                        $claimed = (bool) ($gift['is_claimed'] ?? false);
-                                        $canClaim = (bool) ($gift['can_claim'] ?? false);
-                                    @endphp
-                                    <article class="gift-card m-reveal">
-                                        <h3>{{ $gift['name'] ?? 'Free gift' }}</h3>
-                                        <p class="muted"><b>{{ $unlocked ? 'FREE (₹0)' : 'FREE at '.$fmt((int) $gift['threshold_paise']) }}</b></p>
-                                        @if ($claimed)
-                                            <button type="button" disabled>Added to Basket</button>
-                                        @elseif ($canClaim)
-                                            <button type="button" data-m-claim-gift data-rule-id="{{ (int) $gift['rule_id'] }}">Claim Gift</button>
-                                        @else
-                                            <button type="button" disabled>{{ $unlocked ? 'Currently Out of Stock' : 'Unlock at '.$fmt((int) $gift['threshold_paise']) }}</button>
-                                        @endif
-                                    </article>
-                                @endforeach
+                    @foreach ($claimedGifts ?? [] as $giftClaim)
+                        <article class="cart-line cart-line--gift" data-testid="cart-gift-line-{{ (int) ($giftClaim['id'] ?? 0) }}">
+                            <span class="review-line__thumb is-gift" aria-hidden="true">
+                                <x-storefront.icon name="gift" class="icon-5" />
+                            </span>
+                            <div class="cart-line__copy">
+                                <span class="mini-tag">Free gift</span>
+                                <h3 class="cart-line__name">{{ $giftClaim['display_name'] ?? 'Free gift' }}</h3>
+                                <p class="cart-line__pack">Unlocked free reward</p>
                             </div>
-                        </section>
-                    @endif
-
-                    @if ($suggestions !== [])
-                        <section class="last-minute" aria-labelledby="last-minute-heading" data-testid="last-minute-additions">
-                            <h2 id="last-minute-heading">Last Minute Additions</h2>
-                            <p class="last-minute__lede">Fresh picks to complete today's basket before checkout.</p>
-                            <ul>
-                                @foreach ($suggestions as $item)
-                                    @php
-                                        $lmImg = ($item['img'] ?? '') === \App\Services\StorefrontCatalogueService::FALLBACK_IMAGE
-                                            ? asset('webview/images/hero-basket.jpg')
-                                            : ($item['img'] ?? asset('webview/images/hero-basket.jpg'));
-                                        $lmPkgId = (int) ($item['defaultPackageId'] ?? 0);
-                                    @endphp
-                                    @if ($lmPkgId > 0)
-                                        <li data-testid="last-minute-card-{{ $item['slug'] }}">
-                                            <span class="lm-photo"><img src="{{ $lmImg }}" alt="{{ $item['name'] }}" loading="lazy"></span>
-                                            <h3>{{ $item['name'] }}</h3>
-                                            @if (! empty($item['blurb']))
-                                                <p class="lm-blurb">{{ $item['blurb'] }}</p>
-                                            @endif
-                                            <div class="lm-buy">
-                                                <div class="lm-price">
-                                                    <b>{{ $fmt((int) $item['selling_price_paise']) }}</b>
-                                                    <span>/{{ $item['unitLabel'] ?? $item['unit'] }}</span>
-                                                </div>
-                                                <button type="button" data-m-item-add data-product-id="{{ (int) $item['productId'] }}" data-package-id="{{ $lmPkgId }}" aria-label="Add {{ $item['name'] }} to basket">
-                                                    Add
-                                                    @include('webview.partials.icon', ['name' => 'plus', 'class' => 'icon-3'])
-                                                </button>
-                                            </div>
-                                        </li>
-                                    @endif
-                                @endforeach
-                            </ul>
-                        </section>
-                    @endif
+                            <div class="cart-line__controls">
+                                <strong class="cart-line__total text-primary">FREE</strong>
+                            </div>
+                        </article>
+                    @endforeach
                 </div>
 
-                <aside class="summary-card plain-card">
+                <aside class="summary-card plain-card" data-testid="order-summary">
                     <h2>Order Summary</h2>
                     <dl class="summary-rows">
-                        <div><dt>Item subtotal</dt><dd data-m-subtotal>{{ $fmt((int) $totals['merchandise_subtotal_paise']) }}</dd></div>
+                        <div><dt>Items</dt><dd data-m-item-count>{{ $itemCount }}</dd></div>
+                        <div><dt>Subtotal</dt><dd data-m-subtotal>{{ $fmt((int) $totals['merchandise_subtotal_paise']) }}</dd></div>
                         <div data-m-deal-row @if ((int) $totals['deal_discount_paise'] <= 0) hidden @endif><dt>Deals</dt><dd data-m-deal>−{{ $fmt((int) $totals['deal_discount_paise']) }}</dd></div>
                         <div data-m-coupon-row @if ((int) $totals['coupon_discount_paise'] <= 0) hidden @endif><dt>Coupon</dt><dd data-m-coupon>−{{ $fmt((int) $totals['coupon_discount_paise']) }}</dd></div>
-                        <div><dt>Delivery</dt><dd data-m-delivery>{{ $delivery['label'] ?? 'Calculated at checkout' }}</dd></div>
+                        <div>
+                            <dt>Delivery Charges</dt>
+                            <dd
+                                data-m-delivery
+                                class="{{ ($delivery['is_free'] ?? false) || (($delivery['is_configured'] ?? false) && (int) ($totals['delivery_paise'] ?? 0) === 0) ? 'text-primary' : '' }}"
+                            >
+                                @if (($delivery['is_free'] ?? false) || (($delivery['is_configured'] ?? false) && (int) ($totals['delivery_paise'] ?? 0) === 0))
+                                    Free
+                                @elseif (($delivery['is_configured'] ?? false) && ($delivery['amount_paise'] ?? null) !== null)
+                                    {{ $fmt((int) $totals['delivery_paise']) }}
+                                @else
+                                    {{ $delivery['label'] ?? 'Calculated at checkout' }}
+                                @endif
+                            </dd>
+                        </div>
                     </dl>
 
                     <div class="min-note" data-m-min-note @if (! $totals['below_minimum']) hidden @endif>
@@ -203,6 +172,50 @@
                         <span>@include('webview.partials.icon', ['name' => 'check', 'class' => 'icon-3']) Zero Chemical Residue</span>
                     </div>
                 </aside>
+
+                <div class="stack">
+                    <x-free-gifts-panel
+                        :gift-panel="$gifts"
+                        :subtotal-paise="(int) ($summary['purchasable_subtotal_paise'] ?? 0)"
+                        mode="stateless"
+                    />
+
+                    @if ($suggestions !== [])
+                        <section class="last-minute" aria-labelledby="last-minute-heading" data-testid="last-minute-additions">
+                            <h2 id="last-minute-heading">Last Minute Additions</h2>
+                            <p class="last-minute__lede">Fresh picks to complete today's basket before checkout.</p>
+                            <ul>
+                                @foreach ($suggestions as $item)
+                                    @php
+                                        $lmImg = ($item['img'] ?? '') === \App\Services\StorefrontCatalogueService::FALLBACK_IMAGE
+                                            ? asset('webview/images/hero-basket.jpg')
+                                            : ($item['img'] ?? asset('webview/images/hero-basket.jpg'));
+                                        $lmPkgId = (int) ($item['defaultPackageId'] ?? 0);
+                                    @endphp
+                                    @if ($lmPkgId > 0)
+                                        <li data-testid="last-minute-card-{{ $item['slug'] }}">
+                                            <span class="lm-photo"><img src="{{ $lmImg }}" alt="{{ $item['name'] }}" loading="lazy"></span>
+                                            <h3>{{ $item['name'] }}</h3>
+                                            @if (! empty($item['blurb']))
+                                                <p class="lm-blurb">{{ $item['blurb'] }}</p>
+                                            @endif
+                                            <div class="lm-buy">
+                                                <div class="lm-price">
+                                                    <b>{{ $fmt((int) $item['selling_price_paise']) }}</b>
+                                                    <span>/{{ $item['unitLabel'] ?? $item['unit'] }}</span>
+                                                </div>
+                                                <button type="button" data-m-item-add data-product-id="{{ (int) $item['productId'] }}" data-package-id="{{ $lmPkgId }}" aria-label="Add {{ $item['name'] }} to basket">
+                                                    Add
+                                                    @include('webview.partials.icon', ['name' => 'plus', 'class' => 'icon-3'])
+                                                </button>
+                                            </div>
+                                        </li>
+                                    @endif
+                                @endforeach
+                            </ul>
+                        </section>
+                    @endif
+                </div>
             </div>
         @endif
     </div>

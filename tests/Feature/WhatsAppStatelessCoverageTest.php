@@ -521,12 +521,12 @@ class WhatsAppStatelessCoverageTest extends TestCase
         $this->assertMatchesRegularExpression('/data-m-proceed-disabled[^>]*hidden/', $cart);
         $this->assertDoesNotMatchRegularExpression('/data-m-proceed-link[^>]*hidden/', $cart);
 
-        // Checkout: date chips, slot chips, coupon box, wallet switch
+        // Checkout: date chips, slot chips, coupon box, wallet block
         $checkout = $this->get('/m/'.$token.'/checkout')->assertOk()->getContent();
         $this->assertStringContainsString('class="date-btn', $checkout);
         $this->assertStringContainsString('class="slot-btn', $checkout);
         $this->assertStringContainsString('class="coupon-box"', $checkout);
-        $this->assertStringContainsString('class="wallet-switch"', $checkout);
+        $this->assertStringContainsString('class="wallet-checkout"', $checkout);
 
         // Checkout summary JSON API
         $summary = $this->postJson('/m/'.$token.'/api/checkout/summary', [
@@ -566,9 +566,9 @@ class WhatsAppStatelessCoverageTest extends TestCase
             $this->assertStringContainsString($cls, $cart, "Missing cart class: {$cls}");
         }
 
-        // Checkout: original checkout-layout, totals, totals__grand, place-btn, pay-soon-note, .sheet-option, .radio-dot
+        // Checkout: original checkout-layout, totals, totals__grand, place-btn, terms-note, .sheet-option, .radio-dot
         $checkout = $this->get('/m/'.$token.'/checkout')->assertOk()->getContent();
-        foreach (['checkout-layout', 'step-head', 'step-num', 'sheet-option', 'radio-dot', 'date-grid', 'slot-grid', 'totals', 'totals__grand', 'place-btn', 'pay-soon-note', 'continue-link'] as $cls) {
+        foreach (['checkout-layout', 'step-head', 'step-num', 'sheet-option', 'radio-dot', 'date-grid', 'slot-grid', 'totals', 'totals__grand', 'place-btn', 'terms-note', 'continue-link'] as $cls) {
             $this->assertStringContainsString($cls, $checkout, "Missing checkout class: {$cls}");
         }
 

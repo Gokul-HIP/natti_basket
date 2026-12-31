@@ -350,19 +350,25 @@
                         </section>
                     </div>
 
+                    @php
+                        $sfReviewTotalCount = count($lines) + count($basketLines) + count($giftClaims);
+                        $sfReviewHasToggle = $sfReviewTotalCount > 5;
+                        $sfReviewIdx = 0;
+                    @endphp
                     <aside class="summary-card" aria-label="Order Review">
                         <div class="review-head">
                             <span class="step-num" aria-hidden="true">3</span>
                             <h2>Order Review</h2>
                         </div>
-                        <ul class="review-lines">
+                        <ul class="review-lines review-lines--compact" data-review-list>
                             @foreach ($lines as $line)
-                                <li wire:key="checkout-line-{{ $line['id'] }}">
+                                @php $isExtra = $sfReviewHasToggle && $sfReviewIdx >= 4; $sfReviewIdx++; @endphp
+                                <li wire:key="checkout-line-{{ $line['id'] }}" @if ($isExtra) hidden data-review-extra @endif>
                                     <span class="review-line__thumb{{ empty($line['image_url']) ? ' is-placeholder' : '' }}">
                                         @if (! empty($line['image_url']))
-                                            <img src="{{ $line['image_url'] }}" alt="{{ $line['name'] }}" width="48" height="48">
+                                            <img src="{{ $line['image_url'] }}" alt="{{ $line['name'] }}" width="40" height="40">
                                         @else
-                                            <x-storefront.icon name="shopping-basket" class="icon-5" />
+                                            <x-storefront.icon name="shopping-basket" class="icon-4" />
                                         @endif
                                     </span>
                                     <div class="review-line__copy">
@@ -380,12 +386,13 @@
                                 </li>
                             @endforeach
                             @foreach ($basketLines as $basketLine)
-                                <li wire:key="checkout-basket-{{ $basketLine['id'] }}">
+                                @php $isExtra = $sfReviewHasToggle && $sfReviewIdx >= 4; $sfReviewIdx++; @endphp
+                                <li wire:key="checkout-basket-{{ $basketLine['id'] }}" @if ($isExtra) hidden data-review-extra @endif>
                                     <span class="review-line__thumb{{ empty($basketLine['image_url']) ? ' is-placeholder' : '' }}">
                                         @if (! empty($basketLine['image_url']))
-                                            <img src="{{ $basketLine['image_url'] }}" alt="{{ $basketLine['name'] }}" width="48" height="48">
+                                            <img src="{{ $basketLine['image_url'] }}" alt="{{ $basketLine['name'] }}" width="40" height="40">
                                         @else
-                                            <x-storefront.icon name="shopping-basket" class="icon-5" />
+                                            <x-storefront.icon name="shopping-basket" class="icon-4" />
                                         @endif
                                     </span>
                                     <div class="review-line__copy">
@@ -396,7 +403,8 @@
                                 </li>
                             @endforeach
                             @foreach ($giftClaims as $gift)
-                                <li wire:key="checkout-gift-{{ $gift['id'] }}">
+                                @php $isExtra = $sfReviewHasToggle && $sfReviewIdx >= 4; $sfReviewIdx++; @endphp
+                                <li wire:key="checkout-gift-{{ $gift['id'] }}" @if ($isExtra) hidden data-review-extra @endif>
                                     <span class="review-line__thumb is-gift">
                                         <x-storefront.icon name="gift" class="icon-4" />
                                     </span>
@@ -408,6 +416,18 @@
                                 </li>
                             @endforeach
                         </ul>
+                        @if ($sfReviewHasToggle)
+                            <button
+                                type="button"
+                                class="review-toggle"
+                                data-review-toggle
+                                data-total-count="{{ $sfReviewTotalCount }}"
+                                aria-expanded="false"
+                                wire:ignore
+                            >
+                                Show all {{ $sfReviewTotalCount }} items
+                            </button>
+                        @endif
                         <dl class="totals">
                             <div><dt>Item Subtotal</dt><dd data-testid="checkout-subtotal">{{ $formatPaise($merchandisePaise) }}</dd></div>
                             @if ($dealDiscountPaise > 0)
@@ -644,5 +664,24 @@
             openCheckout(pendingRazorpayOptions);
         }
     };
+
+    document.addEventListener('click', (event) => {
+        const toggle = event.target.closest('[data-review-toggle]');
+        if (! toggle) {
+            return;
+        }
+        const card = toggle.closest('.summary-card');
+        if (! card) {
+            return;
+        }
+        const expanded = toggle.getAttribute('aria-expanded') === 'true';
+        const nextExpanded = ! expanded;
+        card.querySelectorAll('[data-review-extra]').forEach((row) => {
+            row.hidden = ! nextExpanded;
+        });
+        toggle.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
+        const total = toggle.getAttribute('data-total-count') || '';
+        toggle.textContent = nextExpanded ? 'Show less' : `Show all ${total} items`;
+    });
 </script>
 @endscript

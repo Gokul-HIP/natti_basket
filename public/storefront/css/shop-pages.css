@@ -1050,7 +1050,9 @@
     grid-column: 2;
     grid-row: 1 / span 2;
     position: sticky;
-    top: 8rem;
+    top: calc(var(--header-offset, 7.5rem) + 16px);
+    align-self: start;
+    height: auto;
   }
   .page-cart .cart-layout > .stack:last-child { grid-column: 1; grid-row: 2; }
 }

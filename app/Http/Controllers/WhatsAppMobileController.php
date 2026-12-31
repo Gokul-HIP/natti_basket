@@ -354,6 +354,10 @@ class WhatsAppMobileController extends Controller
         $summary = $totals['summary'];
 
         $giftPresentation = $gifts->presentForUser($user, (int) $summary['purchasable_subtotal_paise']);
+        $claimedGifts = collect($giftPresentation['claims'] ?? [])
+            ->filter(static fn (array $claim): bool => ($claim['status'] ?? '') === CartGiftClaimStatus::Claimed->value)
+            ->values()
+            ->all();
         $excludeProductIds = collect($summary['lines'] ?? [])->pluck('product_id')->filter()->map(static fn ($id): int => (int) $id)->values()->all();
         $suggestions = $totals['has_lines'] ? $lastMinute->presentForCart($catalogue, $carts, $excludeProductIds) : [];
 
@@ -376,6 +380,7 @@ class WhatsAppMobileController extends Controller
             'totals' => $totals,
             'summary' => $summary,
             'gifts' => $giftPresentation,
+            'claimedGifts' => $claimedGifts,
             'suggestions' => $suggestions,
             'checkoutBlocked' => $checkoutBlocked,
             'cashbackHint' => $cashbackHint,
@@ -1046,9 +1051,17 @@ class WhatsAppMobileController extends Controller
             'delivery_paise' => (int) $totals['delivery_paise'],
             'delivery_label' => (int) $totals['delivery_paise'] > 0 ? self::formatPaise((int) $totals['delivery_paise']) : ((string) ($totals['delivery']['label'] ?? 'Free')),
             'wallet_balance_paise' => (int) $walletSummary['balance_paise'],
+            'wallet_balance_formatted' => self::formatPaise((int) $walletSummary['balance_paise']),
             'wallet_usable_paise' => (int) $walletSummary['usable_paise'],
             'wallet_applied_paise' => (int) $walletSummary['applied_paise'],
             'wallet_applied_formatted' => self::formatPaise((int) $walletSummary['applied_paise']),
+            'wallet_state' => (string) $walletSummary['state'],
+            'wallet_hint' => match ((string) $walletSummary['state']) {
+                WalletCheckoutPolicy::STATE_EMPTY => 'Cashback you earn can be used here',
+                WalletCheckoutPolicy::STATE_TOO_SMALL => "Wallet can't be used on an order this small",
+                WalletCheckoutPolicy::STATE_CAPPED => 'You can use up to '.self::formatPaise((int) $walletSummary['usable_paise']).' on this order (at least '.self::formatPaise((int) $walletSummary['minimum_order_paise']).' must be paid online)',
+                default => '',
+            },
             'wallet_cap_label' => (int) $walletSummary['usable_paise'] < (int) $walletSummary['balance_paise']
                 ? 'max '.self::formatPaise((int) $walletSummary['usable_paise']).' on this order'
                 : '',

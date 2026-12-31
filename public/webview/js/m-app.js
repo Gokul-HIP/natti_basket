@@ -125,6 +125,9 @@
       couponEl.textContent = '−' + (data.coupon_discount_formatted || formatPaise(data.coupon_discount_paise));
     }
 
+    var itemCountEl = document.querySelector('[data-m-item-count]');
+    if (itemCountEl) itemCountEl.textContent = String(Number(data.total_quantity || 0));
+
     var delEl = document.querySelector('[data-m-delivery]');
     if (delEl && data.delivery_label) delEl.textContent = data.delivery_label;
 
@@ -888,24 +891,66 @@
       var wRow = document.querySelector('[data-m-co-wallet-row]');
       var wVal = document.querySelector('[data-m-co-wallet]');
       var wCap = document.querySelector('[data-m-wallet-cap]');
+      var wBal = document.querySelector('[data-m-wallet-balance]');
+      var wHint = document.querySelector('[data-m-wallet-hint]');
+      var wBox = document.querySelector('[data-testid="checkout-wallet"]');
+      var wInput = form.querySelector('input[name="use_wallet"]');
+      var wApplied = Number(data.wallet_applied_paise || 0);
+      var wUsable = Number(data.wallet_usable_paise || 0);
       if (wRow && wVal) {
-        wRow.hidden = Number(data.wallet_applied_paise || 0) <= 0;
+        wRow.hidden = wApplied <= 0;
         wVal.textContent = '−' + data.wallet_applied_formatted;
       }
+      if (wBal && data.wallet_balance_formatted) wBal.textContent = data.wallet_balance_formatted;
       if (wCap) wCap.textContent = data.wallet_cap_label || '';
+      if (wHint) {
+        wHint.textContent = data.wallet_hint || '';
+        wHint.hidden = !data.wallet_hint;
+      }
+      if (wBox && data.wallet_state) wBox.setAttribute('data-state', data.wallet_state);
+      if (wInput) {
+        wInput.disabled = wUsable <= 0;
+        if (wUsable <= 0) wInput.checked = false;
+      }
+
+      var payRow = document.querySelector('[data-m-co-payable-row]');
+      if (payRow) payRow.hidden = wApplied <= 0;
 
       var payEl = document.querySelector('[data-m-co-payable]');
       if (payEl) payEl.textContent = data.payable_formatted;
 
       var payBtn = document.querySelector('[data-m-pay-btn]');
+      var payLabel = document.querySelector('[data-m-pay-label]');
+      var labelText = (wApplied > 0 && Number(data.payable_paise || 0) === 0)
+        ? 'Place Order with Wallet'
+        : 'Place Order & Pay';
+      if (payLabel) {
+        payLabel.textContent = labelText;
+      } else if (payBtn) {
+        payBtn.textContent = labelText;
+      }
       if (payBtn) {
-        payBtn.textContent = 'Pay ' + data.payable_formatted;
         payBtn.disabled = !data.pay_enabled;
       }
     }).catch(function (err) {
       toast(err.message);
     });
   }
+
+  document.addEventListener('click', function (e) {
+    var toggle = e.target.closest('[data-review-toggle]');
+    if (!toggle) return;
+    var card = toggle.closest('.summary-card');
+    if (!card) return;
+    var expanded = toggle.getAttribute('aria-expanded') === 'true';
+    var nextExpanded = !expanded;
+    card.querySelectorAll('[data-review-extra]').forEach(function (row) {
+      row.hidden = !nextExpanded;
+    });
+    toggle.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
+    var total = toggle.getAttribute('data-total-count') || '';
+    toggle.textContent = nextExpanded ? 'Show less' : 'Show all ' + total + ' items';
+  });
 
   document.addEventListener('change', function (e) {
     if (e.target.matches('[data-m-pick-address]')) {
