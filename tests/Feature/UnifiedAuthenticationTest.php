@@ -7,15 +7,15 @@ use App\Enums\AdminRole;
 use App\Enums\CustomerRole;
 use App\Livewire\Storefront\Login;
 use App\Livewire\Storefront\Register;
+use App\Mail\LoginOtpMail;
 use App\Models\LoginOtp;
 use App\Models\User;
-use App\Notifications\LoginOtpNotification;
 use App\Services\Auth\PostAuthenticationRedirector;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -180,7 +180,7 @@ class UnifiedAuthenticationTest extends TestCase
 
     public function test_email_otp_login_works_and_codes_are_hashed(): void
     {
-        Notification::fake();
+        Mail::fake();
 
         $user = User::factory()->create([
             'email' => 'otp@example.com',
@@ -194,15 +194,17 @@ class UnifiedAuthenticationTest extends TestCase
             ->call('requestOtp')
             ->assertSet('otpStep', 'code');
 
-        Notification::assertSentTo($user, LoginOtpNotification::class);
+        Mail::assertSent(LoginOtpMail::class, function (LoginOtpMail $mail) use ($user): bool {
+            return $mail->hasTo($user->email);
+        });
 
         $otp = LoginOtp::query()->where('user_id', $user->id)->latest('id')->first();
         $this->assertNotNull($otp);
         $this->assertNotSame('123456', $otp->code_hash);
         $this->assertTrue(strlen($otp->code_hash) > 20);
 
-        $notification = Notification::sent($user, LoginOtpNotification::class)->first();
-        $code = $notification->code;
+        $mailable = Mail::sent(LoginOtpMail::class)->first();
+        $code = $mailable->code;
 
         Livewire::test(Login::class)
             ->set('mode', 'otp')

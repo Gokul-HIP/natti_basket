@@ -47,6 +47,33 @@
   }
 }
 
+:is(.page-login, .page-register) .auth-grid--single {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+:is(.page-login, .page-register) .auth-grid--single .auth-card {
+  width: 100%;
+  max-width: 480px;
+}
+
+:is(.page-login, .page-register) .auth-grid--single .auth-copy {
+  margin-top: 0;
+}
+
+:is(.page-login, .page-register) .auth-top--centered {
+  padding-top: 2rem;
+  padding-bottom: 2.5rem;
+}
+
+@media (min-width: 640px) {
+  :is(.page-login, .page-register) .auth-top--centered {
+    padding-top: 3.5rem;
+    padding-bottom: 3.5rem;
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Auth card                                                           */
 /* ------------------------------------------------------------------ */
@@ -231,6 +258,7 @@
 :is(.page-login, .page-register) #otp-mobile,
 :is(.page-login, .page-register) #otp-code,
 :is(.page-login, .page-register) #reset-form,
+:is(.page-login, .page-register) #reset-password-form,
 :is(.page-login, .page-register) #register-form {
   display: grid;
   gap: 1.25rem;
@@ -358,6 +386,12 @@
   outline-offset: 2px;
 }
 
+:is(.page-login, .page-register) .field-control input[readonly] {
+  opacity: 0.78;
+  cursor: default;
+  color: var(--muted-foreground);
+}
+
 :is(.page-login, .page-register) .field-control input[aria-invalid="true"] {
   outline: 1px solid var(--destructive);
   outline-offset: 0;
@@ -377,15 +411,30 @@
   background: transparent;
   color: var(--muted-foreground);
   padding: 0;
+  cursor: pointer;
+}
+
+:is(.page-login, .page-register) .field-control__toggle .icon,
+:is(.page-login, .page-register) .field-control__toggle svg {
+  width: 1rem;
+  height: 1rem;
 }
 
 :is(.page-login, .page-register) .field-control__toggle:hover {
   color: var(--foreground);
 }
 
-:is(.page-login, .page-register) .field-error {
+:is(.page-login, .page-register) .field__helper {
   margin: 0;
   font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+
+:is(.page-login, .page-register) .field-error {
+  margin: 0.125rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
   color: var(--destructive);
 }
 

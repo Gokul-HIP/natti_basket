@@ -69,6 +69,25 @@ class WhatsJetClient
         ], 'text');
     }
 
+    /**
+     * Send an approved WhatsApp Authentication / OTP template message.
+     * Works even outside the 24h customer-service window. Never logs parameter values (codes).
+     */
+    public function sendOtpTemplate(
+        string $phone,
+        string $templateName,
+        string $language,
+        string $code,
+    ): string {
+        return $this->deliver('contact/send-template-message', [
+            'phone_number' => $phone,
+            'template_name' => $templateName,
+            'template_language' => $language,
+            'field_1' => $code,
+            'button_0' => $code,
+        ], 'otp_template');
+    }
+
     public function isConfigured(): bool
     {
         return (string) config('whatsjet.vendor_uid') !== ''

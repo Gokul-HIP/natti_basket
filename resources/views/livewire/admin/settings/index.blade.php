@@ -267,4 +267,62 @@
             </div>
         </div>
     </x-admin.card>
+
+    {{-- Section 4: OTP & Password Recovery Channels --}}
+    <x-admin.card title="4. OTP & Password Recovery Channels" subtitle="Choose how sign-in and password reset codes are delivered">
+        <div class="mb-4 flex flex-wrap gap-3 text-xs font-medium" data-testid="otp-settings-status">
+            <span class="rounded-full px-3 py-1 {{ ($otpEmailConfigured ?? false) ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800' }}">
+                Email: {{ ($otpEmailConfigured ?? false) ? 'configured' : 'not configured' }}
+            </span>
+            <span class="rounded-full px-3 py-1 {{ ($otpWhatsappTemplateSet ?? false) ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700' }}">
+                WhatsApp: {{ ($otpWhatsappTemplateSet ?? false) ? 'template set' : 'not set' }}
+            </span>
+        </div>
+
+        <form wire:submit="saveOtpSettings" class="space-y-4">
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">OTP Channel</label>
+                    <select
+                        wire:model="otpChannel"
+                        @disabled(auth()->user()?->cannot('settings.update'))
+                        class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]"
+                    >
+                        <option value="email">Email (default)</option>
+                        <option value="whatsapp">WhatsApp (fallback to Email)</option>
+                        <option value="both">Both (customer chooses)</option>
+                    </select>
+                    @error('otpChannel') <p class="mt-1 text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">WhatsApp Template Name</label>
+                    <input
+                        type="text"
+                        wire:model="whatsappTemplateName"
+                        placeholder="e.g. naati_login_otp"
+                        @disabled(auth()->user()?->cannot('settings.update'))
+                        class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]"
+                    />
+                    @error('whatsappTemplateName') <p class="mt-1 text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Template Language</label>
+                    <input
+                        type="text"
+                        wire:model="whatsappTemplateLanguage"
+                        placeholder="en"
+                        @disabled(auth()->user()?->cannot('settings.update'))
+                        class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]"
+                    />
+                    @error('whatsappTemplateLanguage') <p class="mt-1 text-xs text-[var(--nb-danger)]">{{ $message }}</p> @enderror
+                </div>
+            </div>
+
+            @can('settings.update')
+                <x-admin.button type="submit" wire:loading.attr="disabled" variant="primary" size="sm">
+                    Save OTP Settings
+                </x-admin.button>
+            @endcan
+        </form>
+    </x-admin.card>
 </div>

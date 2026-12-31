@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin\Settings;
 
+use App\Services\Auth\OtpSettings;
 use App\Services\BrandSettings;
 use App\Services\SystemSettingService;
 use Carbon\Carbon;
@@ -42,6 +43,12 @@ class Index extends Component
 
     public ?string $maintenanceUpdatedAt = null;
 
+    public string $otpChannel = OtpSettings::CHANNEL_EMAIL;
+
+    public string $whatsappTemplateName = '';
+
+    public string $whatsappTemplateLanguage = 'en';
+
     public function mount(SystemSettingService $settings, BrandSettings $brandSettings): void
     {
         abort_unless(auth()->user()?->can('settings.view'), 403);
@@ -59,6 +66,10 @@ class Index extends Component
         $this->maintenanceMessage = $state['message'];
         $this->maintenanceUpdatedBy = $state['updated_by_name'];
         $this->maintenanceUpdatedAt = $state['updated_at'];
+
+        $this->otpChannel = OtpSettings::channel();
+        $this->whatsappTemplateName = OtpSettings::whatsappTemplateName();
+        $this->whatsappTemplateLanguage = OtpSettings::whatsappTemplateLanguage();
     }
 
     public function updatedBrandLogoUpload(): void
@@ -220,9 +231,36 @@ class Index extends Component
         );
     }
 
+    public function saveOtpSettings(OtpSettings $otpSettings): void
+    {
+        abort_unless(auth()->user()?->can('settings.update'), 403);
+
+        $this->validate([
+            'otpChannel' => ['required', 'in:email,whatsapp,both'],
+            'whatsappTemplateName' => ['nullable', 'string', 'max:120'],
+            'whatsappTemplateLanguage' => ['nullable', 'string', 'max:16'],
+        ]);
+
+        $otpSettings->update(auth()->user(), [
+            'otp_channel' => $this->otpChannel,
+            'whatsapp_template_name' => $this->whatsappTemplateName,
+            'whatsapp_template_language' => $this->whatsappTemplateLanguage,
+        ]);
+
+        $this->dispatch(
+            'naati-toast',
+            type: 'success',
+            title: 'OTP Settings Updated',
+            message: 'Sign-in and recovery channel settings saved.',
+        );
+    }
+
     public function render(): View
     {
-        return view('livewire.admin.settings.index')->layout('layouts.admin', [
+        return view('livewire.admin.settings.index', [
+            'otpEmailConfigured' => OtpSettings::isEmailConfigured(),
+            'otpWhatsappTemplateSet' => OtpSettings::isWhatsappTemplateSet(),
+        ])->layout('layouts.admin', [
             'title' => 'System Settings',
             'breadcrumbs' => [
                 ['label' => 'System Settings'],

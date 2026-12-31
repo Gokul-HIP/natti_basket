@@ -45,11 +45,21 @@ class FortifyServiceProvider extends ServiceProvider
             fn () => view('storefrontend.auth.forgot-password-page')
         );
 
-        Fortify::resetPasswordView(
-            fn ($request) => view('storefrontend.auth.reset-password-page', [
+        Fortify::resetPasswordView(function (Request $request) {
+            $email = trim((string) $request->query('email', old('email', '')));
+            $token = (string) $request->route('token', '');
+            $tokenInvalid = false;
+
+            if ($email !== '' && $token !== '') {
+                $user = User::query()->where('email', $email)->first();
+                $tokenInvalid = ! $user || ! \Illuminate\Support\Facades\Password::broker()->tokenExists($user, $token);
+            }
+
+            return view('storefrontend.auth.reset-password-page', [
                 'request' => $request,
-            ])
-        );
+                'tokenInvalid' => $tokenInvalid,
+            ]);
+        });
 
         Fortify::authenticateUsing(function (Request $request): ?User {
             $identifier = trim((string) $request->input(

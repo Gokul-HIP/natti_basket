@@ -151,5 +151,29 @@ class AppServiceProvider extends ServiceProvider
                 return null;
             }
         });
+
+        \Illuminate\Support\Facades\Event::listen(
+            \Illuminate\Auth\Events\Login::class,
+            static function (\Illuminate\Auth\Events\Login $event): void {
+                if ($event->user instanceof User) {
+                    \App\Services\Auth\LoginOtpService::clearCooldownForUser($event->user);
+                }
+                if (request()->hasSession()) {
+                    session()->flash('naati_clear_auth_cooldown', true);
+                }
+            },
+        );
+
+        \Illuminate\Support\Facades\Event::listen(
+            \Illuminate\Auth\Events\Logout::class,
+            static function (\Illuminate\Auth\Events\Logout $event): void {
+                if ($event->user instanceof User) {
+                    \App\Services\Auth\LoginOtpService::clearCooldownForUser($event->user);
+                }
+                if (request()->hasSession()) {
+                    session()->flash('naati_clear_auth_cooldown', true);
+                }
+            },
+        );
     }
 }
