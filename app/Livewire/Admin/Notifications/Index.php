@@ -21,7 +21,14 @@ class Index extends Component
 
     public function mount(): void
     {
-        Gate::authorize('notifications.view');
+        $user = auth()->user();
+        abort_unless(
+            $user !== null && (
+                Gate::forUser($user)->allows('notifications.view')
+                || Gate::forUser($user)->allows('delivery-partners.workspace')
+            ),
+            403
+        );
     }
 
     public function setStatusFilter(string $filter): void
@@ -48,10 +55,14 @@ class Index extends Component
 
     public function markAsRead(string $notificationId, AdminNotifier $notifier): void
     {
-        Gate::authorize('notifications.manage');
-
         $user = auth()->user();
-        abort_unless($user !== null, 403);
+        abort_unless(
+            $user !== null && (
+                Gate::forUser($user)->allows('notifications.manage')
+                || Gate::forUser($user)->allows('delivery-partners.workspace')
+            ),
+            403
+        );
 
         $notifier->markAsRead($user, $notificationId);
 
@@ -61,10 +72,14 @@ class Index extends Component
 
     public function markAllAsRead(AdminNotifier $notifier): void
     {
-        Gate::authorize('notifications.manage');
-
         $user = auth()->user();
-        abort_unless($user !== null, 403);
+        abort_unless(
+            $user !== null && (
+                Gate::forUser($user)->allows('notifications.manage')
+                || Gate::forUser($user)->allows('delivery-partners.workspace')
+            ),
+            403
+        );
 
         $count = $notifier->markAllAsRead($user);
 
@@ -99,11 +114,13 @@ class Index extends Component
 
         $notifications = $notificationsQuery->paginate(20, pageName: 'notificationsPage');
 
-        $logs = NotificationLog::query()
-            ->with('notifiable')
-            ->when($this->logStatusFilter !== '', fn ($query) => $query->where('status', $this->logStatusFilter))
-            ->latest('id')
-            ->paginate(15, pageName: 'logsPage');
+        $logs = Gate::forUser($user)->allows('notifications.view')
+            ? NotificationLog::query()
+                ->with('notifiable')
+                ->when($this->logStatusFilter !== '', fn ($query) => $query->where('status', $this->logStatusFilter))
+                ->latest('id')
+                ->paginate(15, pageName: 'logsPage')
+            : NotificationLog::query()->whereRaw('1 = 0')->paginate(15, pageName: 'logsPage');
 
         return view('livewire.admin.notifications.index', [
             'notifications' => $notifications,

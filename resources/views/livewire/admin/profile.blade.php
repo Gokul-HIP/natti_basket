@@ -1,6 +1,6 @@
 <div class="space-y-6">
     <x-admin.page-header
-        title="My Profile &amp; Security"
+        title="My Profile & Security"
         subtitle="Manage your permitted contact details and password. Role and privilege fields are administrator-controlled."
         :breadcrumbs="[['label' => 'Administration'], ['label' => 'My Profile']]"
     />
@@ -8,6 +8,61 @@
     <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <!-- Left: Editable Profile & Password Forms -->
         <div class="xl:col-span-7 space-y-6">
+            <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
+                <div class="border-b border-border-subtle pb-3">
+                    <h2 class="font-headline-md text-primary font-bold">Profile Photo</h2>
+                    <p class="font-body-sm text-outline">JPG, PNG or WebP, up to 2 MB (minimum 100 × 100 px).</p>
+                </div>
+
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center gap-5"
+                    x-data="{ previewUrl: null }"
+                >
+                    <div class="relative shrink-0">
+                        <template x-if="previewUrl">
+                            <img :src="previewUrl" alt="Selected profile photo preview" class="w-24 h-24 rounded-full object-cover border border-border-subtle" />
+                        </template>
+                        <template x-if="!previewUrl">
+                            <x-admin.avatar :user="$user" size="xl" />
+                        </template>
+                    </div>
+
+                    <div class="space-y-2.5 min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control border border-input-border bg-card text-body-sm font-semibold text-primary hover:bg-surface-container-low cursor-pointer transition-colors">
+                                <span class="material-symbols-outlined text-[16px]">upload</span>
+                                <span>{{ $user->profile_photo_path ? 'Change photo' : 'Upload photo' }}</span>
+                                <input
+                                    type="file"
+                                    wire:model="photo"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    class="sr-only"
+                                    x-on:change="const f = $event.target.files[0]; previewUrl = f ? URL.createObjectURL(f) : null;"
+                                />
+                            </label>
+
+                            @if ($photo !== null)
+                                <x-admin.button type="button" wire:click="savePhoto" x-on:click="previewUrl = null" variant="primary" size="sm" icon="save">
+                                    Save Photo
+                                </x-admin.button>
+                            @endif
+
+                            @if ($user->profile_photo_path)
+                                <x-admin.button type="button" wire:click="removePhoto" x-on:click="previewUrl = null" variant="secondary" size="sm" icon="delete">
+                                    Remove photo
+                                </x-admin.button>
+                            @endif
+                        </div>
+
+                        <p class="font-body-sm text-outline">JPG, PNG or WebP, up to 2 MB</p>
+                        @error('photo')
+                            <p class="text-xs font-medium text-error" role="alert">{{ $message }}</p>
+                        @enderror
+                        <div wire:loading wire:target="photo,savePhoto" class="text-xs text-outline">Processing photo…</div>
+                    </div>
+                </div>
+            </div>
+
             <form wire:submit="updateProfile" class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-5">
                 <div class="border-b border-border-subtle pb-3">
                     <h2 class="font-headline-md text-primary font-bold">Personal Information</h2>
@@ -90,7 +145,10 @@
         <div class="xl:col-span-5 space-y-6">
             <div class="bg-card rounded-card border border-card-border p-6 shadow-card space-y-4">
                 <div class="flex items-center justify-between border-b border-border-subtle pb-3">
-                    <h2 class="font-headline-md text-primary font-bold">Role &amp; Account Security</h2>
+                    <div class="flex items-center gap-3 min-w-0">
+                        <x-admin.avatar :user="$user" size="md" />
+                        <h2 class="font-headline-md text-primary font-bold truncate">Role &amp; Account Security</h2>
+                    </div>
                     <x-admin.badge :variant="$status->badgeVariant()" :dot="true">{{ $status->label() }}</x-admin.badge>
                 </div>
 

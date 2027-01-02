@@ -6,6 +6,7 @@ use App\Enums\AddressType;
 use App\Enums\ServiceAreaMatchType;
 use App\Models\CustomerAddress;
 use App\Services\CustomerPortalService;
+use App\Support\AddressPin;
 use App\Support\ServiceabilityQuery;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\View\View;
@@ -45,6 +46,12 @@ class Address extends Component
     public string $address_line_2 = '';
 
     public string $landmark = '';
+
+    public mixed $latitude = null;
+
+    public mixed $longitude = null;
+
+    public string $location_source = '';
 
     public ?int $city_id = null;
 
@@ -145,6 +152,9 @@ class Address extends Component
         $this->address_line_1 = $address->address_line_1;
         $this->address_line_2 = (string) ($address->address_line_2 ?? '');
         $this->landmark = (string) ($address->landmark ?? '');
+        $this->latitude = $address->latitude !== null ? (string) $address->latitude : null;
+        $this->longitude = $address->longitude !== null ? (string) $address->longitude : null;
+        $this->location_source = (string) ($address->location_source ?? '');
         $this->delivery_instructions = (string) ($address->delivery_instructions ?? '');
         $this->is_default = $address->is_default;
 
@@ -195,14 +205,22 @@ class Address extends Component
             return;
         }
 
-        $validated = $this->validate($this->rules());
+        $validated = $this->validate($this->rules(), AddressPin::messages());
 
+        $existingAddress = null;
         $forceDefault = false;
         if ($this->editingId !== null) {
-            $forceDefault = $this->findOwnedAddress($this->editingId)->is_default;
+            $existingAddress = $this->findOwnedAddress($this->editingId);
+            $forceDefault = $existingAddress->is_default;
         } elseif ($this->ownedAddresses()->isEmpty()) {
             $forceDefault = true;
         }
+
+        $pin = AddressPin::normalize([
+            'latitude' => $this->latitude,
+            'longitude' => $this->longitude,
+            'location_source' => $this->location_source,
+        ], $existingAddress);
 
         $payload = [
             'address_type' => $validated['address_type'],
@@ -211,6 +229,10 @@ class Address extends Component
             'address_line_1' => $validated['address_line_1'],
             'address_line_2' => $validated['address_line_2'] ?: null,
             'landmark' => $validated['landmark'] ?: null,
+            'latitude' => $pin['latitude'],
+            'longitude' => $pin['longitude'],
+            'location_source' => $pin['location_source'],
+            'location_set_at' => $pin['location_set_at'],
             'city_id' => $validated['city_id'],
             'area_id' => $validated['area_id'],
             'service_area_id' => $validated['service_area_id'],
@@ -361,8 +383,10 @@ class Address extends Component
                 3 => 'components',
                 4 => 'pages',
                 5 => 'checkout-pages',
+                6 => 'address-pin',
             ],
             'pageScript' => 'address',
+            'mapPicker' => true,
             'robots' => 'noindex',
         ]);
     }
@@ -372,19 +396,18 @@ class Address extends Component
      */
     private function rules(): array
     {
-        return [
+        return array_merge([
             'address_type' => ['required', Rule::in(AddressType::values())],
             'recipient_name' => ['required', 'string', 'max:120'],
             'recipient_mobile' => ['required', 'string', 'regex:/^[0-9]{10}$/'],
             'address_line_1' => ['required', 'string', 'max:255'],
             'address_line_2' => ['nullable', 'string', 'max:255'],
-            'landmark' => ['nullable', 'string', 'max:150'],
             'city_id' => ['required', 'integer', 'exists:cities,id'],
             'area_id' => ['required', 'integer', 'exists:areas,id'],
             'service_area_id' => ['required', 'integer', 'exists:service_areas,id'],
             'delivery_instructions' => ['nullable', 'string', 'max:500'],
             'is_default' => ['boolean'],
-        ];
+        ], AddressPin::rules(landmarkRequired: $this->editingId === null));
     }
 
     private function resetForm(): void
@@ -395,6 +418,9 @@ class Address extends Component
         $this->address_line_1 = '';
         $this->address_line_2 = '';
         $this->landmark = '';
+        $this->latitude = null;
+        $this->longitude = null;
+        $this->location_source = '';
         $this->city_id = null;
         $this->area_id = null;
         $this->service_area_id = null;

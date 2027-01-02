@@ -117,7 +117,7 @@ class StorefrontCheckoutService
         $promoDiscountPaise = (int) $priced['discount_paise'];
         $this->settings->validateMinimumOrderSubtotal($merchandisePaise, $promoDiscountPaise, 'cart');
 
-        $snapshot = [
+        $snapshot = array_merge([
             'label' => $address->label,
             'recipient_name' => $address->recipient_name,
             'phone' => $address->recipient_mobile,
@@ -127,7 +127,7 @@ class StorefrontCheckoutService
             'pincode' => $address->pincode,
             'area_name' => $serviceArea->area?->name,
             'city_name' => $serviceArea->area?->city?->name,
-        ];
+        ], \App\Support\AddressPin::snapshotFields($address));
 
         try {
             return $this->sequences->withRetry(function () use (

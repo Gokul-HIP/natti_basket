@@ -1,0 +1,134 @@
+.addr-pin {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.875rem;
+  border: 1px solid var(--border, #dce5de);
+  border-radius: var(--radius-xl, 16px);
+  background: var(--card, #ffffff);
+}
+
+.addr-pin__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.addr-pin__title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--foreground, #0b1f17);
+}
+
+.addr-pin__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.625rem;
+  border-radius: 9999px;
+  background: var(--secondary, #eef3ef);
+  color: var(--muted-foreground, #5a6b62);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.addr-pin__chip.is-saved {
+  background: #e6f4ec;
+  color: #12613b;
+}
+
+.addr-pin__lead {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--muted-foreground, #5a6b62);
+}
+
+.addr-pin__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.875rem;
+}
+
+.addr-pin__gps-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 40px;
+  padding: 0 0.875rem;
+  border: 1px solid var(--border, #d2ded5);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--secondary, #eef5f0);
+  color: var(--primary, #0b2a1b);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.addr-pin__gps-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.addr-pin__clear {
+  border: 0;
+  background: transparent;
+  padding: 0.25rem 0.125rem;
+  color: var(--muted-foreground, #5a6b62);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.addr-pin__map {
+  width: 100%;
+  height: 220px;
+  border: 1px solid var(--border, #dce5de);
+  border-radius: var(--radius-lg, 12px);
+  overflow: hidden;
+  background: #edf2ee;
+  position: relative;
+  z-index: 1;
+}
+
+@media (min-width: 768px) {
+  .addr-pin__map {
+    height: 260px;
+  }
+}
+
+.addr-pin__helper {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted-foreground, #5a6b62);
+}
+
+.addr-pin__msg {
+  margin: 0;
+  font-size: 0.75rem;
+  color: #b45309;
+}
+
+.addr-pin__changed-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: #92400e;
+}
+
+.addr-pin .leaflet-container {
+  font-family: inherit;
+  z-index: 1;
+}
+
+.addr-pin .leaflet-control-attribution {
+  font-size: 10px;
+  background: rgb(255 255 255 / 0.85);
+}

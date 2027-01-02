@@ -79,6 +79,10 @@ class CustomerAddressService
                 'address_line_1' => trim((string) $data['address_line_1']),
                 'address_line_2' => ($data['address_line_2'] ?? null) ?: null,
                 'landmark' => ($data['landmark'] ?? null) ?: null,
+                'latitude' => $data['latitude'] ?? null,
+                'longitude' => $data['longitude'] ?? null,
+                'location_source' => $data['location_source'] ?? null,
+                'location_set_at' => $data['location_set_at'] ?? null,
                 'city_id' => $cityId,
                 'area_id' => $areaId,
                 'pincode_id' => null,
@@ -213,6 +217,18 @@ class CustomerAddressService
                 ),
             ] : [];
 
+            $pinAttributes = (
+                array_key_exists('latitude', $data)
+                || array_key_exists('longitude', $data)
+                || array_key_exists('location_source', $data)
+                || array_key_exists('location_set_at', $data)
+            ) ? [
+                'latitude' => $data['latitude'] ?? null,
+                'longitude' => $data['longitude'] ?? null,
+                'location_source' => $data['location_source'] ?? null,
+                'location_set_at' => $data['location_set_at'] ?? null,
+            ] : [];
+
             $address->update([
                 'address_type' => $data['address_type'] ?? $address->address_type?->value,
                 'address_label' => ($data['address_label'] ?? null) ?: null,
@@ -225,6 +241,7 @@ class CustomerAddressService
                 'delivery_instructions' => ($data['delivery_instructions'] ?? null) ?: null,
                 'is_default' => $shouldBeDefault,
                 'is_active' => $isActive,
+                ...$pinAttributes,
                 ...$locationAttributes,
             ]);
 

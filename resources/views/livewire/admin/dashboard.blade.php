@@ -263,14 +263,25 @@
 
                         @foreach ($liveChart['columns'] as $column)
                             @if ($column['order_h'] > 0)
-                                <rect
-                                    x="{{ number_format($column['x'], 2, '.', '') }}"
-                                    y="{{ number_format($column['order_y'], 2, '.', '') }}"
-                                    width="{{ number_format($liveChart['column_width'], 2, '.', '') }}"
-                                    height="{{ number_format($column['order_h'], 2, '.', '') }}"
-                                    rx="4"
-                                    style="fill: var(--nb-brand-primary-container); fill-opacity: 0.16;"
-                                ></rect>
+                                <g>
+                                    <title>{{ $column['label'] }}: {{ $column['orders'] ?? '' }} orders</title>
+                                    <rect
+                                        x="{{ number_format($column['x'], 2, '.', '') }}"
+                                        y="{{ number_format($column['order_y'], 2, '.', '') }}"
+                                        width="{{ number_format($liveChart['column_width'], 2, '.', '') }}"
+                                        height="{{ number_format($column['order_h'], 2, '.', '') }}"
+                                        rx="4"
+                                        style="fill: {{ $canViewFinancial ? 'var(--nb-brand-primary-container)' : 'var(--nb-brand-secondary)' }}; fill-opacity: {{ $canViewFinancial ? '0.16' : '0.85' }};"
+                                    ></rect>
+                                    @if (! $canViewFinancial && ($column['orders'] ?? 0) > 0)
+                                        <text
+                                            x="{{ number_format($column['x'] + ($liveChart['column_width'] / 2), 2, '.', '') }}"
+                                            y="{{ number_format(max(12, $column['order_y'] - 5), 2, '.', '') }}"
+                                            text-anchor="middle"
+                                            style="fill: var(--nb-brand-primary); font-size: 10px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;"
+                                        >{{ $column['orders'] }}</text>
+                                    @endif
+                                </g>
                             @endif
                         @endforeach
 
@@ -476,9 +487,19 @@
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-secondary/15 text-secondary uppercase font-data-mono">Rank #{{ $product['rank'] }}</span>
                                     @if (! empty($product['image_url']))
-                                        <img src="{{ $product['image_url'] }}" alt="" class="h-8 w-8 rounded-md object-cover border border-border-subtle" />
+                                        <img
+                                            src="{{ $product['image_url'] }}"
+                                            alt=""
+                                            class="h-8 w-8 rounded-md object-cover border border-border-subtle"
+                                            onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.classList.remove('hidden');"
+                                        />
+                                        <span class="hidden h-8 w-8 rounded-md bg-surface-container flex items-center justify-center text-secondary">
+                                            <span class="material-symbols-outlined text-[18px]">{{ $product['icon'] }}</span>
+                                        </span>
                                     @else
-                                        <span class="material-symbols-outlined text-secondary text-[18px]">{{ $product['icon'] }}</span>
+                                        <span class="h-8 w-8 rounded-md bg-surface-container flex items-center justify-center text-secondary">
+                                            <span class="material-symbols-outlined text-[18px]">{{ $product['icon'] }}</span>
+                                        </span>
                                     @endif
                                 </div>
                                 <h3 class="font-title-sm text-body-md text-primary font-bold">{{ $product['name'] }}</h3>

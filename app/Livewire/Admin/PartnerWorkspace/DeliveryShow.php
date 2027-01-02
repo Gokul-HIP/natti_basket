@@ -3,9 +3,11 @@
 namespace App\Livewire\Admin\PartnerWorkspace;
 
 use App\Enums\DeliveryFailureReason;
+use App\Enums\OrderItemLineType;
 use App\Models\DeliveryPartner;
 use App\Models\Order;
 use App\Services\OrderDeliveryService;
+use App\Services\StorefrontCatalogueService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
@@ -35,7 +37,7 @@ class DeliveryShow extends Component
         $this->partner = $partner;
         $this->delivery = $delivery;
 
-        $orderQuery = Order::query()->with(['assignedStore', 'items', 'deliveryHistories']);
+        $orderQuery = Order::query()->with(['assignedStore', 'items.product.primaryImage', 'items.product.images', 'deliveryHistories']);
         $found = is_numeric($delivery)
             ? $orderQuery->find((int) $delivery)
             : $orderQuery->where('order_code', $delivery)->first();
@@ -53,6 +55,19 @@ class DeliveryShow extends Component
         }
 
         $this->order = $found;
+
+        if ($found !== null && $partner !== null && auth()->user() !== null) {
+            auth()->user()->unreadNotifications()
+                ->where('data->related_id', $found->id)
+                ->whereIn('data->type', [
+                    'delivery.assigned',
+                    'delivery_assigned',
+                    'delivery.out_for_delivery',
+                    'delivery.reattempt',
+                    'delivery.return_to_store',
+                ])
+                ->update(['read_at' => now()]);
+        }
     }
 
     public function dispatchOrder(OrderDeliveryService $service): void
@@ -99,12 +114,54 @@ class DeliveryShow extends Component
         $this->dispatch('naati-toast', type: 'warning', title: 'Return Initiated', message: 'Return to store initiated.');
     }
 
-    public function render(): View
+    public function render(StorefrontCatalogueService $catalogue): View
     {
+        $order = $this->order?->fresh(['assignedStore', 'items.product.primaryImage', 'items.product.images', 'deliveryHistories']);
+        $formattedItems = [];
+
+        if ($order !== null) {
+            foreach ($order->items as $item) {
+                $isBasket = $item->line_type === OrderItemLineType::WeeklyBasket;
+                $rawQty = (float) $item->quantity;
+                $qtyLabel = fmod($rawQty, 1.0) === 0.0
+                    ? (string) (int) $rawQty
+                    : rtrim(rtrim(number_format($rawQty, 3, '.', ''), '0'), '.');
+
+                if ($isBasket) {
+                    $packLabel = 'Basket';
+                } else {
+                    $pkgLabel = trim((string) ($item->package_label_snapshot ?? ''));
+                    $unitQty = (float) ($item->unit_quantity_snapshot ?? 0);
+                    $unitMeasure = trim((string) ($item->unit_of_measure_snapshot ?? ''));
+                    if ($pkgLabel !== '') {
+                        $packLabel = $pkgLabel;
+                    } elseif ($unitQty > 0 && $unitMeasure !== '') {
+                        $qtyPart = rtrim(rtrim(number_format($unitQty, 3, '.', ''), '0'), '.');
+                        $packLabel = trim($qtyPart.' '.$unitMeasure);
+                    } else {
+                        $packLabel = '';
+                    }
+                }
+
+                $path = $isBasket ? null : ($item->product?->primaryImage?->path ?? $item->product?->images->first()?->path);
+                $imageUrl = is_string($path) && $path !== '' ? $catalogue->publicImageUrl($path) : null;
+
+                $formattedItems[] = [
+                    'id' => $item->id,
+                    'name' => (string) $item->product_name_snapshot,
+                    'pack_label' => $packLabel,
+                    'qty_label' => '× '.$qtyLabel,
+                    'is_basket' => $isBasket,
+                    'image_url' => $imageUrl,
+                ];
+            }
+        }
+
         return view('livewire.admin.partner-workspace.delivery-show', [
             'partner' => $this->partner?->fresh(['user']),
             'deliveryReference' => $this->delivery,
-            'order' => $this->order?->fresh(['assignedStore', 'items', 'deliveryHistories']),
+            'order' => $order,
+            'formattedItems' => $formattedItems,
             'failureReasons' => DeliveryFailureReason::options(),
         ])->layout('layouts.admin', [
             'title' => 'Delivery Details',

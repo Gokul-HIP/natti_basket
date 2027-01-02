@@ -18,7 +18,11 @@ class WhatsAppLinkSecurityHeaders
     {
         $response = $next($request);
 
-        $response->headers->set('Referrer-Policy', 'no-referrer');
+        $referrerPolicy = $request->routeIs('whatsapp.m.address')
+            ? 'strict-origin-when-cross-origin'
+            : 'no-referrer';
+
+        $response->headers->set('Referrer-Policy', $referrerPolicy);
         $response->headers->set('Cache-Control', 'no-store, private');
         $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
         $response->headers->remove('Set-Cookie');

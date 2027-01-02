@@ -33,10 +33,26 @@ class Bell extends Component
         $this->filter = $filter === 'unread' ? 'unread' : 'all';
     }
 
+    private function canUseBell(?\App\Models\User $user): bool
+    {
+        return $user !== null && (
+            Gate::forUser($user)->allows('notifications.view')
+            || Gate::forUser($user)->allows('delivery-partners.workspace')
+        );
+    }
+
+    private function canManageOwnNotifications(?\App\Models\User $user): bool
+    {
+        return $user !== null && (
+            Gate::forUser($user)->allows('notifications.manage')
+            || Gate::forUser($user)->allows('delivery-partners.workspace')
+        );
+    }
+
     public function toggleSound(AdminNotifier $notifier): void
     {
         $user = auth()->user();
-        if ($user === null || ! Gate::allows('notifications.view')) {
+        if (! $this->canUseBell($user)) {
             return;
         }
 
@@ -62,11 +78,11 @@ class Bell extends Component
     public function openNotification(string $notificationId, ?string $actionUrl, AdminNotifier $notifier): mixed
     {
         $user = auth()->user();
-        if ($user === null || ! Gate::allows('notifications.view')) {
+        if (! $this->canUseBell($user)) {
             return null;
         }
 
-        if (Gate::allows('notifications.manage')) {
+        if ($this->canManageOwnNotifications($user)) {
             $notifier->markAsRead($user, $notificationId);
             $this->dispatch('admin-notifications-updated');
         }
@@ -80,12 +96,8 @@ class Bell extends Component
 
     public function markAsRead(string $notificationId, AdminNotifier $notifier): void
     {
-        if (! Gate::allows('notifications.manage')) {
-            return;
-        }
-
         $user = auth()->user();
-        if ($user === null) {
+        if (! $this->canManageOwnNotifications($user)) {
             return;
         }
 
@@ -95,12 +107,8 @@ class Bell extends Component
 
     public function markAllAsRead(AdminNotifier $notifier): void
     {
-        if (! Gate::allows('notifications.manage')) {
-            return;
-        }
-
         $user = auth()->user();
-        if ($user === null) {
+        if (! $this->canManageOwnNotifications($user)) {
             return;
         }
 
@@ -113,7 +121,7 @@ class Bell extends Component
     public function refreshBell(): void
     {
         $user = auth()->user();
-        if ($user === null || ! Gate::forUser($user)->allows('notifications.view')) {
+        if (! $this->canUseBell($user)) {
             return;
         }
 
@@ -137,7 +145,7 @@ class Bell extends Component
     public function render(): View
     {
         $user = auth()->user();
-        $canView = $user !== null && Gate::forUser($user)->allows('notifications.view');
+        $canView = $this->canUseBell($user);
 
         $unreadCount = 0;
         $recent = collect();
@@ -151,7 +159,7 @@ class Bell extends Component
                 $query->whereNull('read_at');
             }
 
-            $recent = $query->limit(6)->get();
+            $recent = $query->limit(10)->get();
             $knownIds = $user->unreadNotifications()
                 ->latest()
                 ->limit(20)

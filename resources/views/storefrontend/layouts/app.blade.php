@@ -24,6 +24,9 @@
     @foreach (($styles ?? ['tokens', 'base', 'layout', 'components', 'pages']) as $sheet)
         <link rel="stylesheet" href="{{ storefront_asset('storefront/css/'.$sheet.'.css') }}">
     @endforeach
+    @if (! empty($mapPicker))
+        <link rel="stylesheet" href="{{ storefront_asset('storefront/vendor/leaflet/leaflet.css') }}">
+    @endif
     @if (request()->routeIs('storefront.home') && brand()->hasLogo() && brand()->introEnabled())
         <link rel="stylesheet" href="{{ storefront_asset('storefront/css/logo-intro.css') }}">
     @endif
@@ -52,6 +55,10 @@
     @endif
     @if (! empty($pageScript))
         <script type="module" src="{{ storefront_asset('storefront/js/pages/'.$pageScript.'.js') }}"></script>
+    @endif
+    @if (! empty($mapPicker))
+        <script src="{{ storefront_asset('storefront/vendor/leaflet/leaflet.js') }}" defer></script>
+        <script src="{{ storefront_asset('storefront/js/address-pin.js') }}" defer></script>
     @endif
     @if (request()->routeIs('storefront.home'))
         <script type="module" src="{{ storefront_asset('storefront/js/scroll-rise.js') }}"></script>

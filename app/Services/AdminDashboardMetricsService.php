@@ -388,7 +388,7 @@ class AdminDashboardMetricsService
 
         $max = max(1, (int) $rows->max('sales_paise'));
         $icons = ['nutrition', 'grocery', 'grass', 'grain', 'spa'];
-        $media = app(CatalogueMediaService::class);
+        $media = app(StorefrontCatalogueService::class);
 
         return $rows->values()->map(function ($row, int $index) use ($max, $icons, $imagePaths, $media, $canViewFinancial): array {
             $sales = (int) $row->sales_paise;
@@ -402,7 +402,7 @@ class AdminDashboardMetricsService
                 : ($packageLabel !== '' ? $packageLabel : 'Order-line snapshot');
 
             $path = $isBasket ? null : ($imagePaths[$row->product_id] ?? null);
-            $imageUrl = is_string($path) && $path !== '' ? $media->urlFor($path) : null;
+            $imageUrl = is_string($path) && $path !== '' ? $media->publicImageUrl($path) : null;
 
             return [
                 'rank' => $index + 1,

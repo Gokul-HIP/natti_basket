@@ -23,6 +23,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'address_line_1',
     'address_line_2',
     'landmark',
+    'latitude',
+    'longitude',
+    'location_source',
+    'location_set_at',
     'city_id',
     'area_id',
     'pincode_id',
@@ -58,6 +62,9 @@ class CustomerAddress extends Model
     {
         return [
             'address_type' => AddressType::class,
+            'latitude' => 'decimal:7',
+            'longitude' => 'decimal:7',
+            'location_set_at' => 'datetime',
             'city_id' => 'integer',
             'area_id' => 'integer',
             'pincode_id' => 'integer',

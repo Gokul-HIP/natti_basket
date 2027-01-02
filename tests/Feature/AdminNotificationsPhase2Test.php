@@ -239,15 +239,23 @@ class AdminNotificationsPhase2Test extends TestCase
         );
     }
 
-    public function test_delivery_reassignment_notifies_new_partner_only(): void
+    public function test_delivery_reassignment_notifies_new_partner_and_unassigned_partner(): void
     {
         [$order, $partnerA, $partnerB] = $this->makeOrderWithTwoPartners();
 
         app(OrderDeliveryService::class)->assignPartner($this->admin, $order, $partnerA, 'First');
         app(OrderDeliveryService::class)->assignPartner($this->admin, $order->fresh(), $partnerB, 'Reassign');
 
-        $this->assertSame(1, $partnerA->user->fresh()->notifications()->count());
-        $this->assertSame(1, $partnerB->user->fresh()->notifications()->count());
+        $partnerANotifs = $partnerA->user->fresh()->notifications()->get();
+        $partnerBNotifs = $partnerB->user->fresh()->notifications()->get();
+
+        $this->assertCount(2, $partnerANotifs);
+        $this->assertSame(1, $partnerANotifs->filter(fn ($n): bool => ($n->data['title'] ?? '') === 'New delivery assigned')->count());
+        $this->assertSame(1, $partnerANotifs->filter(fn ($n): bool => ($n->data['title'] ?? '') === 'Delivery unassigned')->count());
+
+        $this->assertCount(1, $partnerBNotifs);
+        $this->assertSame(1, $partnerBNotifs->filter(fn ($n): bool => ($n->data['title'] ?? '') === 'New delivery assigned')->count());
+        $this->assertSame(0, $partnerBNotifs->filter(fn ($n): bool => ($n->data['title'] ?? '') === 'Delivery unassigned')->count());
     }
 
     public function test_duplicate_delivery_assignment_processing_does_not_duplicate_notifications(): void
@@ -348,22 +356,22 @@ class AdminNotificationsPhase2Test extends TestCase
         );
     }
 
-    public function test_bell_dropdown_renders_at_most_six_rows_and_hides_badge_at_zero(): void
+    public function test_bell_dropdown_renders_at_most_ten_rows_and_hides_badge_at_zero(): void
     {
         $manager = $this->makeStaff(AdminRole::OrderManager);
 
-        for ($i = 1; $i <= 9; $i++) {
+        for ($i = 1; $i <= 12; $i++) {
             event(new AdminOperationalAlertOccurred(
                 type: AdminNotificationType::OrderPlaced,
                 title: "Order Alert #{$i}",
                 message: "Order NB-ORD-0000{$i} placed",
-                dedupeKey: "order.placed:bell-six-{$i}",
+                dedupeKey: "order.placed:bell-ten-{$i}",
             ));
         }
 
         $component = Livewire::actingAs($manager->fresh())->test(Bell::class);
         $html = $component->html();
-        $this->assertSame(6, substr_count($html, 'data-testid="admin-bell-row"'));
+        $this->assertSame(10, substr_count($html, 'data-testid="admin-bell-row"'));
         $component->assertSeeHtml('data-testid="admin-notifications-unread-count"');
 
         $component->call('markAllAsRead')

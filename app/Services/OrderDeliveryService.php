@@ -155,7 +155,7 @@ class OrderDeliveryService
                 'actor_user_id' => $actor->id,
             ]);
 
-            return ['order' => $lockedOrder->fresh(['assignedDeliveryPartner.user']), 'changed' => true];
+            return ['order' => $lockedOrder->fresh(['assignedDeliveryPartner.user', 'serviceArea.area']), 'changed' => true, 'previous_partner_id' => $previousPartnerId];
         }, 5);
 
         if ($updated['changed']) {
@@ -166,6 +166,14 @@ class OrderDeliveryService
                 newState: ['assigned_delivery_partner_id' => $updated['order']->assigned_delivery_partner_id, 'mode' => $mode],
                 reason: $reason,
             );
+
+            $previousPartnerId = $updated['previous_partner_id'] ?? null;
+            if ($previousPartnerId !== null && (int) $previousPartnerId !== (int) $targetPartner->id) {
+                $previousPartner = DeliveryPartner::query()->with('user')->find($previousPartnerId);
+                if ($previousPartner !== null) {
+                    $this->notifyPartnerUnassigned($updated['order'], $previousPartner, $targetPartner->id);
+                }
+            }
 
             $this->notifyPartnerAssignment($updated['order'], $targetPartner, $mode);
         }
@@ -236,6 +244,8 @@ class OrderDeliveryService
                 'reservation_status' => $updated->reservation_status->value,
             ],
         );
+
+        $this->notifyPartnerOutForDelivery($updated);
 
         return $updated;
     }
@@ -382,7 +392,7 @@ class OrderDeliveryService
     {
         $this->authorizeDeliveryExecution($actor, $order);
 
-        $updated = DB::transaction(function () use ($actor, $order, $notes): Order {
+        $result = DB::transaction(function () use ($actor, $order, $notes): array {
             $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedOrder->delivery_status !== OrderDeliveryStatus::DeliveryFailed) {
@@ -415,9 +425,10 @@ class OrderDeliveryService
                 'actor_user_id' => $actor->id,
             ]);
 
-            return $lockedOrder->fresh();
+            return ['order' => $lockedOrder->fresh(['serviceArea.area']), 'attempt' => $attempt];
         }, 5);
 
+        $updated = $result['order'];
         $this->auditLogger->log(
             action: 'orders.delivery_reattempted',
             subject: $updated,
@@ -425,6 +436,8 @@ class OrderDeliveryService
             newState: ['delivery_status' => $updated->delivery_status->value],
             reason: $notes,
         );
+
+        $this->notifyPartnerReattempt($updated, (int) $result['attempt']);
 
         return $updated;
     }
@@ -566,6 +579,8 @@ class OrderDeliveryService
                 ],
                 reason: $notes,
             );
+
+            $this->notifyPartnerReturnToStore($result['order'], $result['return']);
         }
 
         return $result['return'];
@@ -578,10 +593,21 @@ class OrderDeliveryService
             return;
         }
 
+        $area = (string) ($order->delivery_address_snapshot['area_name'] ?? $order->serviceArea?->area?->name ?? '');
+        $slot = $order->delivery_slot instanceof \App\Enums\DeliverySlot
+            ? $order->delivery_slot
+            : (is_string($order->delivery_slot) ? \App\Enums\DeliverySlot::tryFrom($order->delivery_slot) : null);
+        $slotText = $slot !== null ? trim($slot->label().($slot->window() !== '' ? ' ('.$slot->window().')' : '')) : '';
+        $parts = array_filter([
+            "Order {$order->order_code}",
+            $area !== '' ? $area : null,
+            $slotText !== '' ? $slotText : null,
+        ]);
+
         AdminOperationalAlertOccurred::dispatch(
             type: AdminNotificationType::DeliveryAssigned,
-            title: 'Delivery assigned to you',
-            message: "Order {$order->order_code} was assigned for delivery.",
+            title: 'New delivery assigned',
+            message: implode(' · ', $parts),
             actionUrl: route('admin.partner.deliveries.show', $order),
             relatedType: Order::class,
             relatedId: $order->id,
@@ -590,10 +616,154 @@ class OrderDeliveryService
                 'partner_id' => $partner->id,
                 'assignment_mode' => $mode,
                 'assigned_at' => now()->toIso8601String(),
-                'delivery_slot' => $order->delivery_slot?->value ?? null,
+                'delivery_slot' => $slot?->value,
                 'scheduled_delivery_date' => $order->scheduled_delivery_date?->toDateString(),
             ],
             dedupeKey: 'delivery.assigned:'.$order->id.':'.$partner->id,
+            recipientUserIds: [$userId],
+        );
+    }
+
+    private function notifyPartnerOutForDelivery(Order $order): void
+    {
+        $partnerId = (int) ($order->assigned_delivery_partner_id ?? 0);
+        if ($partnerId <= 0) {
+            return;
+        }
+
+        $partner = DeliveryPartner::query()->with('user')->find($partnerId);
+        $userId = (int) ($partner?->user_id ?? $partner?->user?->id ?? 0);
+        if ($userId <= 0) {
+            return;
+        }
+
+        $area = (string) ($order->delivery_address_snapshot['area_name'] ?? $order->serviceArea?->area?->name ?? '');
+        $slot = $order->delivery_slot instanceof \App\Enums\DeliverySlot
+            ? $order->delivery_slot
+            : (is_string($order->delivery_slot) ? \App\Enums\DeliverySlot::tryFrom($order->delivery_slot) : null);
+        $slotText = $slot !== null ? trim($slot->label().($slot->window() !== '' ? ' ('.$slot->window().')' : '')) : '';
+        $parts = array_filter([
+            "Order {$order->order_code}",
+            $area !== '' ? $area : null,
+            $slotText !== '' ? $slotText : null,
+        ]);
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::DeliveryOutForDelivery,
+            title: 'Out for delivery',
+            message: implode(' · ', $parts).' is out for delivery. Please pick it up.',
+            actionUrl: route('admin.partner.deliveries.show', $order),
+            relatedType: Order::class,
+            relatedId: $order->id,
+            meta: [
+                'order_code' => $order->order_code,
+                'partner_id' => $partnerId,
+                'dispatched_at' => $order->dispatched_at?->toIso8601String() ?? now()->toIso8601String(),
+                'delivery_slot' => $slot?->value,
+                'scheduled_delivery_date' => $order->scheduled_delivery_date?->toDateString(),
+            ],
+            dedupeKey: 'delivery.out_for_delivery:'.$order->id.':'.($order->dispatched_at?->timestamp ?? 1),
+            recipientUserIds: [$userId],
+        );
+    }
+
+    private function notifyPartnerReattempt(Order $order, int $attempt): void
+    {
+        $partnerId = (int) ($order->assigned_delivery_partner_id ?? 0);
+        if ($partnerId <= 0) {
+            return;
+        }
+
+        $partner = DeliveryPartner::query()->with('user')->find($partnerId);
+        $userId = (int) ($partner?->user_id ?? $partner?->user?->id ?? 0);
+        if ($userId <= 0) {
+            return;
+        }
+
+        $area = (string) ($order->delivery_address_snapshot['area_name'] ?? $order->serviceArea?->area?->name ?? '');
+        $slot = $order->delivery_slot instanceof \App\Enums\DeliverySlot
+            ? $order->delivery_slot
+            : (is_string($order->delivery_slot) ? \App\Enums\DeliverySlot::tryFrom($order->delivery_slot) : null);
+        $slotText = $slot !== null ? trim($slot->label().($slot->window() !== '' ? ' ('.$slot->window().')' : '')) : '';
+        $parts = array_filter([
+            "Order {$order->order_code}",
+            $area !== '' ? $area : null,
+            $slotText !== '' ? $slotText : null,
+        ]);
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::DeliveryReattempt,
+            title: 'Delivery reattempt',
+            message: implode(' · ', $parts).' is back out for delivery. Please deliver again.',
+            actionUrl: route('admin.partner.deliveries.show', $order),
+            relatedType: Order::class,
+            relatedId: $order->id,
+            meta: [
+                'order_code' => $order->order_code,
+                'partner_id' => $partnerId,
+                'attempt_number' => $attempt,
+                'delivery_slot' => $slot?->value,
+                'scheduled_delivery_date' => $order->scheduled_delivery_date?->toDateString(),
+            ],
+            dedupeKey: 'delivery.reattempt:'.$order->id.':'.$attempt,
+            recipientUserIds: [$userId],
+        );
+    }
+
+    private function notifyPartnerReturnToStore(Order $order, OrderReturn $orderReturn): void
+    {
+        $partnerId = (int) ($order->assigned_delivery_partner_id ?? 0);
+        if ($partnerId <= 0) {
+            return;
+        }
+
+        $partner = DeliveryPartner::query()->with('user')->find($partnerId);
+        $userId = (int) ($partner?->user_id ?? $partner?->user?->id ?? 0);
+        if ($userId <= 0) {
+            return;
+        }
+
+        $storeName = trim((string) ($order->assignedStore?->name ?? 'the store'));
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::DeliveryReturnToStore,
+            title: 'Return to store',
+            message: "Order {$order->order_code} is being returned. Please bring it back to {$storeName}.",
+            actionUrl: route('admin.partner.deliveries.show', $order),
+            relatedType: Order::class,
+            relatedId: $order->id,
+            meta: [
+                'order_code' => $order->order_code,
+                'partner_id' => $partnerId,
+                'order_return_id' => $orderReturn->id,
+                'store_name' => $storeName,
+            ],
+            dedupeKey: 'delivery.return_to_store:'.$order->id.':'.$orderReturn->id,
+            recipientUserIds: [$userId],
+        );
+    }
+
+    private function notifyPartnerUnassigned(Order $order, DeliveryPartner $previousPartner, int $newPartnerId): void
+    {
+        $userId = (int) ($previousPartner->user_id ?? $previousPartner->user?->id ?? 0);
+        if ($userId <= 0) {
+            return;
+        }
+
+        AdminOperationalAlertOccurred::dispatch(
+            type: AdminNotificationType::DeliveryAssigned,
+            title: 'Delivery unassigned',
+            message: "Order {$order->order_code} was unassigned from you.",
+            actionUrl: route('admin.partner.deliveries'),
+            relatedType: Order::class,
+            relatedId: $order->id,
+            meta: [
+                'order_code' => $order->order_code,
+                'partner_id' => $previousPartner->id,
+                'new_partner_id' => $newPartnerId,
+                'unassigned_at' => now()->toIso8601String(),
+            ],
+            dedupeKey: 'delivery.unassigned:'.$order->id.':'.$previousPartner->id.':'.$newPartnerId,
             recipientUserIds: [$userId],
         );
     }

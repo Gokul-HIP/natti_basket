@@ -689,12 +689,27 @@ aside[aria-label='Admin navigation'] .overflow-y-auto::-webkit-scrollbar {
     top: calc(100% + 10px);
     right: 0;
     z-index: 60;
-    width: min(420px, calc(100vw - 32px));
+    display: flex;
+    flex-direction: column;
+    width: min(380px, calc(100vw - 32px));
+    max-height: calc(100vh - 88px);
     border-radius: 22px;
     border: 1px solid var(--nb-border, #e2ebe5);
     background: var(--nb-surface, #ffffff);
     box-shadow: 0 20px 48px rgba(0, 37, 25, 0.14);
     overflow: hidden;
+}
+
+.nb-bell-dropdown__head,
+.nb-bell-filters,
+.nb-bell-dropdown__foot {
+    flex-shrink: 0;
+}
+
+.nb-bell-list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 @media (max-width: 639px) {
@@ -912,16 +927,21 @@ aside[aria-label='Admin navigation'] .overflow-y-auto::-webkit-scrollbar {
 }
 
 .nb-bell-mark-all {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
-    color: var(--nb-text-muted, #5c6e64);
-    background: transparent;
-    border: 0;
-    padding: 0;
+    color: var(--nb-text-primary, #002519);
+    background: var(--nb-surface, #ffffff);
+    border: 1px solid var(--nb-border, #d8e4dc);
+    border-radius: 8px;
+    padding: 5px 10px;
+    white-space: nowrap;
     cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .nb-bell-mark-all:hover:not(:disabled) {
+    background: var(--nb-surface-muted, #f2f7f4);
+    border-color: var(--nb-brand-secondary, #176b4a);
     color: var(--nb-text-primary, #002519);
 }
 

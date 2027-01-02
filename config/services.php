@@ -43,4 +43,12 @@ return [
         'key' => env('SMS_API_KEY'),
     ],
 
+    /*
+    | Delivery address pin map tiles (OpenStreetMap default, swappable via env).
+    */
+    'map' => [
+        'tile_url' => env('MAP_TILE_URL', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
+        'attribution' => env('MAP_ATTRIBUTION', '© OpenStreetMap contributors'),
+    ],
+
 ];

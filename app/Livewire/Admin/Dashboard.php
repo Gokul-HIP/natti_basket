@@ -2,7 +2,9 @@
 
 namespace App\Livewire\Admin;
 
+use App\Enums\AdminRole;
 use App\Services\AdminDashboardMetricsService;
+use App\Services\PartnerDashboardMetricsService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
 use Livewire\Component;
@@ -114,6 +116,36 @@ class Dashboard extends Component
             $this->showDemoPreview = false;
         }
 
+        $dateRangeOptions = [
+            'today' => 'Today ('.$now->format('d M').')',
+            '7d' => 'Last 7 Days',
+            'month' => 'This Month',
+        ];
+
+        $partnerProfile = $user->deliveryPartnerProfile;
+        if (! $canViewFinancial && $partnerProfile !== null && $user->hasRole(AdminRole::DeliveryPartner->value)) {
+            $partnerMetrics = app(PartnerDashboardMetricsService::class)->snapshot(
+                $user,
+                $partnerProfile,
+                $this->dateRange,
+                $this->chartView,
+                $this->orderSearch,
+            );
+
+            return view('livewire.admin.partner-workspace.partner-home-dashboard', [
+                'greeting' => $this->greeting(),
+                'todayFormatted' => $now->format('l, d F Y'),
+                'dateRangeOptions' => $dateRangeOptions,
+                'partnerMetrics' => $partnerMetrics,
+                'liveChart' => $this->liveChartGeometry($partnerMetrics['chart'], false),
+            ])->layout('layouts.admin', [
+                'title' => 'Delivery Dashboard',
+                'breadcrumbs' => [
+                    ['label' => 'Dashboard'],
+                ],
+            ]);
+        }
+
         $snapshot = $metrics->snapshot(
             $user,
             $this->dateRange,
@@ -125,11 +157,7 @@ class Dashboard extends Component
         return view('livewire.admin.dashboard', [
             'greeting' => $this->greeting(),
             'todayFormatted' => $now->format('l, d F Y'),
-            'dateRangeOptions' => [
-                'today' => 'Today ('.$now->format('d M').')',
-                '7d' => 'Last 7 Days',
-                'month' => 'This Month',
-            ],
+            'dateRangeOptions' => $dateRangeOptions,
             'financialYearOptions' => $canViewFinancial ? $financialYearOptions : [],
             'canViewFinancial' => $canViewFinancial,
             'metrics' => $snapshot,
@@ -227,6 +255,7 @@ class Dashboard extends Component
                 'x' => $x - ($columnWidth / 2),
                 'order_y' => $ordY,
                 'order_h' => $ordH,
+                'orders' => $ord,
                 'rev_y' => $revY,
                 'rev_h' => $revH,
                 'label' => $labels[$i],

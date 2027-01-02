@@ -292,7 +292,11 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
             ->middleware('permission:audit-logs.view')
             ->name('audit-logs.index');
 
-        Route::middleware('permission:notifications.view')->group(function (): void {
+        Route::get('/search', \App\Http\Controllers\Admin\TopbarSearchController::class)
+            ->middleware('throttle:60,1')
+            ->name('search');
+
+        Route::middleware('permission:notifications.view|delivery-partners.workspace')->group(function (): void {
             Route::livewire('/notifications', NotificationsIndex::class)->name('notifications.index');
             Route::livewire('/notifications/settings', NotificationsSettings::class)
                 ->middleware('permission:notifications.settings.view')

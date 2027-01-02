@@ -166,10 +166,20 @@
                             </div>
 
                             <div class="field span-2">
-                                <label for="m-landmark">Landmark (Optional)</label>
+                                <label for="m-landmark">Landmark {{ $editing ? '(Optional)' : '*' }}</label>
                                 <div class="control">
-                                    <input id="m-landmark" type="text" name="landmark" value="{{ $editing?->landmark ?? '' }}" placeholder="Nearby landmark" maxlength="150">
+                                    <input id="m-landmark" type="text" name="landmark" value="{{ $editing?->landmark ?? '' }}" placeholder="e.g. opposite Metro pillar 23 / near XYZ temple" @if (! $editing) required @endif maxlength="150">
                                 </div>
+                                <p class="addr-pin__helper">e.g. opposite Metro pillar 23 / near XYZ temple</p>
+                            </div>
+                            <div class="field span-2">
+                                <x-address-pin-picker
+                                    :latitude="$editing?->latitude"
+                                    :longitude="$editing?->longitude"
+                                    :location-source="$editing?->location_source"
+                                    :livewire="false"
+                                    id-prefix="m-addr-pin"
+                                />
                             </div>
 
                             <div class="field">

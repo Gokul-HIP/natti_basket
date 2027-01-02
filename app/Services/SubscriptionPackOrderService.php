@@ -597,7 +597,7 @@ class SubscriptionPackOrderService
             ?? $sub->user
             ?? User::query()->orderBy('id')->firstOrFail();
 
-        $addressSnapshot = [
+        $addressSnapshot = array_merge([
             'label' => $address->label,
             'recipient_name' => $address->recipient_name,
             'phone' => $address->recipient_mobile,
@@ -607,7 +607,7 @@ class SubscriptionPackOrderService
             'pincode' => $address->pincode,
             'area_name' => $serviceArea?->area?->name,
             'city_name' => $serviceArea?->area?->city?->name,
-        ];
+        ], \App\Support\AddressPin::snapshotFields($address));
 
         $idempotencyKey = sprintf('sub-del-%d-%s-p%d', $sub->id, $pack->delivery_date->toDateString(), $pack->id);
         $orderSlot = $sub->slot?->order_slot ?: 'morning';
@@ -902,6 +902,40 @@ class SubscriptionPackOrderService
             'reason' => 'Auto-assigned delivery partner for daily pack',
             'actor_user_id' => $actor?->id,
         ]);
+
+        $partnerUserId = (int) ($selected->user_id ?? $selected->user?->id ?? 0);
+        if ($partnerUserId > 0) {
+            $area = (string) ($order->delivery_address_snapshot['area_name'] ?? $serviceArea->area?->name ?? '');
+            $slot = $order->delivery_slot instanceof \App\Enums\DeliverySlot
+                ? $order->delivery_slot
+                : (is_string($order->delivery_slot) ? \App\Enums\DeliverySlot::tryFrom($order->delivery_slot) : null);
+            $slotText = $slot !== null ? trim($slot->label().($slot->window() !== '' ? ' ('.$slot->window().')' : '')) : '';
+            $parts = array_filter([
+                "Order {$order->order_code}",
+                $area !== '' ? $area : null,
+                $slotText !== '' ? $slotText : null,
+            ]);
+
+            AdminOperationalAlertOccurred::dispatch(
+                type: AdminNotificationType::DeliveryAssigned,
+                title: 'New delivery assigned',
+                message: implode(' · ', $parts),
+                actionUrl: route('admin.partner.deliveries.show', $order),
+                relatedType: Order::class,
+                relatedId: $order->id,
+                meta: [
+                    'order_code' => $order->order_code,
+                    'partner_id' => $selected->id,
+                    'assignment_mode' => 'automatic',
+                    'source' => 'subscription_pack',
+                    'assigned_at' => now()->toIso8601String(),
+                    'delivery_slot' => $slot?->value,
+                    'scheduled_delivery_date' => $order->scheduled_delivery_date?->toDateString(),
+                ],
+                dedupeKey: 'delivery.assigned:'.$order->id.':'.$selected->id,
+                recipientUserIds: [$partnerUserId],
+            );
+        }
 
         return $selected;
     }

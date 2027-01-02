@@ -53,7 +53,7 @@
         }"
         x-init="bootAll()"
         @admin-notifications-sound-updated.window="soundEnabled = $event.detail.enabled"
-        @click.outside="closeDropdown(false)"
+        @click.window="if (open && $event.target && $event.target.isConnected && !$event.composedPath().includes($el)) closeDropdown(false)"
         @keydown.escape.window="onEscape()"
     @endif
 >
@@ -170,19 +170,33 @@
                         </span>
                     @endif
                 </div>
-                <button
-                    type="button"
-                    wire:click="toggleSound"
-                    aria-pressed="{{ $soundEnabled ? 'true' : 'false' }}"
-                    title="{{ $soundEnabled ? 'Mute notification sound' : 'Enable notification sound' }}"
-                    aria-label="{{ $soundEnabled ? 'Mute notification sound' : 'Enable notification sound' }}"
-                    data-testid="admin-notifications-sound-toggle"
-                    class="nb-bell-sound-btn"
-                >
-                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        {{ $soundEnabled ? 'volume_up' : 'volume_off' }}
-                    </span>
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    @if (auth()->user()?->can('notifications.manage') || auth()->user()?->can('delivery-partners.workspace'))
+                        <button
+                            type="button"
+                            wire:click="markAllAsRead"
+                            @click.stop
+                            @disabled($unreadCount === 0)
+                            data-testid="admin-notifications-mark-all-read"
+                            class="nb-bell-mark-all disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                            Mark all as read
+                        </button>
+                    @endif
+                    <button
+                        type="button"
+                        wire:click="toggleSound"
+                        aria-pressed="{{ $soundEnabled ? 'true' : 'false' }}"
+                        title="{{ $soundEnabled ? 'Mute notification sound' : 'Enable notification sound' }}"
+                        aria-label="{{ $soundEnabled ? 'Mute notification sound' : 'Enable notification sound' }}"
+                        data-testid="admin-notifications-sound-toggle"
+                        class="nb-bell-sound-btn"
+                    >
+                        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+                            {{ $soundEnabled ? 'volume_up' : 'volume_off' }}
+                        </span>
+                    </button>
+                </div>
             </div>
 
             <div class="nb-bell-filters" role="tablist" aria-label="Filter notifications">
@@ -239,13 +253,13 @@
                             wire:key="bell-notification-{{ $notification->id }}"
                             data-notification-id="{{ $notification->id }}"
                             :class="{ 'is-highlighted': highlightedId === '{{ $notification->id }}' }"
-                            class="nb-bell-item"
+                            class="nb-bell-item flex items-center"
                         >
                             <button
                                 type="button"
                                 wire:click="openNotification('{{ $notification->id }}', {{ Js::from($actionUrl) }})"
                                 @click="closeDropdown(false)"
-                                class="nb-bell-row {{ $isUnread ? 'is-unread' : '' }}"
+                                class="nb-bell-row flex-1 min-w-0 {{ $isUnread ? 'is-unread' : '' }}"
                                 data-testid="admin-bell-row"
                             >
                                 <span class="nb-notif-tile is-{{ $tone }}" aria-hidden="true">
@@ -267,25 +281,26 @@
                                     <span class="nb-unread-dot" aria-label="Unread"></span>
                                 @endif
                             </button>
+                            @if ($isUnread && (auth()->user()?->can('notifications.manage') || auth()->user()?->can('delivery-partners.workspace')))
+                                <button
+                                    type="button"
+                                    wire:click.stop="markAsRead('{{ $notification->id }}')"
+                                    @click.stop
+                                    title="Mark as read"
+                                    aria-label="Mark as read"
+                                    data-testid="admin-bell-mark-read-{{ $notification->id }}"
+                                    class="h-8 w-8 mr-1.5 shrink-0 inline-flex items-center justify-center rounded-lg text-outline hover:text-primary hover:bg-surface-container-low transition-colors cursor-pointer"
+                                >
+                                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">done</span>
+                                </button>
+                            @endif
                         </li>
                     @endforeach
                 </ul>
             @endif
 
             <div class="nb-bell-dropdown__foot">
-                @if (auth()->user()?->can('notifications.manage'))
-                    <button
-                        type="button"
-                        wire:click="markAllAsRead"
-                        @disabled($unreadCount === 0)
-                        data-testid="admin-notifications-mark-all-read"
-                        class="nb-bell-mark-all"
-                    >
-                        Mark all as read
-                    </button>
-                @else
-                    <span></span>
-                @endif
+                <span></span>
                 <a href="{{ route('admin.notifications.index') }}" class="nb-bell-view-all">
                     View all notifications
                 </a>

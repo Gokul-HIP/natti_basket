@@ -247,7 +247,7 @@ class OrderService
             $partnerAssignmentMode = 'manual';
         }
 
-        $snapshot = [
+        $snapshot = array_merge([
             'label' => $address->label,
             'recipient_name' => $address->recipient_name,
             'phone' => $address->recipient_mobile,
@@ -257,7 +257,7 @@ class OrderService
             'pincode' => $address->pincode,
             'area_name' => $serviceArea->area?->name,
             'city_name' => $serviceArea->area?->city?->name,
-        ];
+        ], \App\Support\AddressPin::snapshotFields($address));
 
         $order = $this->sequences->withRetry(function () use (
             $actor,

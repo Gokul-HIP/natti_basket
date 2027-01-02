@@ -199,12 +199,22 @@
                                     @error('address_line_2') <p class="field-error" role="alert">{{ $message }}</p> @enderror
                                 </div>
                                 <div class="field span-2">
-                                    <label for="addr-landmark">Landmark (Optional, for morning drivers)</label>
+                                    <label for="addr-landmark">Landmark {{ $editingId ? '(Optional)' : '*' }}</label>
                                     <div class="control">
                                         <x-storefront.icon name="compass" class="icon-4" />
-                                        <input id="addr-landmark" type="text" wire:model="landmark" placeholder="e.g. Near the temple or park gate" data-testid="address-landmark">
+                                        <input id="addr-landmark" type="text" wire:model="landmark" placeholder="e.g. opposite Metro pillar 23 / near XYZ temple" data-testid="address-landmark">
                                     </div>
+                                    <p class="addr-pin__helper">e.g. opposite Metro pillar 23 / near XYZ temple</p>
                                     @error('landmark') <p class="field-error" role="alert">{{ $message }}</p> @enderror
+                                </div>
+                                <div class="field span-2">
+                                    <x-address-pin-picker
+                                        :latitude="$latitude"
+                                        :longitude="$longitude"
+                                        :location-source="$location_source"
+                                        :livewire="true"
+                                        id-prefix="sf-addr-pin"
+                                    />
                                 </div>
                             </div>
 

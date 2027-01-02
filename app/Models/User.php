@@ -32,6 +32,7 @@ use Spatie\Permission\Traits\HasRoles;
     'terms_accepted_at',
     'terms_version',
     'notification_sound_enabled',
+    'profile_photo_path',
 ])]
 #[Hidden([
     'password',
@@ -194,6 +195,23 @@ class User extends Authenticatable
         return $this->account_status instanceof AccountStatus
             ? $this->account_status
             : AccountStatus::Active;
+    }
+
+    /**
+     * Root-relative URL for the user's uploaded profile photo, if present.
+     */
+    public function profilePhotoUrl(): ?string
+    {
+        $path = $this->profile_photo_path;
+        if (! is_string($path) || $path === '') {
+            return null;
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://') || str_starts_with($path, '/')) {
+            return $path;
+        }
+
+        return '/storage/'.ltrim($path, '/');
     }
 
     /**

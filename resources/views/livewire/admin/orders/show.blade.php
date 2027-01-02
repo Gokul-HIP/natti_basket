@@ -74,6 +74,14 @@
                             {{ $addr['address_line_1'] ?? '' }}@if(! empty($addr['address_line_2'])), {{ $addr['address_line_2'] }}@endif
                             — {{ $addr['area_name'] ?? '' }}, {{ $addr['city_name'] ?? '' }} ({{ $addr['pincode'] ?? '' }})
                         </div>
+                        @php $orderPinInfo = \App\Support\MapsLink::resolveForOrder($order); @endphp
+                        <div class="mt-1.5">
+                            @if ($orderPinInfo['has_exact_pin'])
+                                <x-admin.badge variant="delivered">Exact pin from customer</x-admin.badge>
+                            @else
+                                <x-admin.badge variant="neutral">Approximate location — confirm with the customer</x-admin.badge>
+                            @endif
+                        </div>
                     </div>
                 </div>
                 @if ($order->is_subscription && $order->subscriptionPack)

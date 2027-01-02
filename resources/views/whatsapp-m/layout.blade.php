@@ -17,7 +17,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#1a4a2e">
-    <meta name="referrer" content="no-referrer">
+    <meta name="referrer" content="{{ ! empty($mapPicker) ? 'strict-origin-when-cross-origin' : 'no-referrer' }}">
     <meta name="robots" content="noindex, nofollow">
     <title>{{ $title ?? brand()->name() }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -26,6 +26,10 @@
     @foreach ($allStyles as $sheet)
         <link rel="stylesheet" href="{{ storefront_asset('webview/css/'.$sheet.'.css') }}">
     @endforeach
+    @if (! empty($mapPicker))
+        <link rel="stylesheet" href="{{ storefront_asset('storefront/vendor/leaflet/leaflet.css') }}">
+        <link rel="stylesheet" href="{{ storefront_asset('storefront/css/address-pin.css') }}">
+    @endif
 </head>
 <body class="page-body {{ $bodyClass ?? '' }}" data-m-base="{{ $baseUrl }}">
     <header id="site-header" class="site-header{{ $showSearch ? ' site-header--home' : '' }}">
@@ -114,5 +118,9 @@
     @foreach (is_array($scripts ?? null) ? $scripts : [] as $script)
         <script src="{{ storefront_asset('webview/js/'.$script.'.js') }}" defer></script>
     @endforeach
+    @if (! empty($mapPicker))
+        <script src="{{ storefront_asset('storefront/vendor/leaflet/leaflet.js') }}" defer></script>
+        <script src="{{ storefront_asset('storefront/js/address-pin.js') }}" defer></script>
+    @endif
 </body>
 </html>

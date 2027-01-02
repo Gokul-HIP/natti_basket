@@ -15,6 +15,9 @@ enum AdminNotificationType: string
     case AgronomistDecisionSubmitted = 'agronomist.decision_submitted';
     case StoreOrderAssigned = 'store.order_assigned';
     case DeliveryAssigned = 'delivery.assigned';
+    case DeliveryOutForDelivery = 'delivery.out_for_delivery';
+    case DeliveryReattempt = 'delivery.reattempt';
+    case DeliveryReturnToStore = 'delivery.return_to_store';
     case TicketCreated = 'ticket.created';
     case TicketCustomerReplied = 'ticket.customer_replied';
     case TicketAssigned = 'ticket.assigned';
@@ -41,6 +44,9 @@ enum AdminNotificationType: string
             self::AgronomistDecisionSubmitted => 'Agronomist Decision Submitted',
             self::StoreOrderAssigned => 'Order Assigned to Local Store',
             self::DeliveryAssigned => 'Delivery Assigned',
+            self::DeliveryOutForDelivery => 'Out for Delivery',
+            self::DeliveryReattempt => 'Delivery Reattempt',
+            self::DeliveryReturnToStore => 'Return to Store',
             self::TicketCreated => 'Support Ticket Created',
             self::TicketCustomerReplied => 'Customer Replied to Ticket',
             self::TicketAssigned => 'Support Ticket Assigned',
@@ -69,6 +75,9 @@ enum AdminNotificationType: string
             self::AgronomistDecisionSubmitted => 'An agronomist submitted a verification decision for admin review.',
             self::StoreOrderAssigned => 'Sent only to the manager/users of the specific local store assigned to this order. Other stores do not receive this notification.',
             self::DeliveryAssigned => 'Sent only to the delivery partner specifically assigned to this order. Other delivery partners do not receive this notification.',
+            self::DeliveryOutForDelivery => 'Sent only to the assigned delivery partner when an order is dispatched and out for delivery.',
+            self::DeliveryReattempt => 'Sent only to the assigned delivery partner when a failed delivery is put back out for reattempt.',
+            self::DeliveryReturnToStore => 'Sent only to the assigned delivery partner when a failed delivery is marked for return to store.',
             self::TicketCreated => 'A customer opened a new support ticket.',
             self::TicketCustomerReplied => 'A customer replied on a support ticket. Targets the assignee when set; otherwise Support Staff and Admin roles.',
             self::TicketAssigned => 'Sent only to the staff member assigned to the ticket.',
@@ -86,7 +95,7 @@ enum AdminNotificationType: string
     public function usesAssignmentRecipients(): bool
     {
         return match ($this) {
-            self::StoreOrderAssigned, self::DeliveryAssigned, self::TicketAssigned => true,
+            self::StoreOrderAssigned, self::DeliveryAssigned, self::DeliveryOutForDelivery, self::DeliveryReattempt, self::DeliveryReturnToStore, self::TicketAssigned => true,
             default => false,
         };
     }
@@ -127,6 +136,9 @@ enum AdminNotificationType: string
             self::AgronomistDecisionSubmitted => [AdminRole::Admin],
             self::StoreOrderAssigned => [AdminRole::LocalStoreManager],
             self::DeliveryAssigned => [AdminRole::DeliveryPartner],
+            self::DeliveryOutForDelivery => [AdminRole::DeliveryPartner],
+            self::DeliveryReattempt => [AdminRole::DeliveryPartner],
+            self::DeliveryReturnToStore => [AdminRole::DeliveryPartner],
             self::TicketCreated => [AdminRole::SupportStaff, AdminRole::Admin],
             self::TicketCustomerReplied => [AdminRole::SupportStaff, AdminRole::Admin],
             self::TicketAssigned => [AdminRole::SupportStaff],

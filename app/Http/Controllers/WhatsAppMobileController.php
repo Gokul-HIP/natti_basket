@@ -411,6 +411,7 @@ class WhatsAppMobileController extends Controller
             'title' => 'Delivery Address — '.brand()->name(),
             'bodyClass' => 'page-address',
             'styles' => ['pages', 'checkout-pages'],
+            'mapPicker' => true,
             'showSearch' => false,
             'showFooter' => true,
             'cartCount' => $carts->totalQuantityForUser($user),
@@ -1317,20 +1318,19 @@ class WhatsAppMobileController extends Controller
         $input = $request->all();
         $input['recipient_mobile'] = $rawMobile;
 
-        $validator = Validator::make($input, [
+        $validator = Validator::make($input, array_merge([
             'address_type' => ['required', Rule::in(AddressType::values())],
             'recipient_name' => ['required', 'string', 'max:120'],
             'recipient_mobile' => ['required', 'string', 'regex:/^[0-9]{10}$/'],
             'address_line_1' => ['required', 'string', 'max:255'],
             'address_line_2' => ['nullable', 'string', 'max:255'],
-            'landmark' => ['nullable', 'string', 'max:150'],
             'city_id' => ['required', 'integer', 'exists:cities,id'],
             'area_id' => ['required', 'integer', 'exists:areas,id'],
             'service_area_id' => ['required', 'integer', 'exists:service_areas,id'],
             'delivery_instructions' => ['nullable', 'string', 'max:500'],
             'is_default' => ['boolean'],
             'save_customer_name' => ['boolean'],
-        ]);
+        ], \App\Support\AddressPin::rules(landmarkRequired: $editingId === null)), \App\Support\AddressPin::messages());
 
         if ($validator->fails()) {
             return response()->json([
@@ -1348,6 +1348,20 @@ class WhatsAppMobileController extends Controller
             return response()->json(['ok' => false, 'message' => 'Address not found.'], 404);
         }
 
+        try {
+            $pin = \App\Support\AddressPin::normalize([
+                'latitude' => $request->input('latitude'),
+                'longitude' => $request->input('longitude'),
+                'location_source' => $request->input('location_source'),
+            ], $existing);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => $this->firstError($e, 'Please select a valid pin location.'),
+                'errors' => $e->errors(),
+            ], 422);
+        }
+
         $forceDefault = $existing !== null ? $existing->is_default : $owned->isEmpty();
         $cleanName = trim((string) $validated['recipient_name']);
 
@@ -1358,6 +1372,10 @@ class WhatsAppMobileController extends Controller
             'address_line_1' => trim((string) $validated['address_line_1']),
             'address_line_2' => trim((string) ($validated['address_line_2'] ?? '')) ?: null,
             'landmark' => trim((string) ($validated['landmark'] ?? '')) ?: null,
+            'latitude' => $pin['latitude'],
+            'longitude' => $pin['longitude'],
+            'location_source' => $pin['location_source'],
+            'location_set_at' => $pin['location_set_at'],
             'city_id' => $validated['city_id'],
             'area_id' => $validated['area_id'],
             'service_area_id' => $validated['service_area_id'],
