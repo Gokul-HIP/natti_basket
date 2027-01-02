@@ -80,8 +80,8 @@ class OrderDeliveryService
                 ]);
             }
 
-            $targetPartner = $this->eligibility->selectAutomaticPartnerForStore($store, $serviceArea)
-                ?? $this->eligibility->eligibleIndependentPartnersForAutoAssign($serviceArea)->first();
+            $picked = app(DeliveryPartnerAssignmentService::class)->pickFor($order, $store, $serviceArea, true);
+            $targetPartner = $picked['partner'] ?? null;
             $mode = 'automatic';
             if ($targetPartner === null) {
                 throw ValidationException::withMessages([

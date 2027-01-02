@@ -128,7 +128,10 @@ class AssignmentEligibilityService
             return null;
         }
 
-        return $this->eligiblePartnersForStore($store, $serviceArea)->first();
+        $candidates = $this->eligiblePartnersForStore($store, $serviceArea);
+        $picked = app(DeliveryPartnerAssignmentService::class)->pickFromCandidates($candidates);
+
+        return $picked['partner'] ?? null;
     }
 
     /**

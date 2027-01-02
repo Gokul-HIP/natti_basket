@@ -837,37 +837,8 @@ class SubscriptionPackOrderService
             return null;
         }
 
-        $candidates = $this->eligibility->eligiblePartnersForStore($store, $serviceArea);
-        if ($candidates->isEmpty()) {
-            return null;
-        }
-
-        if ($candidates->count() === 1) {
-            $selected = $candidates->first();
-        } else {
-            $dateStr = $order->scheduled_delivery_date?->toDateString()
-                ?? CarbonImmutable::now(self::TIMEZONE)->toDateString();
-
-            $candidateIds = $candidates->pluck('id')->all();
-            $counts = Order::query()
-                ->selectRaw('assigned_delivery_partner_id, COUNT(*) as active_count')
-                ->whereIn('assigned_delivery_partner_id', $candidateIds)
-                ->whereDate('scheduled_delivery_date', $dateStr)
-                ->whereNotIn('order_status', [
-                    OrderStatus::Cancelled->value,
-                    OrderStatus::Completed->value,
-                    OrderStatus::ReturnedToStore->value,
-                ])
-                ->groupBy('assigned_delivery_partner_id')
-                ->pluck('active_count', 'assigned_delivery_partner_id');
-
-            $selected = $candidates
-                ->sortBy(fn (DeliveryPartner $p): array => [
-                    (int) ($counts->get($p->id, 0)),
-                    (int) $p->id,
-                ])
-                ->first();
-        }
+        $picked = app(DeliveryPartnerAssignmentService::class)->pickFor($order, $store, $serviceArea, false);
+        $selected = $picked['partner'] ?? null;
 
         if ($selected === null) {
             return null;

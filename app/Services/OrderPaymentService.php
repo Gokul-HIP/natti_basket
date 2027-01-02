@@ -610,7 +610,12 @@ class OrderPaymentService
 
         $resolvedIndependentPartner = null;
         if ($independentPartnerAutoEnabled && $lockedOrder->assigned_delivery_partner_id === null) {
-            $resolvedIndependentPartner = $this->eligibility->eligibleIndependentPartnersForAutoAssign($lockedOrder->serviceArea)->first();
+            $indepCandidates = $this->eligibility->eligibleIndependentPartnersForAutoAssign($lockedOrder->serviceArea);
+            $pickedIndep = app(DeliveryPartnerAssignmentService::class)->pickFromCandidates(
+                $indepCandidates,
+                $lockedOrder->scheduled_delivery_date?->toDateString(),
+            );
+            $resolvedIndependentPartner = $pickedIndep['partner'] ?? null;
         }
 
         $autoAssignedStore = null;
