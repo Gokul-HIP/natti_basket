@@ -131,14 +131,39 @@ class Subscribe extends Component
         $this->paymentMessage = '';
         $this->resetErrorBag();
 
-        $validated = $this->validate([
-            'customerName' => ['required', 'string', 'max:120'],
-            'customerAddressId' => ['required', 'integer', 'min:1'],
-            'deliverySlotId' => ['required', 'integer', 'min:1'],
-            'members' => ['required', 'integer', 'min:1', 'max:'.SubscriptionSettings::MAX_MEMBERS],
-            'startChoice' => ['required', 'in:tomorrow,next_week'],
-            'autoRenew' => ['boolean'],
-        ]);
+        try {
+            $validated = $this->validate([
+                'customerName' => ['required', 'string', 'max:120'],
+                'customerAddressId' => ['required', 'integer', 'min:1'],
+                'deliverySlotId' => ['required', 'integer', 'min:1'],
+                'members' => ['required', 'integer', 'min:1', 'max:'.SubscriptionSettings::MAX_MEMBERS],
+                'startChoice' => ['required', 'in:tomorrow,next_week'],
+                'autoRenew' => ['boolean'],
+            ], [
+                'customerName.required' => 'Please enter your full name.',
+                'customerAddressId.required' => 'Please add or select a delivery address.',
+                'customerAddressId.min' => 'Please add or select a delivery address.',
+                'deliverySlotId.required' => 'Please choose a delivery time.',
+                'deliverySlotId.min' => 'Please choose a delivery time.',
+            ]);
+        } catch (ValidationException $e) {
+            $errors = $e->errors();
+            foreach ($errors as $key => $messages) {
+                $this->addError($key, $messages[0] ?? 'Please check this field.');
+            }
+            $this->paymentMessage = (string) (collect($errors)->flatten()->first() ?? 'Please complete all required steps.');
+            $firstStep = match (true) {
+                isset($errors['customerName']) => 1,
+                isset($errors['customerAddressId']) => 2,
+                isset($errors['deliverySlotId']) => 3,
+                isset($errors['members']) => 4,
+                isset($errors['startChoice']) => 5,
+                default => 1,
+            };
+            $this->dispatch('subscribe-validation-failed', step: $firstStep);
+
+            return;
+        }
 
         try {
             $subscription = $lifecycle->createOrReusePending($user, [
@@ -156,22 +181,37 @@ class Subscribe extends Component
             foreach ($e->errors() as $key => $messages) {
                 $this->addError($key, $messages[0] ?? 'Validation failed.');
             }
-            $this->paymentMessage = collect($e->errors())->flatten()->first() ?? 'Could not start payment.';
+            $this->paymentMessage = (string) (collect($e->errors())->flatten()->first() ?? 'Payment could not be started. Please try again.');
+            $firstStep = match (true) {
+                isset($e->errors()['customer_address_id']) => 2,
+                isset($e->errors()['delivery_slot_id']) => 3,
+                isset($e->errors()['members']) => 4,
+                isset($e->errors()['start_date']) => 5,
+                default => 2,
+            };
+            $this->dispatch('subscribe-validation-failed', step: $firstStep);
 
             return;
         } catch (Throwable $e) {
             report($e);
-            $this->paymentMessage = 'We could not initiate payment right now. Please try again.';
+            $this->paymentMessage = 'Payment could not be started. Please try again.';
             $this->addError('payment', $this->paymentMessage);
 
             return;
         }
 
-        if (trim($order['keyId']) === '' || trim($order['orderId']) === '') {
+        if (trim($order['keyId']) === '') {
             $this->awaitingGateway = false;
-            $this->paymentMessage = "Couldn't start payment. Please try again.";
+            $this->paymentMessage = 'Online payment is not available right now. Please contact support.';
             $this->addError('payment', $this->paymentMessage);
-            $this->js("console.error('Subscription Razorpay key or order id missing.')");
+
+            return;
+        }
+
+        if (trim($order['orderId']) === '') {
+            $this->awaitingGateway = false;
+            $this->paymentMessage = 'Payment could not be started. Please try again.';
+            $this->addError('payment', $this->paymentMessage);
 
             return;
         }

@@ -41,10 +41,12 @@ class SubscriptionDailyOrderService
 
     /**
      * Compute the first hourly run (minute :05 IST) at or after the configured notice cutoff
-     * on the day BEFORE the delivery date. Shared by scheduling docs and the admin schedule UI.
+     * on the day BEFORE the delivery date. If that time is already in the past (e.g. subscription
+     * activated after cutoff), return the next hourly :05 run strictly after $now.
      */
-    public function expectedCreationAt(SubscriptionDelivery $row): CarbonImmutable
+    public function expectedCreationAt(SubscriptionDelivery $row, ?CarbonImmutable $now = null): CarbonImmutable
     {
+        $nowIst = ($now ?? CarbonImmutable::now(self::TIMEZONE))->setTimezone(self::TIMEZONE);
         $rawCutoff = trim((string) SubscriptionSettings::noticeCutoffTime());
         $cutoff = preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $rawCutoff) === 1 ? $rawCutoff : '13:00';
         [$hour, $minute] = array_map('intval', explode(':', $cutoff));
@@ -53,12 +55,22 @@ class SubscriptionDailyOrderService
         $cutoffAt = $dayBefore->setTime($hour, $minute, 0);
 
         if ($minute <= 5) {
-            return $cutoffAt->setTime($hour, 5, 0);
+            $cutoffRun = $cutoffAt->setTime($hour, 5, 0);
+        } else {
+            $nextHour = $cutoffAt->addHour();
+            $cutoffRun = $nextHour->setTime($nextHour->hour, 5, 0);
         }
 
-        $nextHour = $cutoffAt->addHour();
+        if ($cutoffRun->lt($nowIst)) {
+            if ($nowIst->minute < 5) {
+                return $nowIst->setTime($nowIst->hour, 5, 0);
+            }
+            $nextAfterNow = $nowIst->addHour();
 
-        return $nextHour->setTime($nextHour->hour, 5, 0);
+            return $nextAfterNow->setTime($nextAfterNow->hour, 5, 0);
+        }
+
+        return $cutoffRun;
     }
 
     /**

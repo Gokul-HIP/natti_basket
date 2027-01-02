@@ -186,4 +186,34 @@ class SubscriptionScheduleTableSo3Test extends TestCase
 
         $this->assertSame($smallCount, $largeCount);
     }
+
+    public function test_expected_creation_at_advances_past_cutoff_to_next_hourly_run(): void
+    {
+        $admin = $this->makeSubAdmin(AdminRole::SuperAdmin->value);
+        app(SubscriptionSettings::class)->update($admin, ['notice_cutoff_time' => '14:00']);
+
+        $service = app(SubscriptionDailyOrderService::class);
+        $tomorrowRow = \App\Models\SubscriptionDelivery::factory()->make([
+            'delivery_date' => '2027-01-03',
+        ]);
+        $futureRow = \App\Models\SubscriptionDelivery::factory()->make([
+            'delivery_date' => '2027-01-10',
+        ]);
+
+        // (a) Activated at 4:42 PM on 2 Jan after 2:00 PM cutoff -> next :05 run (5:05 PM)
+        $afterCutoff = CarbonImmutable::parse('2027-01-02 16:42:00', 'Asia/Kolkata');
+        $this->assertSame('2 Jan 2027, 5:05 PM', $service->expectedCreationAt($tomorrowRow, $afterCutoff)->format('j M Y, g:i A'));
+
+        // (b) Before cutoff (10:00 AM on 2 Jan) -> cutoff-based time (2:05 PM)
+        $beforeCutoff = CarbonImmutable::parse('2027-01-02 10:00:00', 'Asia/Kolkata');
+        $this->assertSame('2 Jan 2027, 2:05 PM', $service->expectedCreationAt($tomorrowRow, $beforeCutoff)->format('j M Y, g:i A'));
+
+        // (c) Exactly at :05 (4:05 PM on 2 Jan) -> next hour's :05 (5:05 PM)
+        $exact05 = CarbonImmutable::parse('2027-01-02 16:05:00', 'Asia/Kolkata');
+        $this->assertSame('2 Jan 2027, 5:05 PM', $service->expectedCreationAt($tomorrowRow, $exact05)->format('j M Y, g:i A'));
+
+        // (d) Changing notice cutoff still moves future rows
+        app(SubscriptionSettings::class)->update($admin, ['notice_cutoff_time' => '18:00']);
+        $this->assertSame('9 Jan 2027, 6:05 PM', $service->expectedCreationAt($futureRow, $afterCutoff)->format('j M Y, g:i A'));
+    }
 }

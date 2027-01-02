@@ -549,7 +549,31 @@ class SubscriptionSubscribeFlowTest extends TestCase
                     && ($p['currency'] ?? '') === 'INR';
             });
 
-        // Missing key shows inline error and clears awaitingGateway
+        // Missing address shows friendly message and dispatches scroll to step 2
+        Livewire::actingAs($user)
+            ->test(Subscribe::class)
+            ->set('customerName', 'Test Buyer')
+            ->set('customerAddressId', 0)
+            ->set('deliverySlotId', $slot->id)
+            ->set('members', 1)
+            ->set('startChoice', 'tomorrow')
+            ->call('startPayment')
+            ->assertSee('Please add or select a delivery address.')
+            ->assertDispatched('subscribe-validation-failed', step: 2);
+
+        // Missing delivery slot shows friendly message and dispatches scroll to step 3
+        Livewire::actingAs($user)
+            ->test(Subscribe::class)
+            ->set('customerName', 'Test Buyer')
+            ->set('customerAddressId', $address->id)
+            ->set('deliverySlotId', 0)
+            ->set('members', 1)
+            ->set('startChoice', 'tomorrow')
+            ->call('startPayment')
+            ->assertSee('Please choose a delivery time.')
+            ->assertDispatched('subscribe-validation-failed', step: 3);
+
+        // Missing key shows friendly support message and clears awaitingGateway
         $mockBad = Mockery::mock(RazorpayPaymentGateway::class);
         $mockBad->shouldReceive('createRemoteOrderByAmount')->andReturn(['id' => 'order_RZP_NOKEY']);
         $mockBad->shouldReceive('publishableKeyId')->andReturn('');
@@ -564,7 +588,7 @@ class SubscriptionSubscribeFlowTest extends TestCase
             ->set('startChoice', 'tomorrow')
             ->call('startPayment')
             ->assertSet('awaitingGateway', false)
-            ->assertSee("Couldn't start payment. Please try again.");
+            ->assertSee('Online payment is not available right now. Please contact support.');
     }
 
     public function test_profile_subscription_card_states_and_notes(): void

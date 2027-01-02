@@ -332,6 +332,7 @@
                                     <a href="{{ route('storefront.address', ['mode' => 'new', 'return' => '/subscribe']) }}" class="sub-link" data-testid="subscribe-add-address-link">+ Add new address</a>
                                 </div>
                             @endif
+                            @error('customerAddressId') <p class="sub-error">{{ $message }}</p> @enderror
                             @error('customer_address_id') <p class="sub-error">{{ $message }}</p> @enderror
                         </section>
 
@@ -368,6 +369,7 @@
                                     </button>
                                 @endforeach
                             </div>
+                            @error('deliverySlotId') <p class="sub-error">{{ $message }}</p> @enderror
                             @error('delivery_slot_id') <p class="sub-error">{{ $message }}</p> @enderror
                         </section>
 
@@ -591,7 +593,9 @@
         if (!payload || !payload.keyId || !payload.orderId || !payload.amount) {
             console.error('Subscription Razorpay missing required payment payload.');
             $wire.set('awaitingGateway', false);
-            $wire.set('paymentMessage', "Couldn't start payment. Please try again.");
+            $wire.set('paymentMessage', !payload || !payload.keyId
+                ? 'Online payment is not available right now. Please contact support.'
+                : 'Payment could not be started. Please try again.');
             return;
         }
         if (subRazorpayOpening) {
@@ -635,9 +639,20 @@
             subRazorpayOpening = false;
             console.error('Subscription Razorpay error:', error);
             $wire.set('awaitingGateway', false);
-            $wire.set('paymentMessage', "Couldn't start payment. Please try again.");
+            $wire.set('paymentMessage', 'Payment window could not load. Check your connection and try again.');
         }
     };
+
+    $wire.on('subscribe-validation-failed', ({ step }) => {
+        const section = document.querySelector('[data-step="' + Number(step || 1) + '"]');
+        if (section) {
+            section.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const focusTarget = section.querySelector('input, button, a, select, textarea');
+            if (focusTarget && typeof focusTarget.focus === 'function') {
+                window.setTimeout(() => focusTarget.focus({ preventScroll: true }), 180);
+            }
+        }
+    });
 
     $wire.on('open-subscription-razorpay', ({ payload }) => {
         window.naatiOpenSubscriptionRazorpay(payload);
