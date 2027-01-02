@@ -177,7 +177,9 @@ class Index extends Component
     public function render(SubscriptionScheduleService $scheduleService): View
     {
         $now = CarbonImmutable::now('Asia/Kolkata');
-        $tomorrow = $now->startOfDay()->addDay();
+        $today = $now->startOfDay();
+        $tomorrow = $today->addDay();
+        $todayStats = app(\App\Services\SubscriptionOpsService::class)->dayStats($today);
         $monthStart = $now->startOfMonth()->toDateString();
 
         $todayStr = $now->toDateString();
@@ -217,6 +219,8 @@ class Index extends Component
             'subscriptions' => $this->filteredQuery()->paginate(20),
             'summaryCounts' => $summaryCounts,
             'dueTomorrow' => $dueTomorrow,
+            'todayStats' => $todayStats,
+            'todayDate' => $today,
             'availabilityIssues' => $issues,
             'isVisibleToCustomers' => $issues === [],
             'storeOptions' => $storeOptions,

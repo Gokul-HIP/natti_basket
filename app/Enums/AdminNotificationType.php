@@ -30,6 +30,7 @@ enum AdminNotificationType: string
     case SubscriptionDeliveryMissedStock = 'subscription.delivery_missed_stock';
     case SubscriptionSlotChanged = 'subscription.slot_changed';
     case SubscriptionOrdersMissing = 'subscription.orders_missing';
+    case SubscriptionOrdersRunSummary = 'subscription.orders_run_summary';
 
     public function label(): string
     {
@@ -60,6 +61,7 @@ enum AdminNotificationType: string
             self::SubscriptionDeliveryMissedStock => 'Subscription Delivery Missed (Stock)',
             self::SubscriptionSlotChanged => 'Subscription Slot Changed',
             self::SubscriptionOrdersMissing => 'Subscription orders missing',
+            self::SubscriptionOrdersRunSummary => 'Subscription orders created',
         };
     }
 
@@ -92,6 +94,7 @@ enum AdminNotificationType: string
             self::SubscriptionDeliveryMissedStock => 'A past-date subscription delivery was missed due to out of stock.',
             self::SubscriptionSlotChanged => 'A customer or admin changed a subscription delivery time slot.',
             self::SubscriptionOrdersMissing => 'One or more due or overdue subscription deliveries have no order or failed generation.',
+            self::SubscriptionOrdersRunSummary => 'Summary of daily subscription orders created or failed in an automatic run.',
         };
     }
 
@@ -154,6 +157,7 @@ enum AdminNotificationType: string
             self::SubscriptionDeliveryMissedStock => [AdminRole::OrderManager, AdminRole::Admin],
             self::SubscriptionSlotChanged => [AdminRole::OrderManager, AdminRole::Admin],
             self::SubscriptionOrdersMissing => [AdminRole::OrderManager, AdminRole::Admin],
+            self::SubscriptionOrdersRunSummary => [AdminRole::OrderManager, AdminRole::Admin],
         };
     }
 }

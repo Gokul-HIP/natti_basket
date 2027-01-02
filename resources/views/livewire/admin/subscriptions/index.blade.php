@@ -63,6 +63,8 @@
         </div>
     @endif
 
+    <x-subscription-today-strip :stats="$todayStats" :date="$todayDate" />
+
     {{-- Summary cards (click to filter) --}}
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-7" data-testid="subscriptions-summary-cards">
         <button type="button" wire:click="filterCard('live')" class="text-left">

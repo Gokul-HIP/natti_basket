@@ -153,7 +153,7 @@ class Bell extends Component
 
         if ($canView && $user !== null) {
             $unreadCount = $user->unreadNotifications()->count();
-            $query = $user->notifications()->latest();
+            $query = $user->notifications()->orderByDesc('created_at')->orderByDesc('id');
 
             if ($this->filter === 'unread') {
                 $query->whereNull('read_at');

@@ -176,7 +176,6 @@ class SubscriptionStoreAssignmentService
                     $subscription->id,
                     $subscription->customer_name,
                 ),
-                severity: 'warning',
                 relatedType: 'subscription',
                 relatedId: $subscription->id,
                 actionUrl: route('admin.subscriptions.show', $subscription->id),

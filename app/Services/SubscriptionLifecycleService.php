@@ -374,27 +374,35 @@ class SubscriptionLifecycleService
     private function notifyAdminsActivated(Subscription $subscription): void
     {
         try {
+            $subscription->loadMissing('slot');
+            $slotLabel = $subscription->slot !== null
+                ? trim($subscription->slot->name.' ('.$subscription->slot->displayWindow().')')
+                : 'Daily slot';
+            $amountRupees = $subscription->total_amount_paise % 100 === 0
+                ? number_format($subscription->total_amount_paise / 100, 0)
+                : number_format($subscription->total_amount_paise / 100, 2);
+
             AdminOperationalAlertOccurred::dispatch(
                 type: AdminNotificationType::SubscriptionActivated,
                 title: 'New Subscription Activated',
                 message: sprintf(
-                    '%s started a %d-member daily subscription (%d days, ₹%s) starting %s.',
+                    '%s subscribed: %d %s · %s · starts %s · ₹%s',
                     $subscription->customer_name,
                     $subscription->members,
-                    $subscription->plan_days,
-                    number_format($subscription->total_amount_paise / 100, 2),
-                    $subscription->start_date->format('d M Y'),
+                    $subscription->members === 1 ? 'member' : 'members',
+                    $slotLabel,
+                    $subscription->start_date->format('j M Y'),
+                    $amountRupees,
                 ),
-                severity: 'info',
+                actionUrl: route('admin.subscriptions.show', $subscription->id),
                 relatedType: 'subscription',
                 relatedId: $subscription->id,
-                actionUrl: route('admin.subscriptions.settings'),
-                dedupeKey: 'subscription-activated-'.$subscription->id,
                 meta: [
                     'subscription_id' => $subscription->id,
                     'members' => $subscription->members,
                     'total_amount_paise' => $subscription->total_amount_paise,
                 ],
+                dedupeKey: 'subscription-activated-'.$subscription->id,
             );
         } catch (\Throwable $e) {
             report($e);

@@ -20,87 +20,112 @@
         </x-slot:actions>
     </x-admin.page-header>
 
-    {{-- Order status counts (overall; not affected by search/filter fields) --}}
+    @if ($showSubStrip)
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div class="min-w-0 flex-1">
+                <x-subscription-today-strip :stats="$subStripStats" :date="$subStripDate" />
+            </div>
+            @if ($canManageSubs && $subRetryCount > 0)
+                <x-admin.button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    wire:click="retrySubscriptionOrders"
+                    wire:confirm="Retry creating {{ $subRetryCount }} missing subscription {{ $subRetryCount === 1 ? 'order' : 'orders' }} for {{ $subStripDate->format('j M Y') }}?"
+                    wire:loading.class="opacity-60 pointer-events-none"
+                    wire:target="retrySubscriptionOrders"
+                    data-testid="orders-retry-subscriptions-btn"
+                    class="shrink-0 whitespace-nowrap"
+                >
+                    <span wire:loading.remove wire:target="retrySubscriptionOrders">Retry creating orders ({{ $subRetryCount }})</span>
+                    <span wire:loading wire:target="retrySubscriptionOrders">Retrying…</span>
+                </x-admin.button>
+            @endif
+        </div>
+    @endif
+
+    {{-- Order status counts (respect Date by + From/To range; 2 even rows of 5 on desktop) --}}
     @php
-        $statusAccent = [
-            'pending_payment' => 'border-l-[var(--nb-warning-text)]',
-            'placed' => 'border-l-[var(--nb-text-secondary)]',
-            'confirmed' => 'border-l-[var(--nb-success-text)]',
-            'packing' => 'border-l-[var(--nb-warning-text)]',
-            'ready_for_dispatch' => 'border-l-[var(--nb-assigned-text)]',
-            'completed' => 'border-l-[var(--nb-delivered-text)]',
-            'cancelled' => 'border-l-[var(--nb-danger-text)]',
-            'return_pending' => 'border-l-[var(--nb-warning-text)]',
-            'returned_to_store' => 'border-l-[var(--nb-text-muted)]',
+        $statusDot = [
+            'pending_payment' => 'bg-amber-500',
+            'placed' => 'bg-slate-500',
+            'confirmed' => 'bg-emerald-500',
+            'packing' => 'bg-amber-500',
+            'ready_for_dispatch' => 'bg-blue-500',
+            'completed' => 'bg-emerald-600',
+            'cancelled' => 'bg-red-500',
+            'return_pending' => 'bg-amber-500',
+            'returned_to_store' => 'bg-slate-400',
         ];
-        $statCardTone = 'h-full border-l-4 p-4 shadow-card [&_.font-label-sm]:normal-case [&_.font-label-sm]:tracking-normal [&_.font-label-sm]:text-[var(--nb-text-secondary)] [&_.font-display-lg]:text-2xl [&_.font-display-lg]:font-semibold [&_.font-display-lg]:font-sans';
     @endphp
-    <div class="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5" data-testid="orders-status-cards">
         <button
             type="button"
             wire:click="filterByOrderStatus('')"
-            class="rounded-card text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nb-brand-secondary)]/40 {{ $orderStatus === '' ? 'ring-2 ring-[var(--nb-brand-secondary)]/30' : '' }}"
+            class="flex h-full flex-col justify-between rounded-xl border p-3 text-left transition-colors {{ $orderStatus === '' ? 'border-primary bg-surface-container-low ring-1 ring-primary/30' : 'border-[var(--nb-border)] bg-card hover:bg-[var(--nb-surface-muted)]' }}"
+            data-testid="orders-card-total"
         >
-            <x-admin.stat-card
-                label="Total orders"
-                :value="(string) $totalOrders"
-                class="{{ $statCardTone }} border-l-[var(--nb-brand-secondary)] {{ $orderStatus === '' ? 'bg-[var(--nb-surface-muted)]' : '' }}"
-            />
+            <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--nb-text-secondary)]">
+                <span class="h-2 w-2 rounded-full bg-primary" aria-hidden="true"></span>
+                <span>Total orders</span>
+            </span>
+            <span class="mt-1 text-xl font-semibold text-[var(--nb-text-primary)]">{{ $totalOrders }}</span>
         </button>
 
         @foreach (\App\Enums\OrderStatus::cases() as $status)
             @php
                 $isActive = $orderStatus === $status->value;
-                $accent = $statusAccent[$status->value] ?? 'border-l-[var(--nb-border-strong)]';
+                $dot = $statusDot[$status->value] ?? 'bg-slate-400';
             @endphp
             <button
                 type="button"
                 wire:click="filterByOrderStatus('{{ $status->value }}')"
-                class="rounded-card text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nb-brand-secondary)]/40 {{ $isActive ? 'ring-2 ring-[var(--nb-brand-secondary)]/30' : '' }}"
+                class="flex h-full flex-col justify-between rounded-xl border p-3 text-left transition-colors {{ $isActive ? 'border-primary bg-surface-container-low ring-1 ring-primary/30' : 'border-[var(--nb-border)] bg-card hover:bg-[var(--nb-surface-muted)]' }}"
+                data-testid="orders-card-{{ $status->value }}"
             >
-                <x-admin.stat-card
-                    :label="$status->label()"
-                    :value="(string) ($orderStatusCounts[$status->value] ?? 0)"
-                    class="{{ $statCardTone }} {{ $accent }} {{ $isActive ? 'bg-[var(--nb-surface-muted)]' : '' }}"
-                />
+                <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--nb-text-secondary)]">
+                    <span class="h-2 w-2 rounded-full {{ $dot }}" aria-hidden="true"></span>
+                    <span class="truncate">{{ $status->label() }}</span>
+                </span>
+                <span class="mt-1 text-xl font-semibold text-[var(--nb-text-primary)]">{{ $orderStatusCounts[$status->value] ?? 0 }}</span>
             </button>
         @endforeach
     </div>
 
     <x-admin.card>
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-4">
-            <div>
+        @php
+            $toneForOrder = fn (string $val): ?string => match ($val) {
+                'completed', 'confirmed', 'ready_for_dispatch' => 'ok',
+                'pending_payment', 'placed', 'packing', 'return_pending' => 'warn',
+                'cancelled', 'returned_to_store' => 'bad',
+                default => null,
+            };
+            $toneForPayment = fn (string $val): ?string => match ($val) {
+                'paid' => 'ok',
+                'unpaid', 'pending', 'partially_refunded', 'reconciliation_required' => 'warn',
+                'failed', 'refunded' => 'bad',
+                default => null,
+            };
+            $toneForDelivery = fn (string $val): ?string => match ($val) {
+                'delivered' => 'ok',
+                'store_assigned', 'partner_assigned', 'assigned', 'out_for_delivery', 'in_transit' => 'warn',
+                'failed', 'delivery_failed', 'returned' => 'bad',
+                default => null,
+            };
+        @endphp
+        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div class="col-span-2 lg:col-span-2">
                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Search</label>
                 <input
                     type="text"
                     wire:model.live.debounce.300ms="search"
                     placeholder="Order code, customer, phone..."
-                    class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]"
+                    class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]"
                 />
             </div>
-            @php
-                $toneForOrder = fn (string $val): ?string => match ($val) {
-                    'completed', 'confirmed', 'ready_for_dispatch' => 'ok',
-                    'pending_payment', 'placed', 'packing', 'return_pending' => 'warn',
-                    'cancelled', 'returned_to_store' => 'bad',
-                    default => null,
-                };
-                $toneForPayment = fn (string $val): ?string => match ($val) {
-                    'paid' => 'ok',
-                    'unpaid', 'pending', 'partially_refunded', 'reconciliation_required' => 'warn',
-                    'failed', 'refunded' => 'bad',
-                    default => null,
-                };
-                $toneForDelivery = fn (string $val): ?string => match ($val) {
-                    'delivered' => 'ok',
-                    'store_assigned', 'partner_assigned', 'assigned', 'out_for_delivery', 'in_transit' => 'warn',
-                    'failed', 'delivery_failed', 'returned' => 'bad',
-                    default => null,
-                };
-            @endphp
             <div>
                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Order Status</label>
-                <select wire:model.live="orderStatus" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]">
+                <select wire:model.live="orderStatus" class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]">
                     <option value="">All Order Statuses</option>
                     @foreach ($orderStatusOptions as $value => $label)
                         @php $tone = $toneForOrder((string) $value); @endphp
@@ -110,7 +135,7 @@
             </div>
             <div>
                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Payment Status</label>
-                <select wire:model.live="paymentStatus" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]">
+                <select wire:model.live="paymentStatus" class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]">
                     <option value="">All Payment Statuses</option>
                     @foreach ($paymentStatusOptions as $value => $label)
                         @php $tone = $toneForPayment((string) $value); @endphp
@@ -120,7 +145,7 @@
             </div>
             <div>
                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Delivery Status</label>
-                <select wire:model.live="deliveryStatus" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]">
+                <select wire:model.live="deliveryStatus" class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]">
                     <option value="">All Delivery Statuses</option>
                     @foreach ($deliveryStatusOptions as $value => $label)
                         @php $tone = $toneForDelivery((string) $value); @endphp
@@ -130,11 +155,55 @@
             </div>
             <div>
                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Order type</label>
-                <select wire:model.live="orderType" aria-label="Order type" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm text-[var(--nb-text-primary)]">
+                <select wire:model.live="orderType" aria-label="Order type" class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]">
                     <option value="">All orders</option>
                     <option value="normal">Normal</option>
                     <option value="subscription">Subscription</option>
                 </select>
+            </div>
+            <div>
+                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Date by</label>
+                <select wire:model.live="dateBy" aria-label="Date by" class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]">
+                    <option value="order">Order date</option>
+                    <option value="delivery">Delivery date</option>
+                </select>
+            </div>
+            <div>
+                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">From date</label>
+                <input
+                    type="date"
+                    wire:model.live="dateFrom"
+                    aria-label="From date"
+                    class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]"
+                />
+            </div>
+            <div>
+                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">To date</label>
+                <input
+                    type="date"
+                    wire:model.live="dateTo"
+                    aria-label="To date"
+                    class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]"
+                />
+            </div>
+            <div class="col-span-2 flex flex-wrap items-end justify-between gap-2 lg:col-span-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        wire:click="setDatePreset('today')"
+                        class="h-9 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-xs font-semibold text-[var(--nb-text-primary)] hover:bg-[var(--nb-surface-muted)]"
+                        data-testid="orders-preset-today"
+                    >Today</button>
+                    <button
+                        type="button"
+                        wire:click="setDatePreset('tomorrow')"
+                        class="h-9 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-xs font-semibold text-[var(--nb-text-primary)] hover:bg-[var(--nb-surface-muted)]"
+                        data-testid="orders-preset-tomorrow"
+                    >Tomorrow</button>
+                </div>
+                <x-admin.button type="button" variant="outline" size="sm" wire:click="clearFilters" data-testid="orders-clear-filters" class="h-9">
+                    Clear filters
+                </x-admin.button>
             </div>
         </div>
     </x-admin.card>

@@ -704,7 +704,14 @@
                                     ->whereNull('local_store_id')
                                     ->whereIn('status', ['upcoming', 'active', 'paused'])
                                     ->count();
+                                $subTodayOps = app(\App\Services\SubscriptionOpsService::class)->dayStats(\Carbon\CarbonImmutable::now('Asia/Kolkata'));
                             @endphp
+                            @if ($subTodayOps['not_created'] > 0 || $subTodayOps['generation_failed'] > 0)
+                                <a href="{{ route('admin.orders.index') }}" class="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900" data-testid="dashboard-sub-orders-missing-alert">
+                                    <span>{{ $subTodayOps['not_created'] }} subscription {{ $subTodayOps['not_created'] === 1 ? 'order' : 'orders' }} for today {{ $subTodayOps['not_created'] === 1 ? 'is' : 'are' }} not created ({{ $subTodayOps['generation_failed'] }} failed)</span>
+                                    <span>Retry →</span>
+                                </a>
+                            @endif
                             @if ($subWaitingCount > 0)
                                 <a href="{{ route('admin.subscriptions.packs.index') }}" class="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
                                     <span>Subscription orders waiting for stock ({{ $subWaitingCount }})</span>

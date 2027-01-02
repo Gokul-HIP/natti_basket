@@ -100,8 +100,9 @@ class AdminNotifier
                 continue;
             }
 
+            $queuedLogs = [];
             foreach ($channels as $channel) {
-                $this->writeLog(
+                $queuedLogs[$channel] = $this->writeLog(
                     type: $event->type,
                     notifiable: $recipient,
                     channel: $channel,
@@ -133,41 +134,22 @@ class AdminNotifier
 
                 Notification::sendNow($recipient, $notification);
 
-                foreach ($channels as $channel) {
-                    $this->writeLog(
-                        type: $event->type,
-                        notifiable: $recipient,
-                        channel: $channel,
-                        status: NotificationDeliveryStatus::Sent,
-                        payload: [
-                            'title' => $event->title,
-                            'message' => $event->message,
-                        ],
-                        relatedType: $event->relatedType,
-                        relatedId: $event->relatedId,
-                        dedupeKey: $dedupeKey,
-                    );
+                foreach ($queuedLogs as $logRow) {
+                    $logRow->update([
+                        'status' => NotificationDeliveryStatus::Sent->value,
+                        'error' => null,
+                    ]);
                 }
 
                 if (in_array('database', $channels, true)) {
                     $this->broadcastCreatedNotification($recipient, $event, $dedupeKey);
                 }
             } catch (\Throwable $exception) {
-                foreach ($channels as $channel) {
-                    $this->writeLog(
-                        type: $event->type,
-                        notifiable: $recipient,
-                        channel: $channel,
-                        status: NotificationDeliveryStatus::Failed,
-                        payload: [
-                            'title' => $event->title,
-                            'message' => $event->message,
-                        ],
-                        relatedType: $event->relatedType,
-                        relatedId: $event->relatedId,
-                        dedupeKey: $dedupeKey,
-                        error: $exception->getMessage(),
-                    );
+                foreach ($queuedLogs as $logRow) {
+                    $logRow->update([
+                        'status' => NotificationDeliveryStatus::Failed->value,
+                        'error' => $exception->getMessage(),
+                    ]);
                 }
             }
         }
@@ -351,8 +333,8 @@ class AdminNotifier
         int|string|null $relatedId,
         ?string $dedupeKey,
         ?string $error = null,
-    ): void {
-        NotificationLog::query()->create([
+    ): NotificationLog {
+        return NotificationLog::query()->create([
             'uuid' => (string) Str::uuid(),
             'notification_type' => $type->value,
             'notifiable_type' => $notifiable !== null ? $notifiable::class : null,

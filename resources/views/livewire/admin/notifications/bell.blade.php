@@ -31,6 +31,7 @@
 <div
     class="relative inline-flex items-center"
     @if ($canView && $userId)
+        wire:poll.30s="refreshBell"
         data-testid="admin-bell-root"
         data-poll-seconds="{{ (int) $pollSeconds }}"
         data-fallback-poll-seconds="{{ (int) $fallbackPollSeconds }}"

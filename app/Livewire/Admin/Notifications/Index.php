@@ -104,7 +104,7 @@ class Index extends Component
         $user = auth()->user();
         abort_unless($user !== null, 403);
 
-        $notificationsQuery = $user->notifications()->latest();
+        $notificationsQuery = $user->notifications()->orderByDesc('created_at')->orderByDesc('id');
 
         if ($this->statusFilter === 'unread') {
             $notificationsQuery->whereNull('read_at');

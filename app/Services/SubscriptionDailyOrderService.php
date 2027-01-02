@@ -322,6 +322,10 @@ class SubscriptionDailyOrderService
         if ($isAutomaticRun) {
             $this->syncMissingOrdersAlert($today, $missing, $totalFailedRows, array_keys($missedPastDates));
 
+            if ($created > 0 || $failed > 0) {
+                $this->dispatchRunSummaryAlert($cutoff, $created, $failed);
+            }
+
             if ($created > 0 || $failed > 0 || $missing > 0) {
                 Log::info('Daily subscription order run summary', [
                     'up_to' => $cutoff->toDateString(),
@@ -393,6 +397,28 @@ class SubscriptionDailyOrderService
                     'missed_past_dates' => array_slice($missedPastDates, 0, 10),
                 ],
                 dedupeKey: 'subscription-orders-missing-'.$today->toDateString(),
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function dispatchRunSummaryAlert(CarbonImmutable $targetDate, int $created, int $failed): void
+    {
+        try {
+            \App\Events\AdminOperationalAlertOccurred::dispatch(
+                type: \App\Enums\AdminNotificationType::SubscriptionOrdersRunSummary,
+                title: 'Subscription orders created',
+                message: sprintf('%d created, %d failed for %s deliveries.', $created, $failed, $targetDate->format('j M Y')),
+                actionUrl: route('admin.orders.index'),
+                relatedType: 'subscription',
+                relatedId: null,
+                meta: [
+                    'date' => $targetDate->toDateString(),
+                    'created' => $created,
+                    'failed' => $failed,
+                ],
+                dedupeKey: 'subscription-orders-run-'.$targetDate->toDateString().'-'.$created.'-'.$failed,
             );
         } catch (Throwable $e) {
             report($e);

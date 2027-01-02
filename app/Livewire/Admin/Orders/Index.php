@@ -7,10 +7,14 @@ use App\Enums\OrderDeliveryStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Models\Order;
+use App\Models\Subscription;
 use App\Services\Auth\MobileNumberNormalizer;
+use App\Services\SubscriptionOpsService;
 use App\Services\SystemSettingService;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -18,15 +22,29 @@ class Index extends Component
 {
     use WithPagination;
 
+    #[Url(as: 'q', except: '')]
     public string $search = '';
 
+    #[Url(as: 'status', except: '')]
     public string $orderStatus = '';
 
+    #[Url(as: 'payment', except: '')]
     public string $paymentStatus = '';
 
+    #[Url(as: 'delivery', except: '')]
     public string $deliveryStatus = '';
 
+    #[Url(as: 'type', except: '')]
     public string $orderType = '';
+
+    #[Url(as: 'date_by', except: 'order')]
+    public string $dateBy = 'order';
+
+    #[Url(as: 'from', except: '')]
+    public string $dateFrom = '';
+
+    #[Url(as: 'to', except: '')]
+    public string $dateTo = '';
 
     /** @var array<string, mixed>|null */
     public ?array $inspectedStore = null;
@@ -57,6 +75,77 @@ class Index extends Component
     public function updatedDeliveryStatus(): void
     {
         $this->resetPage();
+    }
+
+    public function updatedOrderType(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedDateBy(): void
+    {
+        $this->dateBy = $this->dateBy === 'delivery' ? 'delivery' : 'order';
+        $this->resetPage();
+    }
+
+    public function updatedDateFrom(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedDateTo(): void
+    {
+        $this->resetPage();
+    }
+
+    public function setDatePreset(string $preset): void
+    {
+        $today = CarbonImmutable::now('Asia/Kolkata')->startOfDay();
+        $target = $preset === 'tomorrow' ? $today->addDay() : $today;
+        $this->dateFrom = $target->toDateString();
+        $this->dateTo = $target->toDateString();
+        $this->resetPage();
+    }
+
+    public function clearFilters(): void
+    {
+        $this->search = '';
+        $this->orderStatus = '';
+        $this->paymentStatus = '';
+        $this->deliveryStatus = '';
+        $this->orderType = '';
+        $this->dateBy = 'order';
+        $this->dateFrom = '';
+        $this->dateTo = '';
+        $this->resetPage();
+    }
+
+    public function retrySubscriptionOrders(SubscriptionOpsService $ops): void
+    {
+        abort_unless(auth()->user()?->can('subscriptions.manage'), 403);
+
+        $targetDate = $this->resolveStripDate();
+        $res = $ops->retryDay($targetDate, auth()->user());
+
+        $this->dispatch(
+            'naati-toast',
+            type: $res['failed'] > 0 ? 'warning' : 'success',
+            title: 'Subscription Orders Retry',
+            message: sprintf('Created %d, %d failed', $res['created'], $res['failed']),
+        );
+    }
+
+    private function resolveStripDate(): CarbonImmutable
+    {
+        if ($this->dateFrom !== '' && $this->dateFrom === $this->dateTo) {
+            try {
+                return CarbonImmutable::parse($this->dateFrom, 'Asia/Kolkata')->startOfDay();
+            } catch (\Throwable) {
+                // fallback to today
+            }
+        }
+
+        return CarbonImmutable::now('Asia/Kolkata')->startOfDay();
     }
 
     public function filterByOrderStatus(string $status = ''): void
@@ -295,6 +384,14 @@ class Index extends Component
             $query->where('is_subscription', false);
         }
 
+        $dateColumn = $this->dateBy === 'delivery' ? 'scheduled_delivery_date' : 'created_at';
+        if ($this->dateFrom !== '') {
+            $query->whereDate($dateColumn, '>=', $this->dateFrom);
+        }
+        if ($this->dateTo !== '') {
+            $query->whereDate($dateColumn, '<=', $this->dateTo);
+        }
+
         $statusCountsQuery = Order::query();
         if (
             $user !== null
@@ -302,6 +399,12 @@ class Index extends Component
             && ! $user->hasAnyRole([AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::OrderManager->value, AdminRole::DeliveryManager->value, AdminRole::AccountsStaff->value])
         ) {
             $statusCountsQuery->where('assigned_store_id', $user->staffProfile?->assigned_store_id ?? 0);
+        }
+        if ($this->dateFrom !== '') {
+            $statusCountsQuery->whereDate($dateColumn, '>=', $this->dateFrom);
+        }
+        if ($this->dateTo !== '') {
+            $statusCountsQuery->whereDate($dateColumn, '<=', $this->dateTo);
         }
 
         /** @var array<string, int> $groupedCounts */
@@ -322,6 +425,16 @@ class Index extends Component
 
         $autoSettings = $settings->autoAssignmentSettings();
 
+        $canManageSubs = (bool) $user?->can('subscriptions.manage');
+        $showSubStrip = $canManageSubs && Subscription::query()->exists();
+        $subStripDate = $this->resolveStripDate();
+        $subStripStats = $showSubStrip
+            ? app(SubscriptionOpsService::class)->dayStats($subStripDate)
+            : [];
+        $subRetryCount = $showSubStrip
+            ? max((int) ($subStripStats['not_created'] ?? 0), (int) ($subStripStats['generation_failed'] ?? 0))
+            : 0;
+
         return view('livewire.admin.orders.index', [
             'orders' => $query->paginate(15),
             'orderStatusOptions' => OrderStatus::options(),
@@ -331,6 +444,11 @@ class Index extends Component
             'totalOrders' => $totalOrders,
             'autoAssignStoreEnabled' => $autoSettings['auto_assign_store_enabled'],
             'autoAssignDeliveryPartnerEnabled' => $autoSettings['auto_assign_delivery_partner_enabled'],
+            'showSubStrip' => $showSubStrip,
+            'canManageSubs' => $canManageSubs,
+            'subStripDate' => $subStripDate,
+            'subStripStats' => $subStripStats,
+            'subRetryCount' => $subRetryCount,
         ])->layout('layouts.admin', [
             'title' => 'Orders',
             'breadcrumbs' => [

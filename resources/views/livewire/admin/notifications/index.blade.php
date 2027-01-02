@@ -46,7 +46,7 @@
     });
 @endphp
 
-<div class="space-y-6">
+<div class="space-y-6" wire:poll.30s="refreshInbox">
     <div class="nb-nc-header">
         <div class="min-w-0">
             <h1 class="font-display text-2xl font-bold text-[var(--nb-text-primary)] tracking-tight">
