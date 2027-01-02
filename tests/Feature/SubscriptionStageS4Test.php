@@ -200,16 +200,48 @@ class SubscriptionStageS4Test extends TestCase
             ->whereDate('delivery_date', '2027-01-01')
             ->update(['order_id' => $order->id]);
 
+        // Pre-dispatch order on a skipped date -> vacation applies and cancels the order
+        $schedule->applyPause(
+            $sub,
+            CarbonImmutable::parse('2027-01-01', 'Asia/Kolkata'),
+            CarbonImmutable::parse('2027-01-01', 'Asia/Kolkata'),
+            requestedBy: 'admin',
+            overrideCutoff: true,
+            now: $now,
+        );
+        $this->assertSame(\App\Enums\OrderStatus::Cancelled, $order->fresh()->order_status);
+        $this->assertSame(\App\Enums\OrderDeliveryStatus::Cancelled, $order->fresh()->delivery_status);
+
+        // Dispatched/delivered order on a skipped date -> MUST be blocked with ValidationException on from_date
+        $dispatchedOrder = Order::query()->create([
+            'order_code' => 'NB-S4-ORD-2',
+            'customer_profile_id' => $profile->id,
+            'customer_address_id' => $addr->id,
+            'service_area_id' => $sa->id,
+            'delivery_address_snapshot' => ['address_line_1' => '1st Main'],
+            'order_status' => \App\Enums\OrderStatus::ReadyForDispatch,
+            'delivery_status' => \App\Enums\OrderDeliveryStatus::OutForDelivery,
+            'payment_status' => \App\Enums\OrderPaymentStatus::Paid,
+            'subtotal_paise' => 10000,
+            'payable_amount_paise' => 10000,
+            'source_channel' => 'storefront',
+            'placed_at' => $now,
+        ]);
+        SubscriptionDelivery::query()
+            ->where('subscription_id', $sub->id)
+            ->whereDate('delivery_date', '2027-01-02')
+            ->update(['order_id' => $dispatchedOrder->id]);
+
         try {
             $schedule->applyPause(
                 $sub,
-                CarbonImmutable::parse('2027-01-01', 'Asia/Kolkata'),
-                CarbonImmutable::parse('2027-01-01', 'Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-02', 'Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-02', 'Asia/Kolkata'),
                 requestedBy: 'admin',
                 overrideCutoff: true,
                 now: $now,
             );
-            $this->fail('Expected ValidationException when order exists');
+            $this->fail('Expected ValidationException when dispatched order exists');
         } catch (ValidationException $e) {
             $this->assertArrayHasKey('from_date', $e->errors());
         }

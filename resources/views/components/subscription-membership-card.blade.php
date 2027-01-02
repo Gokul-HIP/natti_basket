@@ -66,21 +66,14 @@
             $subNextLabel = $prefix.$nd->format('D j M').($nextScheduledDelivery->slot ? ' · '.$nextScheduledDelivery->slot->name : '');
         }
         $canPause = in_array($statusEnum, [\App\Enums\SubscriptionStatus::Upcoming, \App\Enums\SubscriptionStatus::Active, \App\Enums\SubscriptionStatus::Paused], true);
-        $nextPackItemsLabel = null;
-        if ($nextScheduledDelivery !== null) {
-            $ndDate = $nextScheduledDelivery->delivery_date->toDateString();
-            $publishedPack = \App\Models\SubscriptionPack::query()
-                ->with('items')
-                ->whereDate('delivery_date', $ndDate)
-                ->whereIn('status', [
-                    \App\Enums\SubscriptionPackStatus::Published->value,
-                    \App\Enums\SubscriptionPackStatus::OrdersCreated->value,
-                    \App\Enums\SubscriptionPackStatus::PartiallyCreated->value,
-                ])
-                ->first();
-            if ($publishedPack !== null && $publishedPack->items->isNotEmpty()) {
-                $nextPackItemsLabel = $publishedPack->items
-                    ->map(fn ($it) => $it->formatForMembers((int) $subscription->members))
+        $nextPackItemsLabel = 'Your basket is being prepared by our team.';
+        if ($nextScheduledDelivery !== null && $nextScheduledDelivery->order_id !== null) {
+            $nextOrder = $nextScheduledDelivery->relationLoaded('order')
+                ? $nextScheduledDelivery->order
+                : \App\Models\Order::query()->with('items')->find($nextScheduledDelivery->order_id);
+            if ($nextOrder !== null && $nextOrder->items->isNotEmpty()) {
+                $nextPackItemsLabel = $nextOrder->items
+                    ->map(fn ($it) => trim($it->product_name_snapshot.' '.($it->package_label_snapshot ? '('.$it->package_label_snapshot.')' : '').' × '.rtrim(rtrim(number_format((float) $it->quantity, 2, '.', ''), '0'), '.')))
                     ->implode(', ');
             }
         }
@@ -190,7 +183,12 @@
         @if ($pauses->isNotEmpty())
             <div style="margin-top:12px;display:grid;gap:8px;" data-testid="subscription-vacations-list">
                 @foreach ($pauses as $vp)
-                    @php $cancellable = $vp->from_date->toDateString() >= $earliestStr; @endphp
+                    @php
+                        $cancellable = $vp->to_date->toDateString() >= $earliestStr;
+                        $closedLabel = $vp->from_date->equalTo($vp->to_date)
+                            ? $vp->from_date->format('j M')
+                            : $vp->from_date->format('j M').' – '.$vp->to_date->format('j M');
+                    @endphp
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:12px;background:rgba(255,255,255,0.1);font-size:0.84rem;">
                         <span>Vacation: <strong>{{ $vp->from_date->format('j M') }} – {{ $vp->to_date->format('j M') }}</strong> ({{ $vp->days }}d)</span>
                         @if ($cancellable && $vacationCancelBaseUrl !== '')
@@ -199,6 +197,8 @@
                                 data-sub-cancel-vacation="{{ $vp->id }}"
                                 style="background:rgba(255,255,255,0.18);color:#fff;border:none;border-radius:999px;padding:4px 10px;font-size:0.76rem;font-weight:600;cursor:pointer;"
                             >Cancel</button>
+                        @elseif (! $cancellable)
+                            <span style="font-size:0.74rem;color:#dcfce7;opacity:0.9;">Changes closed for {{ $closedLabel }}</span>
                         @endif
                     </div>
                 @endforeach

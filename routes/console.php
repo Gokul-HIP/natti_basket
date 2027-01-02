@@ -14,3 +14,4 @@ Schedule::command('support:expire-chat-sessions')->everyMinute()->withoutOverlap
 Schedule::command('subscriptions:expire-pending')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('subscriptions:sync-status')->dailyAt('00:05')->timezone('Asia/Kolkata')->withoutOverlapping();
 Schedule::command('subscriptions:sync-status')->hourly()->withoutOverlapping();
+Schedule::command('subscriptions:create-daily-orders')->hourlyAt(5)->timezone('Asia/Kolkata')->withoutOverlapping();

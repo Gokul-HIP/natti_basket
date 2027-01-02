@@ -16,6 +16,8 @@ class SubscriptionDelivery extends Model
         'subscription_id',
         'seq',
         'delivery_date',
+        'updated_date',
+        'extension_for_delivery_id',
         'status',
         'delivery_slot_id',
         'local_store_id',
@@ -33,6 +35,8 @@ class SubscriptionDelivery extends Model
         return [
             'seq' => 'integer',
             'delivery_date' => 'immutable_date',
+            'updated_date' => 'immutable_date',
+            'extension_for_delivery_id' => 'integer',
             'status' => SubscriptionDeliveryStatus::class,
             'order_id' => 'integer',
             'generation_status' => SubscriptionDeliveryGenerationStatus::class,
@@ -68,5 +72,10 @@ class SubscriptionDelivery extends Model
     public function deliveredBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'delivered_by_user_id');
+    }
+
+    public function extensionForDelivery(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'extension_for_delivery_id');
     }
 }

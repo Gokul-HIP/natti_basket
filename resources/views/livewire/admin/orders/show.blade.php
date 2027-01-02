@@ -111,6 +111,16 @@
 
             {{-- Items & Pricing Table --}}
             <x-admin.card title="Order Items & Totals">
+                @if ($canEditSubscriptionItems)
+                    <div class="mb-3 flex justify-end">
+                        <x-admin.button wire:click="openAddProductModal" variant="primary" size="sm" icon="add" data-testid="btn-add-sub-product">Add product</x-admin.button>
+                    </div>
+                @endif
+                @if ($order->items->isEmpty() && $order->is_subscription)
+                    <p class="rounded-lg border border-dashed border-[var(--nb-border)] px-4 py-6 text-center text-sm text-[var(--nb-text-secondary)]" data-testid="sub-order-empty-items">
+                        No products yet. Add products for this delivery.
+                    </p>
+                @else
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-[var(--nb-border)] text-sm">
                         <thead class="text-left text-xs uppercase text-[var(--nb-text-secondary)]">
@@ -119,6 +129,9 @@
                                 <th class="py-2 pr-4">Unit Price</th>
                                 <th class="py-2 pr-4">Qty</th>
                                 <th class="py-2 text-right">Line Subtotal</th>
+                                @if ($canEditSubscriptionItems)
+                                    <th class="py-2 pl-4 text-right">Actions</th>
+                                @endif
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-[var(--nb-border)]">
@@ -126,11 +139,12 @@
                                 <tr>
                                     <td class="py-2.5 pr-4">
                                         <div class="font-medium text-[var(--nb-text-primary)]">{{ $item->product_name_snapshot }}</div>
-                                        <div class="text-xs text-[var(--nb-text-secondary)]">{{ $item->unit_quantity_snapshot }} {{ $item->unit_of_measure_snapshot }}</div>
+                                        <div class="text-xs text-[var(--nb-text-secondary)]">{{ $item->package_label_snapshot ?: ($item->unit_quantity_snapshot.' '.$item->unit_of_measure_snapshot) }}</div>
                                     </td>
                                     <td class="py-2.5 pr-4" data-testid="admin-order-item-unit-{{ $item->id }}">
                                         @if ($order->is_subscription)
-                                            <span class="text-xs text-[var(--nb-text-secondary)]">Included in your plan</span>
+                                            <span>₹{{ number_format($item->unit_price_paise / 100, 2) }}</span>
+                                            <div class="text-xs text-[var(--nb-text-secondary)]">Reporting price</div>
                                         @elseif ($item->deal_unit_price_paise !== null)
                                             <s class="text-xs text-[var(--nb-text-secondary)]">₹{{ number_format($item->unit_price_paise / 100, 2) }}</s>
                                             <span class="font-medium">₹{{ number_format($item->deal_unit_price_paise / 100, 2) }}</span>
@@ -139,10 +153,26 @@
                                             ₹{{ number_format($item->unit_price_paise / 100, 2) }}
                                         @endif
                                     </td>
-                                    <td class="py-2.5 pr-4">{{ $item->quantity }}</td>
+                                    <td class="py-2.5 pr-4">
+                                        @if ($canEditSubscriptionItems)
+                                            <div class="flex items-center gap-1.5">
+                                                <input
+                                                    type="number"
+                                                    step="0.25"
+                                                    min="0.25"
+                                                    wire:model="editItemQty.{{ $item->id }}"
+                                                    placeholder="{{ $item->quantity }}"
+                                                    class="w-20 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-2 py-1 text-xs"
+                                                />
+                                                <button type="button" wire:click="updateOrderItemQty({{ $item->id }})" class="text-xs font-semibold text-primary hover:underline">Save</button>
+                                            </div>
+                                        @else
+                                            {{ $item->quantity }}
+                                        @endif
+                                    </td>
                                     <td class="py-2.5 text-right font-medium">
                                         @if ($order->is_subscription)
-                                            <span class="text-xs font-normal text-[var(--nb-text-secondary)]">Included in your plan</span>
+                                            ₹{{ number_format($item->line_subtotal_paise / 100, 2) }}
                                         @else
                                             ₹{{ number_format($item->line_subtotal_paise / 100, 2) }}
                                             @if ((int) $item->deal_discount_paise > 0)
@@ -150,16 +180,24 @@
                                             @endif
                                         @endif
                                     </td>
+                                    @if ($canEditSubscriptionItems)
+                                        <td class="py-2.5 pl-4 text-right">
+                                            <button type="button" wire:click="removeOrderItem({{ $item->id }})" class="text-xs font-semibold text-danger hover:underline">Remove</button>
+                                        </td>
+                                    @endif
                                 </tr>
                             @endforeach
                         </tbody>
                     </table>
                 </div>
+                @endif
                 <div class="mt-4 space-y-1.5 border-t border-[var(--nb-border)] pt-3 text-sm">
                     @if ($order->is_subscription)
+                        <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Reporting subtotal</span><span>₹{{ number_format($order->items->sum('line_subtotal_paise') / 100, 2) }}</span></div>
+                        <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Payment</span><span>Covered by subscription</span></div>
                         <div class="flex justify-between border-t border-[var(--nb-border)] pt-2 text-base font-bold text-[var(--nb-text-primary)]">
                             <span>Payable Amount</span>
-                            <span>Included in your plan</span>
+                            <span>₹0.00</span>
                         </div>
                     @else
                     <div class="flex justify-between text-[var(--nb-text-secondary)]"><span>Subtotal</span><span>₹{{ number_format($order->subtotal_paise / 100, 2) }}</span></div>
@@ -351,7 +389,7 @@
                             </div>
                             <div class="mt-1 text-xs text-[var(--nb-text-secondary)]">
                                 Expected: ₹{{ number_format($payment->expected_amount_paise / 100, 2) }} • Captured: ₹{{ number_format($payment->captured_amount_paise / 100, 2) }}
-                                @if ($payment->paid_at) • Paid at {{ $payment->paid_at->format('d M Y H:i') }} @endif
+                                @if ($payment->paid_at) • Paid at {{ $payment->paid_at->setTimezone('Asia/Kolkata')->format('j M Y, g:i A') }} @endif
                             </div>
                             @if ($payment->status->value === 'reconciliation_required')
                                 @can('payments.reconcile')
@@ -561,44 +599,72 @@
             </x-admin.card>
 
             <x-admin.card title="Fulfillment & Cancellation" subtitle="Available operational transitions">
-                <div class="space-y-2">
-                    @php $hasOperationalAction = false; @endphp
-                    @can('update', $order)
-                        @if ($order->payment_status->value !== 'refunded')
-                            @if ($order->order_status->value === 'placed')
-                                @php $hasOperationalAction = true; @endphp
-                                <x-admin.button wire:click="confirmOrder" variant="primary" size="sm" class="w-full">Confirm & Reserve Inventory</x-admin.button>
-                            @endif
-                            @if ($order->order_status->value === 'confirmed')
-                                @php $hasOperationalAction = true; @endphp
-                                <x-admin.button wire:click="startPacking" variant="primary" size="sm" class="w-full">Start Packing</x-admin.button>
-                            @endif
-                            @if ($order->order_status->value === 'packing')
-                                @php $hasOperationalAction = true; @endphp
-                                <x-admin.button wire:click="markReadyForDispatch" variant="primary" size="sm" class="w-full">Mark Ready for Dispatch</x-admin.button>
-                            @endif
-                            @if ($order->order_status->value === 'ready_for_dispatch' && $order->delivery_status->value === 'partner_assigned')
-                                @php $hasOperationalAction = true; @endphp
-                                <x-admin.button wire:click="dispatchOrder" variant="primary" size="sm" class="w-full">Dispatch Order (Deduct Stock)</x-admin.button>
-                            @endif
-                            @if ($order->delivery_status->value === 'out_for_delivery')
-                                @php $hasOperationalAction = true; @endphp
-                                <input type="text" wire:model="deliveryNotes" placeholder="Delivery notes..." class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs" />
-                                <x-admin.button wire:click="markDelivered" variant="primary" size="sm" class="w-full">Mark Delivered</x-admin.button>
+                <div class="space-y-3">
+                    @php
+                        $hasOperationalAction = $availableNextStatuses !== [];
+                        $emptySubOrder = $order->is_subscription && $order->items->isEmpty();
+                    @endphp
+
+                    @if ($availableNextStatuses !== [])
+                        <div class="space-y-2" data-testid="fulfillment-status-options">
+                            @foreach ($availableNextStatuses as $statusKey => $statusLabel)
+                                @php
+                                    $isBlockedEmpty = $emptySubOrder && in_array($statusKey, ['packing', 'ready_for_dispatch', 'out_for_delivery', 'delivered'], true);
+                                @endphp
+                                <label wire:key="status-opt-{{ $statusKey }}" class="flex items-start gap-2.5 rounded-lg border border-[var(--nb-border)] px-3 py-2 text-sm {{ $isBlockedEmpty ? 'opacity-60' : 'cursor-pointer hover:bg-[var(--nb-surface-muted)]' }}">
+                                    <input
+                                        type="checkbox"
+                                        wire:click="toggleNextStatus('{{ $statusKey }}')"
+                                        @checked($selectedNextStatus === $statusKey)
+                                        @disabled($isBlockedEmpty)
+                                        class="mt-0.5 rounded border-[var(--nb-border)]"
+                                    />
+                                    <span class="min-w-0 flex-1">
+                                        <span class="font-medium text-[var(--nb-text-primary)]">{{ $statusLabel }}</span>
+                                        @if ($isBlockedEmpty)
+                                            <span class="block text-xs text-danger">Add products first</span>
+                                        @endif
+                                    </span>
+                                </label>
+                            @endforeach
+
+                            @if ($selectedNextStatus === 'delivery_failed')
                                 <select wire:model="failureReason" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs">
                                     @foreach ($failureReasons as $val => $label)
                                         <option value="{{ $val }}">{{ $label }}</option>
                                     @endforeach
                                 </select>
-                                <x-admin.button wire:click="markDeliveryFailed" variant="secondary" size="sm" class="w-full">Mark Delivery Failed</x-admin.button>
                             @endif
-                            @if ($order->delivery_status->value === 'delivery_failed')
-                                @php $hasOperationalAction = true; @endphp
-                                <x-admin.button wire:click="reattemptDelivery" variant="secondary" size="sm" class="w-full">Reattempt Delivery</x-admin.button>
-                                <x-admin.button wire:click="initiateReturnToStore" variant="secondary" size="sm" class="w-full">Initiate Return to Store</x-admin.button>
-                            @endif
-                        @endif
-                    @endcan
+
+                            <div>
+                                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Note (optional)</label>
+                                <textarea
+                                    wire:model="statusNote"
+                                    maxlength="500"
+                                    rows="2"
+                                    placeholder="Internal note for this status change..."
+                                    class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-1.5 text-xs"
+                                ></textarea>
+                                @error('statusNote') <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                                @error('status') <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                            </div>
+
+                            <x-admin.button
+                                wire:key="btn-update-status-{{ $selectedNextStatus === '' ? 'off' : 'on' }}"
+                                wire:click="updateStatusWithNote"
+                                wire:loading.class="opacity-60 pointer-events-none"
+                                wire:target="updateStatusWithNote"
+                                variant="primary"
+                                size="sm"
+                                class="w-full"
+                                :disabled="$selectedNextStatus === ''"
+                                data-testid="btn-update-status-note"
+                            >
+                                <span wire:loading.remove wire:target="updateStatusWithNote">Update status</span>
+                                <span wire:loading wire:target="updateStatusWithNote">Updating…</span>
+                            </x-admin.button>
+                        </div>
+                    @endif
 
                     @can('cancel', $order)
                         @if ($order->isCancellable())
@@ -616,16 +682,105 @@
                 </div>
             </x-admin.card>
 
+            @if ($order->statusNotes->isNotEmpty())
+                <x-admin.card title="Status Notes" subtitle="Internal only — hidden from customers and partners">
+                    <div class="space-y-2.5 text-xs" data-testid="order-status-notes-list">
+                        @foreach ($order->statusNotes as $sNote)
+                            <div class="border-b border-[var(--nb-border)] pb-2 last:border-b-0 last:pb-0">
+                                <div class="font-medium text-[var(--nb-text-primary)]">
+                                    {{ ucwords(str_replace('_', ' ', (string) ($sNote->from_status ?? 'none'))) }}
+                                    →
+                                    {{ ucwords(str_replace('_', ' ', (string) $sNote->to_status)) }}
+                                    · {{ $sNote->created_at?->setTimezone('Asia/Kolkata')->format('j M Y, g:i A') }}
+                                    · by {{ $sNote->author?->name ?? 'System' }}
+                                </div>
+                                <p class="mt-0.5 text-[var(--nb-text-secondary)]">{{ $sNote->note }}</p>
+                            </div>
+                        @endforeach
+                    </div>
+                </x-admin.card>
+            @endif
+
             <x-admin.card title="Activity Timeline" subtitle="Status, reservation, and assignment history">
                 <div class="max-h-72 space-y-2.5 overflow-y-auto text-xs">
                     @foreach ($order->statusHistories as $hist)
                         <div class="border-b border-[var(--nb-border)] pb-2">
                             <div class="font-medium text-[var(--nb-text-primary)]">[{{ $hist->dimension }}] {{ $hist->from_status ?? 'none' }} → {{ $hist->to_status }}</div>
-                            <div class="text-[var(--nb-text-secondary)]">{{ $hist->reason }} • {{ $hist->created_at?->format('d M H:i') }}</div>
+                            <div class="text-[var(--nb-text-secondary)]">{{ $hist->reason }} • {{ $hist->created_at?->setTimezone('Asia/Kolkata')->format('j M Y, g:i A') }}</div>
                         </div>
                     @endforeach
                 </div>
             </x-admin.card>
         </div>
     </div>
+
+    @if ($showAddProductModal && $canEditSubscriptionItems)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Add product to subscription order">
+            <div class="w-full max-w-lg rounded-2xl border border-[var(--nb-border)] bg-card p-5 shadow-xl space-y-4">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-base font-semibold text-primary">Add product</h3>
+                    <button type="button" wire:click="closeAddProductModal" class="rounded-full p-1 text-outline hover:bg-surface-container-low" aria-label="Close">
+                        <span class="material-symbols-outlined text-[20px]">close</span>
+                    </button>
+                </div>
+
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Search active products</label>
+                    <input
+                        type="text"
+                        wire:model.live.debounce.250ms="addProductSearch"
+                        placeholder="Type product name..."
+                        class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm"
+                    />
+                    <div class="mt-2 max-h-44 overflow-y-auto divide-y divide-[var(--nb-border)] rounded-lg border border-[var(--nb-border)]">
+                        @forelse ($searchProducts as $sp)
+                            <button
+                                type="button"
+                                wire:click="selectAddProduct({{ $sp->id }})"
+                                class="flex w-full items-center justify-between px-3 py-2 text-left text-sm {{ $addProductId === $sp->id ? 'bg-surface-container font-semibold text-primary' : 'hover:bg-surface-container-low' }}"
+                            >
+                                <span>{{ $sp->name }}</span>
+                                <span class="text-xs text-outline">{{ $sp->unit_of_measure }}</span>
+                            </button>
+                        @empty
+                            <p class="px-3 py-2 text-xs text-outline">No active products found.</p>
+                        @endforelse
+                    </div>
+                    @error('addProductId') <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                </div>
+
+                @if ($selectedProductPackages->isNotEmpty())
+                    <div>
+                        <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Package / Variant</label>
+                        <select wire:model="addPackageId" class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm">
+                            @foreach ($selectedProductPackages as $pkg)
+                                <option value="{{ $pkg->id }}">{{ $pkg->label() }} — ₹{{ number_format(($pkg->selling_price_paise ?? 0) / 100, 2) }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
+
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Quantity</label>
+                    <input
+                        type="number"
+                        step="0.25"
+                        min="0.25"
+                        wire:model="addQuantity"
+                        class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm"
+                    />
+                    @error('addQuantity') <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                    @error('quantity') <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <x-admin.button type="button" wire:click="closeAddProductModal" variant="secondary" size="sm">Cancel</x-admin.button>
+                    <x-admin.button type="button" wire:click="addProductToOrder" wire:loading.attr="disabled" variant="primary" size="sm">
+                        <span wire:loading.remove wire:target="addProductToOrder"><span class="btn-inner">Add to order</span></span>
+                        <span wire:loading wire:target="addProductToOrder"><span class="btn-inner">Adding…</span></span>
+                    </x-admin.button>
+                </div>
+            </div>
+        </div>
+    @endif
 </div>

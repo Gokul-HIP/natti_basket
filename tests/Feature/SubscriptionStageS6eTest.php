@@ -60,7 +60,7 @@ class SubscriptionStageS6eTest extends TestCase
         $this->assertSame(1.0, (float) $reservations->first()->quantity);
         $this->assertSame(1.0, (float) $inventory->fresh()->reserved_quantity);
 
-        $expectedKeys = ['label', 'recipient_name', 'phone', 'address_line_1', 'address_line_2', 'landmark', 'pincode', 'area_name', 'city_name'];
+        $expectedKeys = ['label', 'recipient_name', 'phone', 'address_line_1', 'address_line_2', 'landmark', 'pincode', 'area_name', 'city_name', 'latitude', 'longitude', 'location_source'];
         $this->assertSame($expectedKeys, array_keys($order->delivery_address_snapshot));
         $this->assertSame('+919876543210', $order->delivery_address_snapshot['phone']);
         $this->assertSame('Indiranagar', $order->delivery_address_snapshot['area_name']);

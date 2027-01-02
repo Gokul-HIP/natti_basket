@@ -90,6 +90,15 @@ class SubscriptionScheduleService
     }
 
     /**
+     * Single shared cutoff rule for BOTH booking and cancelling/shortening vacations.
+     * Driven by SubscriptionSettings::noticeCutoffTime() in Asia/Kolkata.
+     */
+    public function earliestChangeableDate(?CarbonImmutable $now = null): CarbonImmutable
+    {
+        return $this->startDateResolver->earliestNoticeDate($now);
+    }
+
+    /**
      * Pause deliveries in [$fromDate, $toDate], marking scheduled rows as skipped_vacation
      * and extending the schedule by the same number of delivery days.
      *
@@ -117,7 +126,7 @@ class SubscriptionScheduleService
         }
 
         if (! $overrideCutoff) {
-            $earliest = $this->startDateResolver->earliestNoticeDate($now);
+            $earliest = $this->earliestChangeableDate($now);
             if ($from->lt($earliest)) {
                 throw ValidationException::withMessages([
                     'from_date' => sprintf('Pause must start on or after %s due to the %s notice cut-off.', $earliest->toDateString(), Time12h::format(SubscriptionSettings::noticeCutoffTime())),
@@ -155,22 +164,7 @@ class SubscriptionScheduleService
                 ]);
             }
 
-            // Block skipping any day that already has a generated order.
-            $orderedRow = $locked->deliveries()
-                ->whereBetween('delivery_date', [$from->toDateString(), $to->toDateString()])
-                ->whereNotNull('order_id')
-                ->orderBy('delivery_date')
-                ->first();
-            if ($orderedRow !== null) {
-                throw ValidationException::withMessages([
-                    'from_date' => sprintf(
-                        'An order already exists for %s (Order #%d). Cancel that order first before skipping this day.',
-                        $orderedRow->delivery_date->format('D j M'),
-                        $orderedRow->order_id,
-                    ),
-                ]);
-            }
-
+            // Cancel any existing un-delivered order on a skipped vacation date (no refund, not counted as delivered).
             $rowsToSkip = $locked->deliveries()
                 ->whereBetween('delivery_date', [$from->toDateString(), $to->toDateString()])
                 ->where('status', SubscriptionDeliveryStatus::Scheduled->value)
@@ -178,15 +172,58 @@ class SubscriptionScheduleService
                 ->get();
 
             foreach ($rowsToSkip as $row) {
+                if ($row->order_id !== null) {
+                    $existingOrder = \App\Models\Order::query()->lockForUpdate()->find($row->order_id);
+                    if ($existingOrder !== null && in_array($existingOrder->delivery_status, [
+                        \App\Enums\OrderDeliveryStatus::OutForDelivery,
+                        \App\Enums\OrderDeliveryStatus::Delivered,
+                        \App\Enums\OrderDeliveryStatus::ReturnToStore,
+                        \App\Enums\OrderDeliveryStatus::ReturnedToStore,
+                    ], true)) {
+                        throw ValidationException::withMessages([
+                            'from_date' => sprintf(
+                                'Order #%s for %s has already been dispatched or delivered and cannot be paused.',
+                                $existingOrder->order_code,
+                                $row->delivery_date->format('D j M'),
+                            ),
+                        ]);
+                    }
+                    if ($existingOrder !== null && ! in_array($existingOrder->delivery_status, [
+                        \App\Enums\OrderDeliveryStatus::Delivered,
+                        \App\Enums\OrderDeliveryStatus::Cancelled,
+                    ], true)) {
+                        $existingOrder->forceFill([
+                            'order_status' => \App\Enums\OrderStatus::Cancelled,
+                            'delivery_status' => \App\Enums\OrderDeliveryStatus::Cancelled,
+                            'cancelled_at' => $now,
+                            'cancellation_reason' => 'Skipped due to subscription vacation',
+                            'updated_by' => $actorUserId,
+                        ])->save();
+                    }
+                    $row->order_id = null;
+                    $row->generation_status = SubscriptionDeliveryGenerationStatus::Pending;
+                    $row->generation_error = null;
+                }
                 $row->status = SubscriptionDeliveryStatus::SkippedVacation;
                 $row->seq = null;
+                $row->updated_date = null;
                 $row->save();
             }
 
             $skippedCount = $rowsToSkip->count();
 
             if ($skippedCount > 0) {
-                $this->appendScheduledDeliveries($locked, $skippedCount);
+                $appendedRows = $this->appendScheduledDeliveries($locked, $skippedCount);
+                foreach ($rowsToSkip->values() as $idx => $skippedRow) {
+                    $compRow = $appendedRows[$idx] ?? null;
+                    if ($compRow !== null) {
+                        $skippedRow->updated_date = $compRow->delivery_date->toDateString();
+                        $skippedRow->save();
+
+                        $compRow->extension_for_delivery_id = $skippedRow->id;
+                        $compRow->save();
+                    }
+                }
             }
 
             $this->resequence($locked);
@@ -243,48 +280,71 @@ class SubscriptionScheduleService
         $from = $pause->from_date->setTimezone(self::TIMEZONE)->startOfDay();
         $to = $pause->to_date->setTimezone(self::TIMEZONE)->startOfDay();
 
-        if (! $overrideCutoff) {
-            $earliest = $this->startDateResolver->earliestNoticeDate($now);
-            if ($from->lt($earliest)) {
+        $earliest = $overrideCutoff ? null : $this->earliestChangeableDate($now);
+        $partialFrom = null;
+
+        if ($earliest !== null) {
+            if ($to->lt($earliest)) {
                 throw ValidationException::withMessages([
-                    'pause' => sprintf('This vacation can no longer be cancelled after the %s notice cut-off.', Time12h::format(SubscriptionSettings::noticeCutoffTime())),
+                    'pause' => 'These days can no longer be changed. Please contact support.',
                 ]);
+            }
+
+            if ($from->lt($earliest)) {
+                $partialFrom = $earliest;
             }
         }
 
-        $updated = DB::transaction(function () use ($pause, $from, $to, $actorUserId, $now): SubscriptionPause {
+        $updated = DB::transaction(function () use ($pause, $from, $to, $partialFrom, $actorUserId, $now): SubscriptionPause {
             /** @var SubscriptionPause $lockedPause */
             $lockedPause = SubscriptionPause::query()->lockForUpdate()->findOrFail($pause->id);
             /** @var Subscription $locked */
             $locked = Subscription::query()->lockForUpdate()->findOrFail($lockedPause->subscription_id);
 
-            $holidayDates = $this->holidayDateSet($from);
+            $revertFrom = $partialFrom ?? $from;
+            $holidayDates = $this->holidayDateSet($revertFrom);
             $skippedRows = $locked->deliveries()
-                ->whereBetween('delivery_date', [$from->toDateString(), $to->toDateString()])
+                ->whereBetween('delivery_date', [$revertFrom->toDateString(), $to->toDateString()])
                 ->where('status', SubscriptionDeliveryStatus::SkippedVacation->value)
                 ->orderBy('delivery_date')
                 ->get();
 
             $restoredCount = 0;
+            $unpairedRestoreCount = 0;
             foreach ($skippedRows as $row) {
                 $dateStr = $row->delivery_date->toDateString();
+                $compRow = $locked->deliveries()
+                    ->where('extension_for_delivery_id', $row->id)
+                    ->whereNull('order_id')
+                    ->where('status', SubscriptionDeliveryStatus::Scheduled->value)
+                    ->first();
+
                 if (isset($holidayDates[$dateStr])) {
                     $row->status = SubscriptionDeliveryStatus::SkippedHoliday;
                     $row->seq = null;
                 } else {
                     $row->status = SubscriptionDeliveryStatus::Scheduled;
                     $restoredCount++;
+                    if ($compRow === null) {
+                        $unpairedRestoreCount++;
+                    }
                 }
+                $row->updated_date = null;
                 $row->save();
+
+                if ($compRow !== null) {
+                    $compRow->delete();
+                }
             }
 
-            if ($restoredCount > 0) {
+            if ($unpairedRestoreCount > 0) {
                 $trailing = $locked->deliveries()
                     ->where('status', SubscriptionDeliveryStatus::Scheduled->value)
                     ->whereNull('order_id')
+                    ->whereNull('extension_for_delivery_id')
                     ->where('delivery_date', '>', $to->toDateString())
                     ->orderByDesc('delivery_date')
-                    ->limit($restoredCount)
+                    ->limit($unpairedRestoreCount)
                     ->get();
 
                 foreach ($trailing as $row) {
@@ -302,9 +362,18 @@ class SubscriptionScheduleService
                     ->delete();
             }
 
-            $lockedPause->status = SubscriptionPauseStatus::Cancelled;
-            $lockedPause->cancelled_at = $now;
-            $lockedPause->cancelled_by_user_id = $actorUserId;
+            if ($partialFrom !== null) {
+                $newTo = $partialFrom->subDay();
+                $lockedPause->to_date = $newTo->toDateString();
+                $lockedPause->days = (int) $from->diffInDays($newTo) + 1;
+                if ($newTo->lt($now->startOfDay())) {
+                    $lockedPause->status = SubscriptionPauseStatus::Completed;
+                }
+            } else {
+                $lockedPause->status = SubscriptionPauseStatus::Cancelled;
+                $lockedPause->cancelled_at = $now;
+                $lockedPause->cancelled_by_user_id = $actorUserId;
+            }
             $lockedPause->save();
 
             app(SubscriptionStatusService::class)->sync($locked, $now);
@@ -478,10 +547,10 @@ class SubscriptionScheduleService
         $now = ($now ?? CarbonImmutable::now(self::TIMEZONE))->setTimezone(self::TIMEZONE);
         $resume = $resumeDate->setTimezone(self::TIMEZONE)->startOfDay();
 
-        $earliest = $this->startDateResolver->earliestNoticeDate($now);
+        $earliest = $this->earliestChangeableDate($now);
         if ($resume->lt($earliest)) {
             throw ValidationException::withMessages([
-                'resume_date' => sprintf('Resume date must be on or after %s due to the %s notice cut-off.', $earliest->toDateString(), Time12h::format(SubscriptionSettings::noticeCutoffTime())),
+                'resume_date' => 'These days can no longer be changed. Please contact support.',
             ]);
         }
 
@@ -509,25 +578,41 @@ class SubscriptionScheduleService
                 ->get();
 
             $restoredCount = 0;
+            $unpairedRestoreCount = 0;
             foreach ($skippedRows as $row) {
                 $dateStr = $row->delivery_date->toDateString();
+                $compRow = $locked->deliveries()
+                    ->where('extension_for_delivery_id', $row->id)
+                    ->whereNull('order_id')
+                    ->where('status', SubscriptionDeliveryStatus::Scheduled->value)
+                    ->first();
+
                 if (isset($holidayDates[$dateStr])) {
                     $row->status = SubscriptionDeliveryStatus::SkippedHoliday;
                     $row->seq = null;
                 } else {
                     $row->status = SubscriptionDeliveryStatus::Scheduled;
                     $restoredCount++;
+                    if ($compRow === null) {
+                        $unpairedRestoreCount++;
+                    }
                 }
+                $row->updated_date = null;
                 $row->save();
+
+                if ($compRow !== null) {
+                    $compRow->delete();
+                }
             }
 
-            if ($restoredCount > 0) {
+            if ($unpairedRestoreCount > 0) {
                 $trailing = $locked->deliveries()
                     ->where('status', SubscriptionDeliveryStatus::Scheduled->value)
                     ->whereNull('order_id')
+                    ->whereNull('extension_for_delivery_id')
                     ->where('delivery_date', '>', $to->toDateString())
                     ->orderByDesc('delivery_date')
-                    ->limit($restoredCount)
+                    ->limit($unpairedRestoreCount)
                     ->get();
 
                 foreach ($trailing as $row) {
@@ -834,7 +919,10 @@ class SubscriptionScheduleService
         ];
     }
 
-    private function appendScheduledDeliveries(Subscription $subscription, int $count): void
+    /**
+     * @return list<SubscriptionDelivery> Newly created compensating Scheduled rows in date order.
+     */
+    private function appendScheduledDeliveries(Subscription $subscription, int $count): array
     {
         $maxExisting = $subscription->deliveries()->max('delivery_date');
         $cursor = $maxExisting
@@ -842,9 +930,9 @@ class SubscriptionScheduleService
             : $subscription->start_date->setTimezone(self::TIMEZONE)->startOfDay();
 
         $holidayDates = $this->holidayDateSet($cursor);
-        $added = 0;
+        $addedRows = [];
 
-        while ($added < $count) {
+        while (count($addedRows) < $count) {
             $dateStr = $cursor->toDateString();
 
             if (isset($holidayDates[$dateStr])) {
@@ -863,7 +951,7 @@ class SubscriptionScheduleService
                     ],
                 );
             } else {
-                SubscriptionDelivery::query()->create([
+                $addedRows[] = SubscriptionDelivery::query()->create([
                     'subscription_id' => $subscription->id,
                     'seq' => null,
                     'delivery_date' => $dateStr,
@@ -873,11 +961,12 @@ class SubscriptionScheduleService
                     'delivery_partner_id' => $subscription->delivery_partner_id,
                     'generation_status' => SubscriptionDeliveryGenerationStatus::Pending,
                 ]);
-                $added++;
             }
 
             $cursor = $cursor->addDay();
         }
+
+        return $addedRows;
     }
 
     private function resequence(Subscription $subscription): void

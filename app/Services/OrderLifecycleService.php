@@ -73,6 +73,12 @@ class OrderLifecycleService
             return OrderReservationStatus::Unreserved;
         }
 
+        // Historical released rows must not downgrade an order that currently has active reservations.
+        if ($statuses->contains(InventoryReservationStatus::Active->value)
+            && ! $statuses->contains(InventoryReservationStatus::Consumed->value)) {
+            return OrderReservationStatus::Reserved;
+        }
+
         if ($statuses->count() === 1) {
             return match ($statuses->first()) {
                 InventoryReservationStatus::Active->value => OrderReservationStatus::Reserved,

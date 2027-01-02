@@ -359,8 +359,10 @@ Route::middleware(['auth', EnsureAccountIsActive::class, EnsureNotAgronomist::cl
             Route::livewire('/subscriptions', SubscriptionsIndex::class)->name('subscriptions.index');
             Route::get('/subscriptions/settings', fn () => redirect()->route('admin.subscriptions.index', ['settings' => 1]))
                 ->name('subscriptions.settings');
-            Route::livewire('/subscriptions/packs', SubscriptionPacksIndex::class)->name('subscriptions.packs.index');
-            Route::livewire('/subscriptions/packs/{pack}', SubscriptionPacksShow::class)->name('subscriptions.packs.show');
+            Route::get('/subscriptions/packs', fn () => redirect()->route('admin.subscriptions.index'))
+                ->name('subscriptions.packs.index');
+            Route::get('/subscriptions/packs/{pack}', fn () => redirect()->route('admin.subscriptions.index'))
+                ->name('subscriptions.packs.show');
             Route::livewire('/subscriptions/{subscription}', SubscriptionsShow::class)->name('subscriptions.show');
         });
 

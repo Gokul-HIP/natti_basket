@@ -185,15 +185,6 @@ class AdminNavigation
                         'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
                         'badge' => null,
                     ],
-                    [
-                        'label' => 'Daily Packs',
-                        'icon' => 'inventory_2',
-                        'route' => 'admin.subscriptions.packs.index',
-                        'active_patterns' => ['admin.subscriptions.packs.*'],
-                        'permission' => 'subscriptions.manage',
-                        'roles' => [AdminRole::SuperAdmin->value, AdminRole::Admin->value],
-                        'badge' => null,
-                    ],
                 ],
             ],
             [

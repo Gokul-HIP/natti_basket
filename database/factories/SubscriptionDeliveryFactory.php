@@ -22,6 +22,8 @@ class SubscriptionDeliveryFactory extends Factory
             'subscription_id' => Subscription::factory(),
             'seq' => 1,
             'delivery_date' => CarbonImmutable::now('Asia/Kolkata')->addDay()->toDateString(),
+            'updated_date' => null,
+            'extension_for_delivery_id' => null,
             'status' => SubscriptionDeliveryStatus::Scheduled,
             'delivery_slot_id' => null,
             'local_store_id' => null,

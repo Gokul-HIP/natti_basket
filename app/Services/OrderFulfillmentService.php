@@ -217,6 +217,9 @@ class OrderFulfillmentService
             if ($lockedOrder->order_status !== OrderStatus::Confirmed) {
                 throw ValidationException::withMessages(['order' => 'Only confirmed orders can move to packing.']);
             }
+            if ($lockedOrder->items()->count() === 0) {
+                throw ValidationException::withMessages(['order' => 'Add products before dispatch.']);
+            }
             if ($lockedOrder->payment_status !== OrderPaymentStatus::Paid) {
                 throw ValidationException::withMessages(['order' => 'Order payment must be paid before packing.']);
             }
@@ -254,6 +257,9 @@ class OrderFulfillmentService
 
             if ($lockedOrder->order_status !== OrderStatus::Packing) {
                 throw ValidationException::withMessages(['order' => 'Only packing orders can move to ready_for_dispatch.']);
+            }
+            if ($lockedOrder->items()->count() === 0) {
+                throw ValidationException::withMessages(['order' => 'Add products before dispatch.']);
             }
 
             $lockedOrder->update([

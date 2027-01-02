@@ -463,6 +463,7 @@ class SubscriptionSubscribeFlowTest extends TestCase
             ->set('recipient_name', 'New Home')
             ->set('recipient_mobile', '9876543210')
             ->set('address_line_1', '42 Fresh Lane')
+            ->set('landmark', 'Near Metro pillar 23')
             ->set('city_id', $area->city_id)
             ->set('area_id', $area->id)
             ->set('service_area_id', $sa->id)

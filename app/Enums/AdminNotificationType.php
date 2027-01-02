@@ -29,6 +29,7 @@ enum AdminNotificationType: string
     case SubscriptionWaitingForStock = 'subscription.waiting_for_stock';
     case SubscriptionDeliveryMissedStock = 'subscription.delivery_missed_stock';
     case SubscriptionSlotChanged = 'subscription.slot_changed';
+    case SubscriptionOrdersMissing = 'subscription.orders_missing';
 
     public function label(): string
     {
@@ -58,6 +59,7 @@ enum AdminNotificationType: string
             self::SubscriptionWaitingForStock => 'Subscription Orders Waiting for Stock',
             self::SubscriptionDeliveryMissedStock => 'Subscription Delivery Missed (Stock)',
             self::SubscriptionSlotChanged => 'Subscription Slot Changed',
+            self::SubscriptionOrdersMissing => 'Subscription orders missing',
         };
     }
 
@@ -89,6 +91,7 @@ enum AdminNotificationType: string
             self::SubscriptionWaitingForStock => 'One or more subscription orders are waiting for stock.',
             self::SubscriptionDeliveryMissedStock => 'A past-date subscription delivery was missed due to out of stock.',
             self::SubscriptionSlotChanged => 'A customer or admin changed a subscription delivery time slot.',
+            self::SubscriptionOrdersMissing => 'One or more due or overdue subscription deliveries have no order or failed generation.',
         };
     }
 
@@ -150,6 +153,7 @@ enum AdminNotificationType: string
             self::SubscriptionWaitingForStock => [AdminRole::OrderManager, AdminRole::Admin],
             self::SubscriptionDeliveryMissedStock => [AdminRole::OrderManager, AdminRole::Admin],
             self::SubscriptionSlotChanged => [AdminRole::OrderManager, AdminRole::Admin],
+            self::SubscriptionOrdersMissing => [AdminRole::OrderManager, AdminRole::Admin],
         };
     }
 }

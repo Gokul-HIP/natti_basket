@@ -193,6 +193,11 @@ class OrderDeliveryService
                     'order' => 'Order must be ready_for_dispatch before dispatch.',
                 ]);
             }
+            if ($lockedOrder->items()->count() === 0) {
+                throw ValidationException::withMessages([
+                    'order' => 'Add products before dispatch.',
+                ]);
+            }
             if ($lockedOrder->payment_status !== OrderPaymentStatus::Paid) {
                 throw ValidationException::withMessages([
                     'order' => 'Order payment must be paid before dispatch.',

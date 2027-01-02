@@ -145,7 +145,7 @@ class Show extends Component
         app(AuditLogger::class)->log(
             action: 'subscription.vacation_cancelled',
             targetLabel: "subscription:{$this->subscription->id}",
-            newState: ['pause_id' => $updated->id],
+            newState: ['pause_id' => $updated->id, 'override_cutoff' => true],
         );
 
         $this->subscription = $this->subscription->fresh(['slot', 'localStore', 'deliveryPartner', 'address.areaRecord', 'pauses']);
@@ -180,6 +180,38 @@ class Show extends Component
         session()->flash('subscription_show_status', "Assigned store to {$store->name} (manual).");
     }
 
+    public function createOrderNow(int $deliveryId, \App\Services\SubscriptionDailyOrderService $dailyOrderService): void
+    {
+        abort_unless(auth()->user()->can('subscriptions.manage'), 403);
+
+        $delivery = \App\Models\SubscriptionDelivery::query()
+            ->where('id', $deliveryId)
+            ->where('subscription_id', $this->subscription->id)
+            ->firstOrFail();
+
+        try {
+            $order = $dailyOrderService->createOrderForSingleDelivery($delivery, auth()->user());
+        } catch (\Throwable $e) {
+            $this->addError('delivery_order', mb_substr($e->getMessage() ?: 'Could not create order.', 0, 200));
+
+            return;
+        }
+
+        if ($order !== null) {
+            app(AuditLogger::class)->log(
+                action: 'subscription.order_created_manually',
+                targetLabel: "subscription:{$this->subscription->id}",
+                newState: [
+                    'delivery_id' => $delivery->id,
+                    'delivery_date' => $delivery->delivery_date->toDateString(),
+                    'order_id' => $order->id,
+                    'order_code' => $order->order_code,
+                ],
+            );
+            session()->flash('subscription_show_status', "Order {$order->order_code} is ready for {$delivery->delivery_date->format('d M Y')}.");
+        }
+    }
+
     public function render(SubscriptionStoreAssignmentService $assigner): View
     {
         $serviceAreaId = $this->subscription->address?->service_area_id;
@@ -188,9 +220,13 @@ class Show extends Component
             : $assigner->coveringStoresForServiceArea($serviceAreaId);
 
         $deliveries = $this->subscription->deliveries()
-            ->with(['slot', 'localStore'])
+            ->with(['slot', 'localStore', 'order:id,order_code,created_at'])
             ->orderBy('delivery_date')
             ->get();
+
+        $todayIst = \Carbon\CarbonImmutable::now('Asia/Kolkata')->startOfDay();
+        $tomorrowIst = $todayIst->addDay();
+        $canViewOrders = (bool) auth()->user()?->can('orders.view');
 
         $auditLogs = AdminAuditLog::query()
             ->where('target_label', "subscription:{$this->subscription->id}")
@@ -213,6 +249,10 @@ class Show extends Component
             'slotOptions' => $slotOptions,
             'deliveries' => $deliveries,
             'auditLogs' => $auditLogs,
+            'todayIstStr' => $todayIst->toDateString(),
+            'tomorrowIstStr' => $tomorrowIst->toDateString(),
+            'canViewOrders' => $canViewOrders,
+            'dailyOrderService' => app(\App\Services\SubscriptionDailyOrderService::class),
         ])->layout('layouts.admin', [
             'title' => "Subscription #{$this->subscription->id}",
             'breadcrumbs' => [

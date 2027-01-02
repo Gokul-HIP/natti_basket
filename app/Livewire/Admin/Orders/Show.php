@@ -12,6 +12,9 @@ use App\Models\Order;
 use App\Models\OrderAdminAdjustment;
 use App\Models\OrderPayment;
 use App\Models\OrderRefund;
+use App\Models\OrderStatusNote;
+use App\Models\Product;
+use App\Models\ProductPackage;
 use App\Services\AssignmentEligibilityService;
 use App\Services\OrderAdminDiscountAdjustmentService;
 use App\Services\OrderCashbackService;
@@ -21,6 +24,7 @@ use App\Services\OrderPaymentService;
 use App\Services\OrderRefundService;
 use App\Services\OrderReturnService;
 use App\Services\ReferralService;
+use App\Services\SubscriptionOrderItemService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -76,6 +80,25 @@ class Show extends Component
     public array $inspectDamagedQuantities = [];
 
     public string $returnNotes = '';
+
+    // ORD-UI1: Subscription Add Product modal state
+    public bool $showAddProductModal = false;
+
+    public string $addProductSearch = '';
+
+    public ?int $addProductId = null;
+
+    public ?int $addPackageId = null;
+
+    public string $addQuantity = '1';
+
+    /** @var array<int, string> */
+    public array $editItemQty = [];
+
+    // ORD-UI1: Checkbox single-select status update + optional internal note
+    public string $selectedNextStatus = '';
+
+    public string $statusNote = '';
 
     public function mount(Order $order): void
     {
@@ -390,6 +413,173 @@ class Show extends Component
         }
     }
 
+    public function openAddProductModal(): void
+    {
+        Gate::authorize('update', $this->order);
+        if (! SubscriptionOrderItemService::isEditable($this->order->fresh())) {
+            throw ValidationException::withMessages(['order' => 'Products can only be added to pre-dispatch subscription orders.']);
+        }
+        $this->showAddProductModal = true;
+        $this->addProductSearch = '';
+        $this->addProductId = null;
+        $this->addPackageId = null;
+        $this->addQuantity = '1';
+        $this->resetValidation();
+    }
+
+    public function closeAddProductModal(): void
+    {
+        $this->showAddProductModal = false;
+        $this->resetValidation();
+    }
+
+    public function selectAddProduct(int $productId): void
+    {
+        $this->addProductId = $productId;
+        $firstPkg = ProductPackage::query()
+            ->where('product_id', $productId)
+            ->orderBy('display_order')
+            ->orderBy('id')
+            ->first();
+        $this->addPackageId = $firstPkg?->id;
+    }
+
+    public function addProductToOrder(SubscriptionOrderItemService $itemService): void
+    {
+        $this->validate([
+            'addProductId' => ['required', 'integer', 'min:1'],
+            'addPackageId' => ['nullable', 'integer'],
+            'addQuantity' => ['required', 'numeric', 'gt:0'],
+        ], [
+            'addProductId.required' => 'Please select a product.',
+            'addQuantity.gt' => 'Quantity must be greater than zero.',
+        ]);
+
+        $this->runOrderAction(function () use ($itemService): string {
+            $updated = $itemService->addItem(
+                auth()->user(),
+                $this->order->fresh(),
+                (int) $this->addProductId,
+                $this->addPackageId ?: null,
+                (float) $this->addQuantity,
+            );
+            $this->order = $updated;
+            $this->showAddProductModal = false;
+            $this->addProductSearch = '';
+            $this->addProductId = null;
+            $this->addPackageId = null;
+            $this->addQuantity = '1';
+
+            return 'Product added and stock reserved.';
+        }, 'Item Added');
+    }
+
+    public function updateOrderItemQty(int $orderItemId, SubscriptionOrderItemService $itemService): void
+    {
+        $qtyRaw = $this->editItemQty[$orderItemId] ?? '';
+        if (! is_numeric($qtyRaw) || (float) $qtyRaw <= 0) {
+            throw ValidationException::withMessages(['quantity' => 'Quantity must be greater than zero.']);
+        }
+
+        $this->runOrderAction(function () use ($itemService, $orderItemId, $qtyRaw): string {
+            $updated = $itemService->updateItemQuantity(
+                auth()->user(),
+                $this->order->fresh(),
+                $orderItemId,
+                (float) $qtyRaw,
+            );
+            $this->order = $updated;
+            unset($this->editItemQty[$orderItemId]);
+
+            return 'Item quantity updated.';
+        }, 'Item Updated');
+    }
+
+    public function removeOrderItem(int $orderItemId, SubscriptionOrderItemService $itemService): void
+    {
+        $this->runOrderAction(function () use ($itemService, $orderItemId): string {
+            $updated = $itemService->removeItem(
+                auth()->user(),
+                $this->order->fresh(),
+                $orderItemId,
+            );
+            $this->order = $updated;
+            unset($this->editItemQty[$orderItemId]);
+
+            return 'Item removed and stock released.';
+        }, 'Item Removed', 'info');
+    }
+
+    public function toggleNextStatus(string $statusKey): void
+    {
+        $this->selectedNextStatus = $this->selectedNextStatus === $statusKey ? '' : $statusKey;
+    }
+
+    public function updateStatusWithNote(
+        OrderFulfillmentService $fulfillmentService,
+        OrderDeliveryService $deliveryService,
+    ): void {
+        Gate::authorize('update', $this->order);
+
+        $this->validate([
+            'selectedNextStatus' => ['required', 'string'],
+            'statusNote' => ['nullable', 'string', 'max:500'],
+        ], [
+            'selectedNextStatus.required' => 'Select a next status to update.',
+            'statusNote.max' => 'Note cannot exceed 500 characters.',
+        ]);
+
+        $freshOrder = $this->order->fresh(['items']);
+        $target = $this->selectedNextStatus;
+        $note = trim($this->statusNote);
+
+        if (
+            $freshOrder->is_subscription
+            && $freshOrder->items->isEmpty()
+            && in_array($target, ['packing', 'ready_for_dispatch', 'out_for_delivery', 'delivered'], true)
+        ) {
+            throw ValidationException::withMessages(['status' => 'Add products first']);
+        }
+
+        $fromStatus = match ($target) {
+            'out_for_delivery', 'delivered', 'delivery_failed', 'reattempt_delivery', 'return_to_store' => $freshOrder->delivery_status->value,
+            default => $freshOrder->order_status->value,
+        };
+
+        $this->runOrderAction(function () use ($fulfillmentService, $deliveryService, $freshOrder, $target, $fromStatus, $note): string {
+            $actor = auth()->user();
+
+            match ($target) {
+                'confirmed' => $fulfillmentService->confirmOrder($actor, $freshOrder),
+                'packing' => $fulfillmentService->startPacking($actor, $freshOrder),
+                'ready_for_dispatch' => $fulfillmentService->markReadyForDispatch($actor, $freshOrder),
+                'out_for_delivery' => $deliveryService->dispatchOrder($actor, $freshOrder),
+                'delivered' => $deliveryService->markDelivered($actor, $freshOrder, $note !== '' ? $note : null),
+                'delivery_failed' => $deliveryService->markDeliveryFailed($actor, $freshOrder, DeliveryFailureReason::from($this->failureReason), $note !== '' ? $note : null),
+                'reattempt_delivery' => $deliveryService->reattemptDelivery($actor, $freshOrder, $note !== '' ? $note : null),
+                'return_to_store' => $deliveryService->initiateReturnToStore($actor, $freshOrder, $note !== '' ? $note : null),
+                default => throw ValidationException::withMessages(['status' => 'Invalid status transition selected.']),
+            };
+
+            // Only store a status note row when a note was actually entered.
+            if ($note !== '') {
+                OrderStatusNote::query()->create([
+                    'order_id' => $freshOrder->id,
+                    'from_status' => $fromStatus,
+                    'to_status' => $target,
+                    'note' => $note,
+                    'created_by_user_id' => $actor->id,
+                ]);
+            }
+
+            $this->selectedNextStatus = '';
+            $this->statusNote = '';
+            $this->order->refresh();
+
+            return 'Order status updated.';
+        }, 'Status Updated');
+    }
+
     public function render(AssignmentEligibilityService $eligibility, OrderRefundService $refundService): View
     {
         $order = $this->order->fresh([
@@ -404,6 +594,7 @@ class Show extends Component
             'adminAdjustments.createdBy',
             'adminAdjustments.voidedBy',
             'statusHistories.actor',
+            'statusNotes.author',
             'assignmentHistories.previousStore',
             'assignmentHistories.newStore',
             'assignmentHistories.previousPartner.user',
@@ -435,6 +626,53 @@ class Show extends Component
             ? $latestPayment->gatewayLabel()
             : ($showSandboxPaymentControls ? 'Sandbox' : 'Razorpay');
 
+        $canEditSubscriptionItems = SubscriptionOrderItemService::isEditable($order)
+            && auth()->user()->can('update', $order);
+
+        $searchProducts = collect();
+        $selectedProductPackages = collect();
+        if ($this->showAddProductModal && $canEditSubscriptionItems) {
+            $term = trim($this->addProductSearch);
+            $searchProducts = Product::query()
+                ->where('is_active', true)
+                ->when($term !== '', fn ($q) => $q->where('name', 'like', '%'.$term.'%'))
+                ->orderBy('name')
+                ->limit(10)
+                ->get(['id', 'name', 'unit_of_measure', 'selling_price_paise']);
+
+            if ($this->addProductId !== null) {
+                $selectedProductPackages = ProductPackage::query()
+                    ->where('product_id', $this->addProductId)
+                    ->orderBy('display_order')
+                    ->orderBy('id')
+                    ->get();
+            }
+        }
+
+        $availableNextStatuses = [];
+        if ($order->payment_status->value !== 'refunded' && auth()->user()->can('update', $order)) {
+            if ($order->order_status->value === 'placed') {
+                $availableNextStatuses['confirmed'] = 'Confirm & Reserve Inventory';
+            }
+            if ($order->order_status->value === 'confirmed') {
+                $availableNextStatuses['packing'] = 'Start Packing';
+            }
+            if ($order->order_status->value === 'packing') {
+                $availableNextStatuses['ready_for_dispatch'] = 'Mark Ready for Dispatch';
+            }
+            if ($order->order_status->value === 'ready_for_dispatch' && $order->delivery_status->value === 'partner_assigned') {
+                $availableNextStatuses['out_for_delivery'] = 'Dispatch Order (Deduct Stock)';
+            }
+            if ($order->delivery_status->value === 'out_for_delivery') {
+                $availableNextStatuses['delivered'] = 'Mark Delivered';
+                $availableNextStatuses['delivery_failed'] = 'Mark Delivery Failed';
+            }
+            if ($order->delivery_status->value === 'delivery_failed') {
+                $availableNextStatuses['reattempt_delivery'] = 'Reattempt Delivery';
+                $availableNextStatuses['return_to_store'] = 'Initiate Return to Store';
+            }
+        }
+
         return view('livewire.admin.orders.show', [
             'order' => $order,
             'stores' => $stores,
@@ -447,6 +685,10 @@ class Show extends Component
             'refundableRemainingPaise' => $refundService->refundableRemainingPaise($order),
             'cashbackSummary' => app(OrderCashbackService::class)->summaryFor($order),
             'referralNotice' => auth()->user()->can('referral.view') ? app(ReferralService::class)->adminNoticeFor($order) : null,
+            'canEditSubscriptionItems' => $canEditSubscriptionItems,
+            'searchProducts' => $searchProducts,
+            'selectedProductPackages' => $selectedProductPackages,
+            'availableNextStatuses' => $availableNextStatuses,
         ])->layout('layouts.admin', [
             'title' => "Order {$order->order_code}",
             'breadcrumbs' => [

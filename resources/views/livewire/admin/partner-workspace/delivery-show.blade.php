@@ -29,9 +29,13 @@
             $itemCount = count($formattedItems);
             $paymentBadge = null;
             if ($order->payment_status?->value === 'paid') {
-                $paymentBadge = ((int) ($order->wallet_applied_paise ?? 0) > 0 && (int) ($order->payable_paise ?? 0) === 0)
-                    ? 'Wallet'
-                    : 'Paid online';
+                if ($isSubscription) {
+                    $paymentBadge = 'Paid via subscription';
+                } elseif ((int) ($order->wallet_applied_paise ?? 0) > 0 && (int) ($order->payable_paise ?? 0) === 0) {
+                    $paymentBadge = 'Wallet';
+                } else {
+                    $paymentBadge = 'Paid online';
+                }
             }
         @endphp
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -114,34 +118,38 @@
             </div>
 
             <x-admin.card title="Items to Deliver">
-                <ul class="divide-y divide-[var(--nb-border)] text-sm">
-                    @foreach ($formattedItems as $item)
-                        <li class="flex items-center gap-3 py-2.5">
-                            @if (! empty($item['image_url']))
-                                <img
-                                    src="{{ $item['image_url'] }}"
-                                    alt="{{ $item['name'] }}"
-                                    class="h-12 w-12 shrink-0 rounded-lg object-cover border border-[var(--nb-border)]"
-                                    onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.classList.remove('hidden');"
-                                />
-                                <span class="hidden h-12 w-12 shrink-0 rounded-lg bg-surface-container flex items-center justify-center text-secondary">
-                                    <span class="material-symbols-outlined text-[20px]">{{ $item['is_basket'] ? 'shopping_basket' : 'eco' }}</span>
-                                </span>
-                            @else
-                                <span class="h-12 w-12 shrink-0 rounded-lg bg-surface-container flex items-center justify-center text-secondary">
-                                    <span class="material-symbols-outlined text-[20px]">{{ $item['is_basket'] ? 'shopping_basket' : 'eco' }}</span>
-                                </span>
-                            @endif
-                            <div class="min-w-0 flex-1">
-                                <div class="font-medium text-[var(--nb-text-primary)] truncate">{{ $item['name'] }}</div>
-                                @if ($item['pack_label'] !== '')
-                                    <div class="text-xs text-[var(--nb-text-secondary)]">{{ $item['pack_label'] }}</div>
+                @if ($itemCount === 0)
+                    <p class="py-4 text-sm text-[var(--nb-text-secondary)]">Items are being prepared</p>
+                @else
+                    <ul class="divide-y divide-[var(--nb-border)] text-sm">
+                        @foreach ($formattedItems as $item)
+                            <li class="flex items-center gap-3 py-2.5">
+                                @if (! empty($item['image_url']))
+                                    <img
+                                        src="{{ $item['image_url'] }}"
+                                        alt="{{ $item['name'] }}"
+                                        class="h-12 w-12 shrink-0 rounded-lg object-cover border border-[var(--nb-border)]"
+                                        onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.classList.remove('hidden');"
+                                    />
+                                    <span class="hidden h-12 w-12 shrink-0 rounded-lg bg-surface-container flex items-center justify-center text-secondary">
+                                        <span class="material-symbols-outlined text-[20px]">{{ $item['is_basket'] ? 'shopping_basket' : 'eco' }}</span>
+                                    </span>
+                                @else
+                                    <span class="h-12 w-12 shrink-0 rounded-lg bg-surface-container flex items-center justify-center text-secondary">
+                                        <span class="material-symbols-outlined text-[20px]">{{ $item['is_basket'] ? 'shopping_basket' : 'eco' }}</span>
+                                    </span>
                                 @endif
-                            </div>
-                            <span class="shrink-0 font-semibold text-[var(--nb-text-primary)]">{{ $item['qty_label'] }}</span>
-                        </li>
-                    @endforeach
-                </ul>
+                                <div class="min-w-0 flex-1">
+                                    <div class="font-medium text-[var(--nb-text-primary)] truncate">{{ $item['name'] }}</div>
+                                    @if ($item['pack_label'] !== '')
+                                        <div class="text-xs text-[var(--nb-text-secondary)]">{{ $item['pack_label'] }}</div>
+                                    @endif
+                                </div>
+                                <span class="shrink-0 font-semibold text-[var(--nb-text-primary)]">{{ $item['qty_label'] }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
             </x-admin.card>
         </div>
 
@@ -153,11 +161,11 @@
 
             <div class="space-y-3">
                 @if ($order->order_status->value === 'ready_for_dispatch' && $order->delivery_status->value === 'partner_assigned')
-                    <x-admin.button wire:click="dispatchOrder" variant="primary" size="sm">Dispatch Order</x-admin.button>
+                    <x-admin.button wire:click="dispatchOrder" variant="primary" size="sm" :disabled="$itemCount === 0">Dispatch Order</x-admin.button>
                 @elseif ($order->delivery_status->value === 'out_for_delivery')
                     <input type="text" wire:model="notes" placeholder="Delivery notes..." class="w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm" />
                     <div class="flex flex-wrap gap-2">
-                        <x-admin.button wire:click="markDelivered" variant="primary" size="sm">Mark Delivered</x-admin.button>
+                        <x-admin.button wire:click="markDelivered" variant="primary" size="sm" :disabled="$itemCount === 0">Mark Delivered</x-admin.button>
                         <select wire:model="failureReason" class="rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 py-2 text-sm">
                             @foreach ($failureReasons as $val => $label)
                                 <option value="{{ $val }}">{{ $label }}</option>

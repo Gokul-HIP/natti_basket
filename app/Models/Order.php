@@ -174,6 +174,11 @@ class Order extends Model
         return $this->hasMany(OrderStatusHistory::class)->orderByDesc('id');
     }
 
+    public function statusNotes(): HasMany
+    {
+        return $this->hasMany(OrderStatusNote::class)->orderByDesc('created_at')->orderByDesc('id');
+    }
+
     public function payments(): HasMany
     {
         return $this->hasMany(OrderPayment::class)->orderByDesc('id');

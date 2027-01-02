@@ -94,18 +94,95 @@
             <h2 class="text-base font-semibold text-primary">Delivery Schedule ({{ $deliveries->count() }} rows)</h2>
         </div>
         @if ($deliveries->isNotEmpty())
-            <x-admin.table :headers="['#', 'Date', 'Status', 'Slot', 'Store', 'Delivered at']">
-                @foreach ($deliveries as $row)
-                    <tr wire:key="del-{{ $row->id }}">
-                        <td class="px-3 py-2 text-body-sm">{{ $row->seq ?? '—' }}</td>
-                        <td class="px-3 py-2 text-body-sm font-medium">{{ $row->delivery_date->format('d M Y') }}</td>
-                        <td class="px-3 py-2"><x-admin.badge variant="neutral">{{ $row->status->label() }}</x-admin.badge></td>
-                        <td class="px-3 py-2 text-body-sm">{{ $row->slot?->name ?? '—' }}</td>
-                        <td class="px-3 py-2 text-body-sm">{{ $row->localStore?->name ?? 'Unassigned' }}</td>
-                        <td class="px-3 py-2 text-body-sm">{{ $row->delivered_at?->setTimezone('Asia/Kolkata')->format('d M Y, g:i A') ?? '—' }}</td>
-                    </tr>
-                @endforeach
-            </x-admin.table>
+            <div class="overflow-x-auto">
+                <x-admin.table :headers="['#', 'Date', 'Status', 'Slot', 'Store', 'Order', 'Order creation', 'Delivered at']">
+                    @php
+                        $todayMarked = false;
+                        $tomorrowMarked = false;
+                    @endphp
+                    @foreach ($deliveries as $row)
+                        @php
+                            $rowDateStr = $row->delivery_date->toDateString();
+                            $isDelivered = $row->status === \App\Enums\SubscriptionDeliveryStatus::Delivered;
+                            $rowTintClass = '';
+                            $dateChip = null;
+                            if (! $isDelivered && ! $todayMarked && $rowDateStr === $todayIstStr) {
+                                $rowTintClass = 'bg-amber-50';
+                                $dateChip = ['label' => 'Today', 'class' => 'bg-amber-100 text-amber-800'];
+                                $todayMarked = true;
+                            } elseif (! $isDelivered && ! $tomorrowMarked && $rowDateStr === $tomorrowIstStr) {
+                                $rowTintClass = 'bg-emerald-50';
+                                $dateChip = ['label' => 'Tomorrow', 'class' => 'bg-emerald-100 text-emerald-800'];
+                                $tomorrowMarked = true;
+                            }
+                        @endphp
+                        <tr wire:key="del-{{ $row->id }}" class="{{ $rowTintClass }}">
+                            <td class="px-3 py-2 text-body-sm whitespace-nowrap">{{ $row->seq ?? '—' }}</td>
+                            <td class="px-3 py-2 text-body-sm font-medium whitespace-nowrap">
+                                {{ $row->delivery_date->format('d M Y') }}
+                                @if ($dateChip !== null)
+                                    <span class="ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium {{ $dateChip['class'] }}">{{ $dateChip['label'] }}</span>
+                                @endif
+                                @if ($row->extension_for_delivery_id !== null)
+                                    @php $origRow = $deliveries->firstWhere('id', $row->extension_for_delivery_id); @endphp
+                                    <span class="ml-1 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                                        Replaces {{ $origRow?->delivery_date?->format('j M') ?? '#'.$row->extension_for_delivery_id }}
+                                    </span>
+                                @endif
+                            </td>
+                            <td class="px-3 py-2 whitespace-nowrap">
+                                <x-admin.badge variant="neutral">{{ $row->status->label() }}</x-admin.badge>
+                                @if ($row->status === \App\Enums\SubscriptionDeliveryStatus::SkippedVacation && $row->updated_date !== null)
+                                    <div class="mt-0.5 text-[11px] text-outline">Extended to {{ $row->updated_date->format('d M Y') }}</div>
+                                @endif
+                            </td>
+                            <td class="px-3 py-2 text-body-sm whitespace-nowrap">{{ $row->slot?->name ?? '—' }}</td>
+                            <td class="px-3 py-2 text-body-sm whitespace-nowrap">{{ $row->localStore?->name ?? 'Unassigned' }}</td>
+                            <td class="px-3 py-2 text-body-sm whitespace-nowrap">
+                                @if ($row->order !== null)
+                                    @if ($canViewOrders)
+                                        <a href="{{ route('admin.orders.show', $row->order) }}" class="font-medium text-primary hover:underline">{{ $row->order->order_code }}</a>
+                                    @else
+                                        <span>{{ $row->order->order_code }}</span>
+                                    @endif
+                                @else
+                                    —
+                                @endif
+                            </td>
+                            <td class="px-3 py-2 text-body-sm whitespace-nowrap">
+                                @if ($row->order !== null)
+                                    Created {{ $row->order->created_at?->setTimezone('Asia/Kolkata')->format('j M Y, g:i A') ?? '—' }}
+                                @elseif ($row->status === \App\Enums\SubscriptionDeliveryStatus::SkippedVacation)
+                                    <span class="text-outline">Skipped (vacation)</span>
+                                @elseif ($row->generation_status === \App\Enums\SubscriptionDeliveryGenerationStatus::Failed)
+                                    <span class="text-xs font-medium text-danger" title="{{ $row->generation_error }}">Failed, will retry</span>
+                                    @if ($rowDateStr <= $todayIstStr)
+                                        @can('subscriptions.manage')
+                                            <div class="mt-1">
+                                                <x-admin.button type="button" variant="outline" size="xs" wire:click="createOrderNow({{ $row->id }})">Create order now</x-admin.button>
+                                            </div>
+                                        @endcan
+                                    @endif
+                                @elseif ($row->status === \App\Enums\SubscriptionDeliveryStatus::Scheduled)
+                                    @if ($rowDateStr <= $todayIstStr)
+                                        <div>Creates on next run</div>
+                                        @can('subscriptions.manage')
+                                            <div class="mt-1">
+                                                <x-admin.button type="button" variant="outline" size="xs" wire:click="createOrderNow({{ $row->id }})">Create order now</x-admin.button>
+                                            </div>
+                                        @endcan
+                                    @else
+                                        Will be created {{ $dailyOrderService->expectedCreationAt($row)->format('j M Y, g:i A') }}
+                                    @endif
+                                @else
+                                    —
+                                @endif
+                            </td>
+                            <td class="px-3 py-2 text-body-sm whitespace-nowrap">{{ $row->delivered_at?->setTimezone('Asia/Kolkata')->format('d M Y, g:i A') ?? '—' }}</td>
+                        </tr>
+                    @endforeach
+                </x-admin.table>
+            </div>
         @else
             <p class="p-5 text-body-sm text-outline">No delivery rows scheduled yet.</p>
         @endif
