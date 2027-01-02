@@ -44,62 +44,36 @@
         </div>
     @endif
 
-    {{-- Order status counts (respect Date by + From/To range; 2 even rows of 5 on desktop) --}}
-    @php
-        $statusDot = [
-            'pending_payment' => 'bg-amber-500',
-            'placed' => 'bg-slate-500',
-            'confirmed' => 'bg-emerald-500',
-            'packing' => 'bg-amber-500',
-            'ready_for_dispatch' => 'bg-blue-500',
-            'completed' => 'bg-emerald-600',
-            'cancelled' => 'bg-red-500',
-            'return_pending' => 'bg-amber-500',
-            'returned_to_store' => 'bg-slate-400',
-        ];
-    @endphp
-    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5" data-testid="orders-status-cards">
+    {{-- Quick views row (above filter bar) --}}
+    <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Order quick views" data-testid="orders-quick-views">
         <button
             type="button"
-            wire:click="filterByOrderStatus('')"
-            class="flex h-full flex-col justify-between rounded-xl border p-3 text-left transition-colors {{ $orderStatus === '' ? 'border-primary bg-surface-container-low ring-1 ring-primary/30' : 'border-[var(--nb-border)] bg-card hover:bg-[var(--nb-surface-muted)]' }}"
-            data-testid="orders-card-total"
-        >
-            <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--nb-text-secondary)]">
-                <span class="h-2 w-2 rounded-full bg-primary" aria-hidden="true"></span>
-                <span>Total orders</span>
-            </span>
-            <span class="mt-1 text-xl font-semibold text-[var(--nb-text-primary)]">{{ $totalOrders }}</span>
-        </button>
-
-        @foreach (\App\Enums\OrderStatus::cases() as $status)
-            @php
-                $isActive = $orderStatus === $status->value;
-                $dot = $statusDot[$status->value] ?? 'bg-slate-400';
-            @endphp
-            <button
-                type="button"
-                wire:click="filterByOrderStatus('{{ $status->value }}')"
-                class="flex h-full flex-col justify-between rounded-xl border p-3 text-left transition-colors {{ $isActive ? 'border-primary bg-surface-container-low ring-1 ring-primary/30' : 'border-[var(--nb-border)] bg-card hover:bg-[var(--nb-surface-muted)]' }}"
-                data-testid="orders-card-{{ $status->value }}"
-            >
-                <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--nb-text-secondary)]">
-                    <span class="h-2 w-2 rounded-full {{ $dot }}" aria-hidden="true"></span>
-                    <span class="truncate">{{ $status->label() }}</span>
-                </span>
-                <span class="mt-1 text-xl font-semibold text-[var(--nb-text-primary)]">{{ $orderStatusCounts[$status->value] ?? 0 }}</span>
-            </button>
-        @endforeach
+            role="tab"
+            aria-selected="{{ $activeQuickView === 'all' ? 'true' : 'false' }}"
+            wire:click="setQuickView('all')"
+            data-testid="orders-quick-all"
+            class="h-9 rounded-full border px-3.5 text-xs font-semibold transition-colors {{ $activeQuickView === 'all' ? 'border-primary bg-primary text-on-primary' : 'border-[var(--nb-border)] bg-card text-[var(--nb-text-primary)] hover:bg-[var(--nb-surface-muted)]' }}"
+        >All orders</button>
+        <button
+            type="button"
+            role="tab"
+            aria-selected="{{ $activeQuickView === 'today' ? 'true' : 'false' }}"
+            wire:click="setQuickView('today')"
+            data-testid="orders-quick-today"
+            class="h-9 rounded-full border px-3.5 text-xs font-semibold transition-colors {{ $activeQuickView === 'today' ? 'border-primary bg-primary text-on-primary' : 'border-[var(--nb-border)] bg-card text-[var(--nb-text-primary)] hover:bg-[var(--nb-surface-muted)]' }}"
+        >Deliveries today ({{ $deliveriesTodayCount }})</button>
+        <button
+            type="button"
+            role="tab"
+            aria-selected="{{ $activeQuickView === 'tomorrow' ? 'true' : 'false' }}"
+            wire:click="setQuickView('tomorrow')"
+            data-testid="orders-quick-tomorrow"
+            class="h-9 rounded-full border px-3.5 text-xs font-semibold transition-colors {{ $activeQuickView === 'tomorrow' ? 'border-primary bg-primary text-on-primary' : 'border-[var(--nb-border)] bg-card text-[var(--nb-text-primary)] hover:bg-[var(--nb-surface-muted)]' }}"
+        >Deliveries tomorrow ({{ $deliveriesTomorrowCount }})</button>
     </div>
 
     <x-admin.card>
         @php
-            $toneForOrder = fn (string $val): ?string => match ($val) {
-                'completed', 'confirmed', 'ready_for_dispatch' => 'ok',
-                'pending_payment', 'placed', 'packing', 'return_pending' => 'warn',
-                'cancelled', 'returned_to_store' => 'bad',
-                default => null,
-            };
             $toneForPayment = fn (string $val): ?string => match ($val) {
                 'paid' => 'ok',
                 'unpaid', 'pending', 'partially_refunded', 'reconciliation_required' => 'warn',
@@ -113,8 +87,9 @@
                 default => null,
             };
         @endphp
-        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div class="col-span-2 lg:col-span-2">
+        {{-- Two even rows of 4 controls at lg (2 cols at sm, 1 col on phones) --}}
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="orders-filter-bar">
+            <div>
                 <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Search</label>
                 <input
                     type="text"
@@ -124,17 +99,7 @@
                 />
             </div>
             <div>
-                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Order Status</label>
-                <select wire:model.live="orderStatus" class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]">
-                    <option value="">All Order Statuses</option>
-                    @foreach ($orderStatusOptions as $value => $label)
-                        @php $tone = $toneForOrder((string) $value); @endphp
-                        <option value="{{ $value }}" @if($tone) data-tone="{{ $tone }}" @endif>{{ $label }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div>
-                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Payment Status</label>
+                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Payment status</label>
                 <select wire:model.live="paymentStatus" class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]">
                     <option value="">All Payment Statuses</option>
                     @foreach ($paymentStatusOptions as $value => $label)
@@ -144,7 +109,7 @@
                 </select>
             </div>
             <div>
-                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Delivery Status</label>
+                <label class="mb-1 block text-xs font-medium text-[var(--nb-text-secondary)]">Delivery status</label>
                 <select wire:model.live="deliveryStatus" class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]">
                     <option value="">All Delivery Statuses</option>
                     @foreach ($deliveryStatusOptions as $value => $label)
@@ -186,27 +151,63 @@
                     class="h-9 w-full rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-sm text-[var(--nb-text-primary)]"
                 />
             </div>
-            <div class="col-span-2 flex flex-wrap items-end justify-between gap-2 lg:col-span-3">
-                <div class="flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
-                        wire:click="setDatePreset('today')"
-                        class="h-9 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-xs font-semibold text-[var(--nb-text-primary)] hover:bg-[var(--nb-surface-muted)]"
-                        data-testid="orders-preset-today"
-                    >Today</button>
-                    <button
-                        type="button"
-                        wire:click="setDatePreset('tomorrow')"
-                        class="h-9 rounded-lg border border-[var(--nb-border)] bg-[var(--nb-surface)] px-3 text-xs font-semibold text-[var(--nb-text-primary)] hover:bg-[var(--nb-surface-muted)]"
-                        data-testid="orders-preset-tomorrow"
-                    >Tomorrow</button>
-                </div>
-                <x-admin.button type="button" variant="outline" size="sm" wire:click="clearFilters" data-testid="orders-clear-filters" class="h-9">
+            <div class="flex items-end">
+                <x-admin.button type="button" variant="outline" size="sm" wire:click="clearFilters" data-testid="orders-clear-filters" class="h-9 w-full justify-center">
                     Clear filters
                 </x-admin.button>
             </div>
         </div>
     </x-admin.card>
+
+    {{-- Order status counts: single horizontal row (scroll-snap on narrow viewports, fits all 10 at 2xl) --}}
+    @php
+        $statusDot = [
+            'pending_payment' => 'bg-amber-500',
+            'placed' => 'bg-slate-500',
+            'confirmed' => 'bg-emerald-500',
+            'packing' => 'bg-amber-500',
+            'ready_for_dispatch' => 'bg-blue-500',
+            'completed' => 'bg-emerald-600',
+            'cancelled' => 'bg-red-500',
+            'return_pending' => 'bg-amber-500',
+            'returned_to_store' => 'bg-slate-400',
+        ];
+    @endphp
+    <div class="flex flex-nowrap gap-2.5 overflow-x-auto pb-1 snap-x snap-mandatory 2xl:grid 2xl:grid-cols-10 2xl:overflow-visible" data-testid="orders-status-cards">
+        <button
+            type="button"
+            wire:click="filterByOrderStatus('')"
+            title="Total orders"
+            class="flex h-full min-w-[128px] shrink-0 snap-start flex-col justify-between rounded-xl border p-3 text-left transition-colors 2xl:min-w-0 {{ $orderStatus === '' ? 'border-primary bg-surface-container-low ring-1 ring-primary/30' : 'border-[var(--nb-border)] bg-card hover:bg-[var(--nb-surface-muted)]' }}"
+            data-testid="orders-card-total"
+        >
+            <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--nb-text-secondary)]">
+                <span class="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true"></span>
+                <span class="truncate">Total orders</span>
+            </span>
+            <span class="mt-1 text-xl font-semibold text-[var(--nb-text-primary)]">{{ $totalOrders }}</span>
+        </button>
+
+        @foreach (\App\Enums\OrderStatus::cases() as $status)
+            @php
+                $isActive = $orderStatus === $status->value;
+                $dot = $statusDot[$status->value] ?? 'bg-slate-400';
+            @endphp
+            <button
+                type="button"
+                wire:click="filterByOrderStatus('{{ $status->value }}')"
+                title="{{ $status->label() }}"
+                class="flex h-full min-w-[128px] shrink-0 snap-start flex-col justify-between rounded-xl border p-3 text-left transition-colors 2xl:min-w-0 {{ $isActive ? 'border-primary bg-surface-container-low ring-1 ring-primary/30' : 'border-[var(--nb-border)] bg-card hover:bg-[var(--nb-surface-muted)]' }}"
+                data-testid="orders-card-{{ $status->value }}"
+            >
+                <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--nb-text-secondary)]">
+                    <span class="h-2 w-2 shrink-0 rounded-full {{ $dot }}" aria-hidden="true"></span>
+                    <span class="truncate">{{ $status->label() }}</span>
+                </span>
+                <span class="mt-1 text-xl font-semibold text-[var(--nb-text-primary)]">{{ $orderStatusCounts[$status->value] ?? 0 }}</span>
+            </button>
+        @endforeach
+    </div>
 
     <x-admin.card :padding="false">
         @if ($orders->isEmpty())

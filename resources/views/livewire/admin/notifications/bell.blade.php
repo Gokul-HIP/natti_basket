@@ -200,12 +200,14 @@
                 </div>
             </div>
 
-            <div class="nb-bell-filters" role="tablist" aria-label="Filter notifications">
+            <div class="nb-bell-filters" role="tablist" aria-label="Filter notifications" @click.stop>
                 <button
                     type="button"
                     role="tab"
+                    wire:key="bell-tab-all"
                     aria-selected="{{ $filter === 'all' ? 'true' : 'false' }}"
                     wire:click="setFilter('all')"
+                    @click.stop
                     data-testid="admin-notifications-filter-all"
                     class="nb-bell-chip {{ $filter === 'all' ? 'is-active' : '' }}"
                 >
@@ -214,8 +216,10 @@
                 <button
                     type="button"
                     role="tab"
+                    wire:key="bell-tab-unread"
                     aria-selected="{{ $filter === 'unread' ? 'true' : 'false' }}"
                     wire:click="setFilter('unread')"
+                    @click.stop
                     data-testid="admin-notifications-filter-unread"
                     class="nb-bell-chip {{ $filter === 'unread' ? 'is-active' : '' }}"
                 >

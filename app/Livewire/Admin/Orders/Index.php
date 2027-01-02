@@ -107,6 +107,26 @@ class Index extends Component
         $this->resetPage();
     }
 
+    public function setQuickView(string $view): void
+    {
+        $today = CarbonImmutable::now('Asia/Kolkata')->startOfDay();
+        if ($view === 'today') {
+            $this->dateBy = 'delivery';
+            $this->dateFrom = $today->toDateString();
+            $this->dateTo = $today->toDateString();
+        } elseif ($view === 'tomorrow') {
+            $tomorrow = $today->addDay();
+            $this->dateBy = 'delivery';
+            $this->dateFrom = $tomorrow->toDateString();
+            $this->dateTo = $tomorrow->toDateString();
+        } else {
+            $this->dateBy = 'order';
+            $this->dateFrom = '';
+            $this->dateTo = '';
+        }
+        $this->resetPage();
+    }
+
     public function clearFilters(): void
     {
         $this->search = '';
@@ -425,6 +445,35 @@ class Index extends Component
 
         $autoSettings = $settings->autoAssignmentSettings();
 
+        $todayIst = CarbonImmutable::now('Asia/Kolkata')->startOfDay();
+        $todayStr = $todayIst->toDateString();
+        $tomorrowStr = $todayIst->addDay()->toDateString();
+
+        $deliveryCountBase = Order::query()
+            ->whereNotIn('order_status', [
+                OrderStatus::Cancelled->value,
+                OrderStatus::ReturnedToStore->value,
+            ]);
+        if (
+            $user !== null
+            && $user->hasAnyRole([AdminRole::LocalStoreManager->value, AdminRole::PackingStaff->value])
+            && ! $user->hasAnyRole([AdminRole::SuperAdmin->value, AdminRole::Admin->value, AdminRole::OrderManager->value, AdminRole::DeliveryManager->value, AdminRole::AccountsStaff->value])
+        ) {
+            $deliveryCountBase->where('assigned_store_id', $user->staffProfile?->assigned_store_id ?? 0);
+        }
+
+        $deliveriesTodayCount = (clone $deliveryCountBase)->whereDate('scheduled_delivery_date', $todayStr)->count();
+        $deliveriesTomorrowCount = (clone $deliveryCountBase)->whereDate('scheduled_delivery_date', $tomorrowStr)->count();
+
+        $activeQuickView = '';
+        if ($this->dateFrom === '' && $this->dateTo === '') {
+            $activeQuickView = 'all';
+        } elseif ($this->dateBy === 'delivery' && $this->dateFrom === $todayStr && $this->dateTo === $todayStr) {
+            $activeQuickView = 'today';
+        } elseif ($this->dateBy === 'delivery' && $this->dateFrom === $tomorrowStr && $this->dateTo === $tomorrowStr) {
+            $activeQuickView = 'tomorrow';
+        }
+
         $canManageSubs = (bool) $user?->can('subscriptions.manage');
         $showSubStrip = $canManageSubs && Subscription::query()->exists();
         $subStripDate = $this->resolveStripDate();
@@ -449,6 +498,9 @@ class Index extends Component
             'subStripDate' => $subStripDate,
             'subStripStats' => $subStripStats,
             'subRetryCount' => $subRetryCount,
+            'deliveriesTodayCount' => $deliveriesTodayCount,
+            'deliveriesTomorrowCount' => $deliveriesTomorrowCount,
+            'activeQuickView' => $activeQuickView,
         ])->layout('layouts.admin', [
             'title' => 'Orders',
             'breadcrumbs' => [

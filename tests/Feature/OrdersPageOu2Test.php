@@ -147,4 +147,68 @@ class OrdersPageOu2Test extends TestCase
             ->assertDontSee('subscription-today-strip', false)
             ->assertDontSee('orders-retry-subscriptions-btn', false);
     }
+
+    public function test_quick_views_filter_bar_order_and_bell_tab_switch(): void
+    {
+        $admin = $this->makeSubAdmin(AdminRole::SuperAdmin->value);
+        $geo = $this->makeGeoAndStore('OU3Q');
+        $cust = $this->makeCustomerWithProfileAndAddress($geo['serviceArea'], '+919876511003', 'Quick Customer');
+        $today = CarbonImmutable::now('Asia/Kolkata')->startOfDay();
+        $tomorrow = $today->addDay();
+
+        // Normal order today
+        $this->makeSubscriptionOrder($cust['profile'], $cust['address'], $geo['serviceArea'], $geo['store'], [
+            'order_code' => 'NB-OU3-TODAY',
+            'is_subscription' => false,
+            'order_status' => OrderStatus::Confirmed,
+            'scheduled_delivery_date' => $today->toDateString(),
+        ]);
+        // Subscription order tomorrow
+        $this->makeSubscriptionOrder($cust['profile'], $cust['address'], $geo['serviceArea'], $geo['store'], [
+            'order_code' => 'NB-OU3-TOM-SUB',
+            'is_subscription' => true,
+            'order_status' => OrderStatus::Confirmed,
+            'scheduled_delivery_date' => $tomorrow->toDateString(),
+        ]);
+        // Cancelled order today -> excluded from count
+        $this->makeSubscriptionOrder($cust['profile'], $cust['address'], $geo['serviceArea'], $geo['store'], [
+            'order_code' => 'NB-OU3-CANCEL',
+            'is_subscription' => false,
+            'order_status' => OrderStatus::Cancelled,
+            'scheduled_delivery_date' => $today->toDateString(),
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(OrdersIndex::class)
+            ->assertSee('Deliveries today (1)')
+            ->assertSee('Deliveries tomorrow (1)')
+            ->assertDontSee('All Order Statuses')
+            ->call('setQuickView', 'tomorrow')
+            ->assertSet('dateBy', 'delivery')
+            ->assertSet('dateFrom', $tomorrow->toDateString())
+            ->assertSet('dateTo', $tomorrow->toDateString())
+            ->assertSee('NB-OU3-TOM-SUB')
+            ->assertDontSee('NB-OU3-TODAY')
+            ->call('setQuickView', 'all')
+            ->assertSet('dateFrom', '')
+            ->assertSet('dateTo', '');
+
+        // Bell tab switch preserves notifications & updates filter without resetting initialized state
+        $admin->notifications()->create([
+            'id' => (string) \Illuminate\Support\Str::uuid(),
+            'type' => \App\Notifications\AdminOperationalNotification::class,
+            'data' => ['title' => 'Unread Alert', 'message' => 'Test msg', 'type' => 'order.placed'],
+        ]);
+        Livewire::actingAs($admin)
+            ->test(\App\Livewire\Admin\Notifications\Bell::class)
+            ->assertSee('bell-tab-all', false)
+            ->assertSee('bell-tab-unread', false)
+            ->call('setFilter', 'unread')
+            ->assertSet('filter', 'unread')
+            ->assertSet('initialized', true)
+            ->assertSee('Unread Alert')
+            ->call('setFilter', 'all')
+            ->assertSet('filter', 'all')
+            ->assertSee('Unread Alert');
+    }
 }
